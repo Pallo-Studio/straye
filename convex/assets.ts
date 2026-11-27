@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, internalAction, mutation } from "./_generated/server";
 import { publicFunction } from "./lib/access";
@@ -8,6 +9,7 @@ import {
   bareType,
   IMAGE_TYPES,
   MAX_ASSET_BYTES,
+  MAX_THUMBNAIL_BYTES,
   MAX_VIDEO_BYTES,
   newAssetKey,
   THUMBNAIL_TYPES,

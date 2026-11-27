@@ -17,24 +17,6 @@ const http = httpRouter();
 // (convex/auth.ts): CORS lets the trusted origins send the Better-Auth-Cookie header and read Set-Better-Auth-Cookie.
 authComponent.registerRoutes(http, createAuth, { cors: true });
 
-// The OAuth provider's issuer is <CONVEX_SITE_URL>/api/auth, so RFC 8414 puts its metadata at
-// /.well-known/oauth-authorization-server/api/auth on this site's root, outside Better Auth's base path. Some MCP
-// clients also try the bare root path. Both answer with the document Better Auth serves under /api/auth.
-for (const path of ["/.well-known/oauth-authorization-server/api/auth", "/.well-known/oauth-authorization-server"]) {
-  http.route({
-    path,
-    method: "GET",
-    handler: httpAction(async (ctx, request) => {
-      const own = new URL("/api/auth/.well-known/oauth-authorization-server", request.url);
-      const answer = await createAuth(ctx).handler(new Request(own, { headers: { Accept: "application/json" } }));
-      return Response.json(await answer.json(), {
-        status: answer.status,
-        headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" },
-      });
-    }),
-  });
-}
-
 // ---- The MCP server: <CONVEX_SITE_URL>/mcp, and its OAuth discovery documents (lib/mcpHttp.ts) ----
 
 for (const method of ["POST", "GET", "DELETE"] as const)

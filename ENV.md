@@ -88,9 +88,6 @@ VITE_CONVEX_URL=https://<prod>.convex.cloud VITE_CONVEX_SITE_URL=https://api.str
 Locally, `bunx wrangler dev -c deploy/cloudflare/wrangler.jsonc --port 5177 --var CONVEX_URL:<VITE_CONVEX_URL>`
 serves a build the way production does, share previews included.
 
-
-- `ROOM_TOKEN_SECRET`: `.dev.vars` locally, `wrangler secret put ROOM_TOKEN_SECRET` in production. Must equal the Convex deployment's value (dev with dev, prod with prod), or every file opens offline. Pipe it from Bash with `printf '%s'` for the same BOM reason.
-
 ## Files and email
 
 Everything people upload and every email goes through Convex.
@@ -306,8 +303,8 @@ From an organisation's "Settings and sharing" (`organisations.settings`, `setFea
 - **Features** (`teams.features`, read through `lib/features.ts`): publishing (default off for clients), agents and
   font uploads (default on). Controllers have everything. Pinned controller staff publish and upload fonts in a client
   workspace whatever its settings; agents follow the workspace for everyone. `auth.me` returns `team.can`, which
-  the app uses to hide Publish, the Agents tab and font uploads. The server refuses regardless: site saves and the
-  Worker's site operations, access keys, MCP calls (`lib/keys.ts`), OAuth consent and font uploads.
+  the app uses to hide the Agents tab and font uploads. The server refuses regardless: access keys, MCP calls
+  (`lib/keys.ts`), OAuth consent and font uploads.
 - **Seats** (`teams.seatLimit`): members plus live member invites, not guests or pinned staff. Checked when inviting,
   joining and making a guest a member. Absent means no limit.
 - **Shared libraries and fonts** (`teamShares`): a controller library or font family shared into a client workspace
