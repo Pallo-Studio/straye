@@ -28,7 +28,7 @@ const refuse = (message: string, code = "invalid"): never => {
   throw new ConvexError({ code, message });
 };
 
-type Claim = { backend: "convex" | "r2"; stagingKey?: string; storageId?: Id<"_storage"> };
+type Claim = { backend: "convex" | "r2"; stagingKey?: string; storageId?: Id<"_storage">; recoveredKey?: string };
 type Arrived = { size: number; contentType: string; head: Uint8Array; bytes: Uint8Array | null };
 
 const HEAD_BYTES = 64;
@@ -134,6 +134,7 @@ export const finishAsset = publicFunction(
         await ctx.runMutation(internal.uploads.abandon, { uploadId: args.uploadId });
         return refuse(message);
       };
+      if (claim.recoveredKey) return finishAssetSteps(ctx, args, access.fileId, claim.recoveredKey);
       const got = await arrived(ctx, claim, MAX_VIDEO_BYTES);
       if (!got) return fail("The upload didn't arrive. Try again.");
       const type = bareType(got.contentType);
@@ -151,18 +152,24 @@ export const finishAsset = publicFunction(
         return fail(`That file isn't a playable ${extension.toUpperCase()} video.`);
       const key = newAssetKey(args.kind === "thumbnail" ? "thumbnails" : "assets", access.fileId, extension);
       await keep(ctx, claim, got, key, type, { fileId: access.fileId, uploadedBy: access.userId });
-      if (args.kind === "thumbnail")
-        await ctx.runMutation(internal.rooms.setThumbnail, {
-          fileId: access.fileId,
-          key,
-          format: thumbnailFormatOf(args.format),
-        });
-      const url: string = await ctx.runQuery(internal.blobs.urlOf, { key });
-      await ctx.runMutation(internal.uploads.complete, { uploadId: args.uploadId, result: { key, url } });
-      return { key, url };
+      return finishAssetSteps(ctx, args, access.fileId, key);
     },
   }),
 );
+
+/** What follows storing an asset (also where an interrupted finish resumes): a thumbnail is set, the result saved. */
+async function finishAssetSteps(
+  ctx: ActionCtx,
+  args: { uploadId: Id<"pendingUploads">; kind: "asset" | "thumbnail"; format?: number },
+  fileId: Id<"files">,
+  key: string,
+): Promise<{ key: string; url: string }> {
+  if (args.kind === "thumbnail")
+    await ctx.runMutation(internal.rooms.setThumbnail, { fileId, key, format: thumbnailFormatOf(args.format) });
+  const url: string = await ctx.runQuery(internal.blobs.urlOf, { key });
+  await ctx.runMutation(internal.uploads.complete, { uploadId: args.uploadId, result: { key, url } });
+  return { key, url };
+}
 
 const style = v.union(v.literal("normal"), v.literal("italic"));
 
@@ -198,15 +205,30 @@ export const finishFont = publicFunction(
         await ctx.runMutation(internal.uploads.abandon, { uploadId: args.uploadId });
         return refuse(message);
       };
-      const got = await arrived(ctx, claim, MAX_FONT_BYTES);
-      if (!got) return fail("The upload didn't arrive. Try again.");
-      if (got.size > MAX_FONT_BYTES) return fail("Fonts can be up to 10 MB.");
-      const format = sniffFontFormat(got.head);
-      if (!format) return fail("That isn't a font Straye can use (WOFF2, WOFF, TTF or OTF).");
       const family = args.family.trim();
-      if (!family) return fail("The font needs a family name.");
-      const key = newAssetKey("fonts", claims.teamId, format);
-      await keep(ctx, claim, got, key, FONT_TYPES[format], { teamId: claims.teamId, uploadedBy: claims.userId });
+      let key: string;
+      let format: keyof typeof FONT_TYPES;
+      let size: number;
+      if (claim.recoveredKey) {
+        // An interrupted finish stored the font; register it now.
+        const stored = await ctx.runQuery(internal.blobs.find, { key: claim.recoveredKey });
+        const extension = claim.recoveredKey.split(".").pop() as keyof typeof FONT_TYPES;
+        if (!stored || !(extension in FONT_TYPES) || !family) return refuse("That upload can't be finished.");
+        key = claim.recoveredKey;
+        format = extension;
+        size = stored.size;
+      } else {
+        const got = await arrived(ctx, claim, MAX_FONT_BYTES);
+        if (!got) return fail("The upload didn't arrive. Try again.");
+        if (got.size > MAX_FONT_BYTES) return fail("Fonts can be up to 10 MB.");
+        const sniffed = sniffFontFormat(got.head);
+        if (!sniffed) return fail("That isn't a font Straye can use (WOFF2, WOFF, TTF or OTF).");
+        if (!family) return fail("The font needs a family name.");
+        format = sniffed;
+        key = newAssetKey("fonts", claims.teamId, format);
+        size = got.size;
+        await keep(ctx, claim, got, key, FONT_TYPES[format], { teamId: claims.teamId, uploadedBy: claims.userId });
+      }
       const registered = await ctx.runMutation(internal.fonts.register, {
         teamId: claims.teamId,
         userId: claims.userId,
@@ -216,7 +238,7 @@ export const finishFont = publicFunction(
         key,
         format,
         fileName: args.fileName || `font.${format}`,
-        size: got.size,
+        size,
       });
       if (!registered.id) return refuse("That font doesn't belong to your team.", "not_allowed");
       const url: string = await ctx.runQuery(internal.blobs.urlOf, { key });

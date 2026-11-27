@@ -1,7 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { servedUrl } from "./blobs";
 import { r2, r2Configured } from "./lib/r2";
 
 // Uploads from the browser, made safe to finish (uploadsNode.ts). Handing out a target records a pending upload bound
@@ -42,8 +41,7 @@ const refuse = (message: string, code = "invalid"): never => {
   throw new ConvexError({ code, message });
 };
 
-const resultView = v.object({ key: v.string(), url: v.string(), fontId: v.optional(v.id("fonts")) });
-const result = resultView;
+const result = v.object({ key: v.string(), url: v.string(), fontId: v.optional(v.id("fonts")) });
 
 /**
  * Claims a pending upload for the caller who started it, for the same file or team and kind. A finished one returns
@@ -65,6 +63,8 @@ export const claim = internalMutation({
       backend: v.union(v.literal("convex"), v.literal("r2")),
       stagingKey: v.optional(v.string()),
       storageId: v.optional(v.id("_storage")),
+      /** The key an interrupted finish recorded the bytes under: the finish resumes after storing. */
+      recoveredKey: v.optional(v.string()),
     }),
   ),
   handler: async (ctx, args) => {
@@ -83,12 +83,9 @@ export const claim = internalMutation({
         .query("blobs")
         .withIndex("by_storage", (q) => q.eq("storageId", row.storageId))
         .first();
-      if (recorded) {
-        const result: typeof resultView.type = { key: recorded.key, url: await servedUrl(ctx, recorded.key) };
-        await ctx.db.patch(row._id, { result, expiresAt: now + UPLOAD_TTL_MS });
-        return { done: result };
-      }
       await ctx.db.patch(row._id, { claimedAt: now });
+      // Its bytes were recorded already: the finish carries on from there (a thumbnail set, a font registered).
+      if (recorded) return { backend: "convex" as const, storageId: row.storageId, recoveredKey: recorded.key };
       return { backend: "convex" as const, storageId: row.storageId };
     }
     if (row.backend === "convex") {

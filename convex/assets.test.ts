@@ -265,6 +265,57 @@ describe("finishing an upload that was cut off", () => {
     expect(await blobKeys(t)).toEqual([key]);
   });
 
+  it("sets the thumbnail an interrupted finish had stored but not yet made the file's card", async () => {
+    const { t, editor, users, fileId } = await scene();
+    const target = await t.mutation(api.assets.uploadUrl, { pass: editor, kind: "thumbnail", type: "image/webp" });
+    const storageId = await uploaded(t, PNG, "image/webp");
+    await t.mutation(internal.uploads.claim, {
+      uploadId: target.uploadId,
+      by: users["soren@straye.dev"].userId,
+      kind: "thumbnail",
+      fileId: fileId as Id<"files">,
+      storageId,
+    });
+    const key = `thumbnails/${fileId}/0123456789abcdef01234567.webp`;
+    await t.mutation(internal.blobs.record, {
+      key,
+      storageId,
+      size: PNG.byteLength,
+      contentType: "image/webp",
+      meta: {},
+    });
+    vi.advanceTimersByTime(6 * 60_000);
+    const fresh = (await users["soren@straye.dev"].as.action(api.rooms.token, { fileId: fileId as Id<"files"> })).token;
+    await t.action(api.uploadsNode.finishAsset, {
+      pass: fresh,
+      uploadId: target.uploadId,
+      kind: "thumbnail",
+      storageId,
+    });
+    expect((await t.run((ctx) => ctx.db.get(fileId as Id<"files">)))?.thumbnailKey).toBe(key);
+  });
+
+  it("registers the font an interrupted finish had stored but not yet registered", async () => {
+    const { t, users, teamId } = await scene();
+    const editor = users["soren@straye.dev"].as;
+    const target = await editor.mutation(api.fonts.uploadUrl, {});
+    const storageId = await uploaded(t, "wOF2 and the rest", "font/woff2");
+    await t.mutation(internal.uploads.claim, {
+      uploadId: target.uploadId,
+      by: users["soren@straye.dev"].userId,
+      kind: "font",
+      teamId: teamId as Id<"teams">,
+      storageId,
+    });
+    const key = `fonts/${teamId}/0123456789abcdef01234567.woff2`;
+    await t.mutation(internal.blobs.record, { key, storageId, size: 17, contentType: "font/woff2", meta: {} });
+    vi.advanceTimersByTime(6 * 60_000);
+    const face = { family: "Satoshi", weight: 700, style: "normal" as const, fileName: "Satoshi.woff2" };
+    const done = await editor.action(api.uploadsNode.finishFont, { uploadId: target.uploadId, storageId, ...face });
+    expect(done.url).toContain(key);
+    expect((await editor.query(api.fonts.list, {})).map((font) => font.family)).toEqual(["Satoshi"]);
+  });
+
   it("keeps an expired staged upload's record while R2 isn't configured", async () => {
     const { t, users, fileId } = await scene();
     await t.run((ctx) =>
