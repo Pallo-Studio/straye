@@ -196,6 +196,92 @@ describe("uploads", () => {
   });
 });
 
+describe("finishing an upload that was cut off", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("lets the same caller finish again once the claim's lease ran out", async () => {
+    const { t, editor, users } = await scene();
+    const target = await t.mutation(api.assets.uploadUrl, { pass: editor, kind: "asset", type: "image/png" });
+    const storageId = await uploaded(t, PNG, "image/png");
+    const fileId = (await t.run((ctx) => ctx.db.get(target.uploadId)))?.fileId;
+    // A finish that claimed the upload and then died.
+    await t.mutation(internal.uploads.claim, {
+      uploadId: target.uploadId,
+      by: users["soren@straye.dev"].userId,
+      kind: "asset",
+      fileId,
+      storageId,
+    });
+    const finish = () =>
+      t.action(api.uploadsNode.finishAsset, { pass: editor, uploadId: target.uploadId, kind: "asset", storageId });
+    await expect(finish()).rejects.toThrow(/already being finished/);
+    vi.advanceTimersByTime(6 * 60_000);
+    const fresh = (await users["soren@straye.dev"].as.action(api.rooms.token, { fileId: fileId as Id<"files"> })).token;
+    const done = await t.action(api.uploadsNode.finishAsset, {
+      pass: fresh,
+      uploadId: target.uploadId,
+      kind: "asset",
+      storageId,
+    });
+    expect(done.key).toMatch(/\.png$/);
+  });
+
+  it("answers with what an interrupted finish already recorded", async () => {
+    const { t, editor, users } = await scene();
+    const target = await t.mutation(api.assets.uploadUrl, { pass: editor, kind: "asset", type: "image/png" });
+    const storageId = await uploaded(t, PNG, "image/png");
+    const row = await t.run((ctx) => ctx.db.get(target.uploadId));
+    await t.mutation(internal.uploads.claim, {
+      uploadId: target.uploadId,
+      by: users["soren@straye.dev"].userId,
+      kind: "asset",
+      fileId: row?.fileId,
+      storageId,
+    });
+    // It got as far as recording the blob, then stopped before saying so.
+    const key = `assets/${row?.fileId}/0123456789abcdef01234567.png`;
+    await t.mutation(internal.blobs.record, {
+      key,
+      storageId,
+      size: PNG.byteLength,
+      contentType: "image/png",
+      meta: {},
+    });
+    vi.advanceTimersByTime(6 * 60_000);
+    const fresh = (await users["soren@straye.dev"].as.action(api.rooms.token, { fileId: row?.fileId as Id<"files"> }))
+      .token;
+    const done = await t.action(api.uploadsNode.finishAsset, {
+      pass: fresh,
+      uploadId: target.uploadId,
+      kind: "asset",
+      storageId,
+    });
+    expect(done.key).toBe(key);
+    expect(await blobKeys(t)).toEqual([key]);
+  });
+
+  it("keeps an expired staged upload's record while R2 isn't configured", async () => {
+    const { t, users, fileId } = await scene();
+    await t.run((ctx) =>
+      ctx.db.insert("pendingUploads", {
+        kind: "asset",
+        fileId: fileId as Id<"files">,
+        by: users["soren@straye.dev"].userId,
+        backend: "r2",
+        stagingKey: "staging/abc",
+        expiresAt: Date.now() - 1,
+      }),
+    );
+    await t.mutation(internal.uploads.expire, {});
+    expect(await t.run((ctx) => ctx.db.query("pendingUploads").collect())).toHaveLength(1);
+  });
+});
+
 describe("asset URLs by backend", () => {
   it("keep a Convex-stored blob on the Convex route even with a public asset origin set", async () => {
     const { t, users, editor, fileId } = await scene();

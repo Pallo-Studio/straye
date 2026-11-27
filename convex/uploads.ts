@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { servedUrl } from "./blobs";
 import { r2, r2Configured } from "./lib/r2";
 
 // Uploads from the browser, made safe to finish (uploadsNode.ts). Handing out a target records a pending upload bound
@@ -12,6 +13,8 @@ import { r2, r2Configured } from "./lib/r2";
 // under the serving key, which nobody else can write, so a reused upload URL can't change what is served.
 
 export const UPLOAD_TTL_MS = 30 * 60_000;
+/** A claim nobody finished within this long (the finishing action failed or was cut off) can be taken again. */
+export const CLAIM_LEASE_MS = 5 * 60_000;
 
 const kind = v.union(v.literal("asset"), v.literal("thumbnail"), v.literal("font"));
 export type UploadKind = typeof kind.type;
@@ -39,7 +42,8 @@ const refuse = (message: string, code = "invalid"): never => {
   throw new ConvexError({ code, message });
 };
 
-const result = v.object({ key: v.string(), url: v.string(), fontId: v.optional(v.id("fonts")) });
+const resultView = v.object({ key: v.string(), url: v.string(), fontId: v.optional(v.id("fonts")) });
+const result = resultView;
 
 /**
  * Claims a pending upload for the caller who started it, for the same file or team and kind. A finished one returns
@@ -69,8 +73,24 @@ export const claim = internalMutation({
       row && row.by === args.by && row.kind === args.kind && row.fileId === args.fileId && row.teamId === args.teamId;
     if (!row || !mine) return refuse("That upload isn't yours to finish.", "not_allowed");
     if (row.result) return { done: row.result };
-    if (row.claimedAt) return refuse("That upload is already being finished.");
-    if (row.expiresAt < Date.now()) return refuse("That upload took too long. Try again.");
+    const now = Date.now();
+    if (row.claimedAt && now - row.claimedAt < CLAIM_LEASE_MS) return refuse("That upload is already being finished.");
+    if (row.expiresAt < now && !row.claimedAt) return refuse("That upload took too long. Try again.");
+    if (row.backend === "convex" && row.claimedAt && row.storageId) {
+      // A finish that was cut off: if it recorded the bytes, that is the result; otherwise take the claim again.
+      if (args.storageId !== row.storageId) return refuse("That upload isn't yours to finish.", "not_allowed");
+      const recorded = await ctx.db
+        .query("blobs")
+        .withIndex("by_storage", (q) => q.eq("storageId", row.storageId))
+        .first();
+      if (recorded) {
+        const result: typeof resultView.type = { key: recorded.key, url: await servedUrl(ctx, recorded.key) };
+        await ctx.db.patch(row._id, { result, expiresAt: now + UPLOAD_TTL_MS });
+        return { done: result };
+      }
+      await ctx.db.patch(row._id, { claimedAt: now });
+      return { backend: "convex" as const, storageId: row.storageId };
+    }
     if (row.backend === "convex") {
       if (!args.storageId) return refuse("Nothing was uploaded.");
       const taken =
@@ -137,6 +157,10 @@ export const expire = internalMutation({
       .withIndex("by_expiry", (q) => q.lt("expiresAt", Date.now()))
       .take(100);
     for (const row of old) {
+      // A staged R2 upload is kept while R2 isn't configured: its row is the only record of the staging key.
+      if (row.stagingKey && !r2Configured()) continue;
+      // One being finished right now is left to finish.
+      if (!row.result && row.claimedAt && Date.now() - row.claimedAt < CLAIM_LEASE_MS) continue;
       if (!row.result) {
         await abandonRow(ctx, row._id);
         continue;
