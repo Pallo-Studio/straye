@@ -13,8 +13,6 @@ import type { Id } from "../../convex/_generated/dataModel";
 
 export const Route = createFileRoute("/f/$slug")({
   head: () => ({ meta: [{ title: "Straye" }] }),
-  // The viewer is the editor, read only: a browser app.
-  ssr: false,
   component: () => (
     // Cached queries, as under <SignedIn>: the editor's panels use them.
     <ConvexQueryCacheProvider>

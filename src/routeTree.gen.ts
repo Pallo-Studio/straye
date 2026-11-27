@@ -32,7 +32,6 @@ import { Route as AppTeamAgentsRouteImport } from './routes/_app/team.agents'
 import { Route as AppTeamMembersRouteImport } from './routes/_app/team.members'
 import { Route as AppTeamOrganisationsRouteImport } from './routes/_app/team.organisations'
 import { Route as AppTeamSettingsRouteImport } from './routes/_app/team.settings'
-import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -148,11 +147,6 @@ const AppTeamSettingsRoute = AppTeamSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppTeamRoute,
 } as any)
-const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -175,7 +169,6 @@ export interface FileRoutesByFullPath {
   '/team/members': typeof AppTeamMembersRoute
   '/team/organisations': typeof AppTeamOrganisationsRoute
   '/team/settings': typeof AppTeamSettingsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
   '/files/': typeof AppFilesIndexRoute
   '/team/': typeof AppTeamIndexRoute
 }
@@ -198,7 +191,6 @@ export interface FileRoutesByTo {
   '/team/members': typeof AppTeamMembersRoute
   '/team/organisations': typeof AppTeamOrganisationsRoute
   '/team/settings': typeof AppTeamSettingsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
   '/files': typeof AppFilesIndexRoute
   '/team': typeof AppTeamIndexRoute
 }
@@ -225,7 +217,6 @@ export interface FileRoutesById {
   '/_app/team/members': typeof AppTeamMembersRoute
   '/_app/team/organisations': typeof AppTeamOrganisationsRoute
   '/_app/team/settings': typeof AppTeamSettingsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
   '/_app/files/': typeof AppFilesIndexRoute
   '/_app/team/': typeof AppTeamIndexRoute
 }
@@ -252,7 +243,6 @@ export interface FileRouteTypes {
     | '/team/members'
     | '/team/organisations'
     | '/team/settings'
-    | '/api/auth/$'
     | '/files/'
     | '/team/'
   fileRoutesByTo: FileRoutesByTo
@@ -275,7 +265,6 @@ export interface FileRouteTypes {
     | '/team/members'
     | '/team/organisations'
     | '/team/settings'
-    | '/api/auth/$'
     | '/files'
     | '/team'
   id:
@@ -301,7 +290,6 @@ export interface FileRouteTypes {
     | '/_app/team/members'
     | '/_app/team/organisations'
     | '/_app/team/settings'
-    | '/api/auth/$'
     | '/_app/files/'
     | '/_app/team/'
   fileRoutesById: FileRoutesById
@@ -317,7 +305,6 @@ export interface RootRouteChildren {
   JoinTokenRoute: typeof JoinTokenRoute
   OauthConsentRoute: typeof OauthConsentRoute
   ProtoSlugRoute: typeof ProtoSlugRoute
-  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -483,13 +470,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTeamSettingsRouteImport
       parentRoute: typeof AppTeamRoute
     }
-    '/api/auth/$': {
-      id: '/api/auth/$'
-      path: '/api/auth/$'
-      fullPath: '/api/auth/$'
-      preLoaderRoute: typeof ApiAuthSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -557,17 +537,7 @@ const rootRouteChildren: RootRouteChildren = {
   JoinTokenRoute: JoinTokenRoute,
   OauthConsentRoute: OauthConsentRoute,
   ProtoSlugRoute: ProtoSlugRoute,
-  ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

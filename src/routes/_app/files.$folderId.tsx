@@ -8,10 +8,8 @@ export const Route = createFileRoute("/_app/files/$folderId")({
   // Hovering a folder or a project loads what it holds, not just the page's code.
   loader: ({ context, params }) => {
     if (!readsTeamFiles(context.me)) return;
-    return Promise.all([
-      prefetchLive(context.queryClient, api.folders.all, {}),
-      prefetchLive(context.queryClient, api.files.inFolder, { folderId: params.folderId as Id<"folders"> }),
-    ]);
+    prefetchLive(context.queryClient, api.folders.all, {});
+    prefetchLive(context.queryClient, api.files.inFolder, { folderId: params.folderId as Id<"folders"> });
   },
   component: Folder,
 });

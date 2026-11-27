@@ -4,14 +4,18 @@ import type { Id } from "./_generated/dataModel";
 import { sha256Hex, toBase64Url } from "./lib/crypto";
 import { ACCESS_TOKEN_PREFIX, REFRESH_TOKEN_PREFIX } from "./lib/oauth";
 import { peopleOf } from "./lib/people";
-import { envForTests, invite, SITE, setup, signUp, type T, team } from "./test.setup";
+import { CONVEX_SITE, envForTests, invite, SITE, setup, signUp, type T, team } from "./test.setup";
 
 // "Sign in with your Straye account" for MCP clients, through Better Auth's real HTTP routes: dynamic registration,
 // the authorize and consent round trip with PKCE, token issue and refresh, revocation (by the client, from the
 // Agents page, and by removing the person), and the person's live role deciding what the agent may do.
 
 beforeEach(() => {
-  for (const [name, value] of Object.entries({ ...envForTests, INTERNAL_API_SECRET: "internal" }))
+  for (const [name, value] of Object.entries({
+    ...envForTests,
+    CONVEX_SITE_URL: CONVEX_SITE,
+    INTERNAL_API_SECRET: "internal",
+  }))
     vi.stubEnv(name, value);
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
@@ -82,11 +86,12 @@ async function approve(t: T, clientId: string, cookie: string) {
   });
   const authorize = await t.fetch(`/api/auth/oauth2/authorize?${query}`, { headers: { Cookie: cookie } });
   expect(authorize.status).toBe(302);
-  const consentPage = new URL(authorize.headers.get("Location") ?? "", SITE);
+  const consentPage = new URL(authorize.headers.get("Location") ?? "");
   // Approved before (and not revoked since): straight back to the client with a code, no consent screen.
   if (consentPage.href.startsWith(REDIRECT))
     return { code: consentPage.searchParams.get("code") ?? "", verifier, skippedConsent: true };
-  expect(consentPage.pathname).toBe("/oauth/consent");
+  // The consent screen is a page of the app, on SITE_URL, not of the Convex site Better Auth runs on.
+  expect(`${consentPage.origin}${consentPage.pathname}`).toBe(`${SITE}/oauth/consent`);
 
   const consent = await t.fetch("/api/auth/oauth2/consent", {
     method: "POST",
@@ -144,9 +149,11 @@ describe("OAuth sign-in for MCP clients", () => {
     const metadata = await t.fetch("/api/auth/.well-known/oauth-authorization-server");
     expect(metadata.status).toBe(200);
     expect(await metadata.json()).toMatchObject({
-      issuer: `${SITE}/api/auth`,
-      registration_endpoint: `${SITE}/api/auth/oauth2/register`,
-      revocation_endpoint: `${SITE}/api/auth/oauth2/revoke`,
+      issuer: `${CONVEX_SITE}/api/auth`,
+      authorization_endpoint: `${CONVEX_SITE}/api/auth/oauth2/authorize`,
+      token_endpoint: `${CONVEX_SITE}/api/auth/oauth2/token`,
+      registration_endpoint: `${CONVEX_SITE}/api/auth/oauth2/register`,
+      revocation_endpoint: `${CONVEX_SITE}/api/auth/oauth2/revoke`,
       code_challenge_methods_supported: ["S256"],
       scopes_supported: ["canvas", "offline_access"],
     });

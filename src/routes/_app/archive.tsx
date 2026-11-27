@@ -15,7 +15,7 @@ import { api } from "../../../convex/_generated/api";
 export const Route = createFileRoute("/_app/archive")({
   head: () => ({ meta: [{ title: "Archive | Straye" }] }),
   loader: ({ context }) => {
-    if (readsTeamFiles(context.me)) return prefetchLive(context.queryClient, api.files.archived, {});
+    if (readsTeamFiles(context.me)) prefetchLive(context.queryClient, api.files.archived, {});
   },
   component: Archive,
 });

@@ -8,7 +8,7 @@ import { canEdit, isGuest, type Me, SignedIn, useMe } from "~/components/signed-
 import { type EditorComponent, LazyEditor, loadEditor, loadedEditor } from "~/editor/load-editor";
 import { FileHeader } from "~/editor/panels/file-header";
 import { isOpen, type Room, useRoom } from "~/editor/room";
-import { primeRoomPass, seedRoomPass } from "~/editor/room-pass";
+import { primeRoomPass } from "~/editor/room-pass";
 import { thumbnailStale } from "~/editor/thumbnail-stale";
 import { errorMessage } from "~/lib/format";
 import { useLiveReady, useQuery } from "~/lib/live";
@@ -22,35 +22,22 @@ import type { FileView } from "../../convex/files";
 
 export const Route = createFileRoute("/file/$fileId")({
   beforeLoad: async ({ context, location }) => {
-    const me = await requireSession(context.queryClient, location.href, context.convexQueryClient);
+    const me = await requireSession(context.queryClient, location.href);
     // No team: the dashboard explains why.
     if (!me.team) throw redirect({ to: "/" });
     return { me: me as Me };
   },
-  // Everything the editor waits on starts here, side by side. On a fresh load the server reads the file and mints the
-  // room pass with the session, and both arrive with the page. In the browser (hovering a file's card or row
-  // preloads this route, and a click runs it) the editor's code, the file and the pass start loading at once, so the
-  // header shows the file's name the moment it opens and the room connects without first asking Convex for a pass.
-  loader: async ({ context, params }) => {
+  // Everything the editor waits on starts here, side by side (hovering a file's card or row preloads this route, and
+  // a click runs it): the editor's code, the file and the room pass start loading at once, so the header shows the
+  // file's name the moment it opens and the room connects without first asking Convex for a pass.
+  loader: ({ context, params }) => {
     const fileId = params.fileId as Id<"files">;
-    if (context.me.team.paused) return { pass: null };
-    if (typeof window === "undefined") {
-      const [pass] = await Promise.all([
-        context.convexQueryClient.serverHttpClient?.action(api.rooms.token, { fileId }).catch(() => null) ?? null,
-        prefetchLive(context.queryClient, api.files.get, { fileId }),
-      ]);
-      return { pass };
-    }
+    if (context.me.team.paused) return;
     void loadEditor();
     primeRoomPass(fileId, () => context.convexQueryClient.convexClient.action(api.rooms.token, { fileId }));
     prefetchLive(context.queryClient, api.files.get, { fileId });
-    return { pass: null };
   },
   head: () => ({ meta: [{ title: "Straye" }] }),
-  // The editor is a browser app: Yjs, IndexedDB and the canvas all need the DOM, so only the route check and the
-  // loader run on the server. That still matters on a fresh load: the session (and the Convex token that comes with
-  // it), the file and its room pass arrive with the page, so the room connects and the header fills in at once.
-  ssr: "data-only",
   pendingComponent: () => <Loading />,
   component: EditorRoute,
 });
@@ -58,11 +45,6 @@ export const Route = createFileRoute("/file/$fileId")({
 function EditorRoute() {
   const { me } = Route.useRouteContext();
   const { fileId } = Route.useParams();
-  const { pass } = Route.useLoaderData();
-  // Before the room mounts below, so its first ask for a pass finds this one.
-  useState(() => {
-    if (pass) seedRoomPass(fileId, pass);
-  });
   return (
     <SignedIn me={me} fallback={<Loading />}>
       <WorkspaceOfFile fileId={fileId as Id<"files">} />

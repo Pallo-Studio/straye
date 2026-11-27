@@ -14,8 +14,27 @@ import { handleProjectIcon } from "./lib/projectIcons";
 
 const http = httpRouter();
 
-// Better Auth's endpoints (/api/auth/*). The app proxies its own /api/auth/* here, so cookies stay first-party.
-authComponent.registerRoutes(http, createAuth);
+// Better Auth's endpoints (/api/auth/*), called by the app from its own origin (SITE_URL) in cross-domain mode
+// (convex/auth.ts): CORS lets the trusted origins send the Better-Auth-Cookie header and read Set-Better-Auth-Cookie.
+authComponent.registerRoutes(http, createAuth, { cors: true });
+
+// The OAuth provider's issuer is <CONVEX_SITE_URL>/api/auth, so RFC 8414 puts its metadata at
+// /.well-known/oauth-authorization-server/api/auth on this site's root, outside Better Auth's base path. Some MCP
+// clients also try the bare root path. Both answer with the document Better Auth serves under /api/auth.
+for (const path of ["/.well-known/oauth-authorization-server/api/auth", "/.well-known/oauth-authorization-server"]) {
+  http.route({
+    path,
+    method: "GET",
+    handler: httpAction(async (ctx, request) => {
+      const own = new URL("/api/auth/.well-known/oauth-authorization-server", request.url);
+      const answer = await createAuth(ctx).handler(new Request(own, { headers: { Accept: "application/json" } }));
+      return Response.json(await answer.json(), {
+        status: answer.status,
+        headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" },
+      });
+    }),
+  });
+}
 
 // The Worker's MCP server runs doc operations here, with the INTERNAL_API_SECRET both sides hold.
 const internalOnly = (request: Request) =>

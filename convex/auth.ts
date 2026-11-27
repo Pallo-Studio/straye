@@ -1,7 +1,7 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
-import { convex } from "@convex-dev/better-auth/plugins";
+import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { type BetterAuthOptions, betterAuth } from "better-auth/minimal";
 import { v } from "convex/values";
@@ -13,7 +13,7 @@ import authSchema from "./betterAuth/schema";
 import { resetPasswordEmail } from "./emails/resetPassword";
 import { controllerFor, getAccess, pausedFor, teamKind } from "./lib/access";
 import { deliverLink } from "./lib/delivery";
-import { isLocalSite, siteUrl } from "./lib/env";
+import { authBaseUrl, isLocalSite, passkeyRpId, siteUrl } from "./lib/env";
 import { abilities } from "./lib/features";
 import {
   ACCESS_TOKEN_PREFIX,
@@ -61,14 +61,22 @@ function oauthSafeAdapter(ctx: GenericCtx<DataModel>): ReturnType<typeof authCom
 }
 
 // Kept free of required env access: the component also calls this, only to learn the schema and plugin shape.
+//
+// Better Auth runs on the Convex site (CONVEX_SITE_URL, e.g. https://api.straye.dev) and the app is a static page on
+// SITE_URL (https://app.straye.dev): two origins. The cross-domain plugin bridges them. The browser keeps Better
+// Auth's cookies itself (localStorage, crossDomainClient in src/lib/auth-client.ts) and sends them in a
+// Better-Auth-Cookie header, which the plugin turns back into a Cookie header here; answers carry
+// Set-Better-Auth-Cookie instead of Set-Cookie. http.ts registers the routes with CORS for the trusted origins.
 export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
   const site = siteUrl();
   return {
-    baseURL: site,
-    // Local only: parallel checkouts each run a dev server on their own port against the one dev deployment.
-    // Password sign-in works on all of them; passkeys stay bound to SITE_URL's exact origin. EXTRA_TRUSTED_ORIGINS
-    // (comma separated, set on the dev deployment only) adds the staging Worker (ENV.md, Staging).
+    baseURL: authBaseUrl(),
+    // SITE_URL, plus (local only) the ports parallel checkouts run their dev servers on against the one dev
+    // deployment. Password sign-in works on all of them; passkeys stay bound to SITE_URL's exact origin.
+    // EXTRA_TRUSTED_ORIGINS (comma separated, set on the dev deployment only) adds a staging app (ENV.md). These
+    // are also the origins CORS lets call /api/auth/* from a browser.
     trustedOrigins: [
+      site,
       ...(isLocalSite(site) ? LOCAL_DEV_PORTS.map((port) => `http://localhost:${port}`) : []),
       ...(process.env.EXTRA_TRUSTED_ORIGINS ?? "")
         .split(",")
@@ -84,7 +92,10 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       requireEmailVerification: false,
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url }) => {
+      // The link opens the app's own page with the token rather than Better Auth's redirect on the Convex site.
+      // resetPassword refuses a spent or expired token, and the page says so.
+      sendResetPassword: async ({ user, token }) => {
+        const url = `${site}/reset-password?token=${encodeURIComponent(token)}`;
         await deliverLink(ctx, "password reset", { to: user.email, ...resetPasswordEmail({ url }) }, url);
       },
     },
@@ -124,14 +135,17 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       },
     },
     plugins: [
-      passkey({ rpID: new URL(site).hostname, rpName: "Straye", origin: site }),
+      // The ceremony runs on SITE_URL's page, so that is the origin. The RP ID may be the registrable domain covering
+      // the app and the Convex site (PASSKEY_RP_ID, production: straye.dev); unset, it is SITE_URL's hostname.
+      passkey({ rpID: passkeyRpId(site), rpName: "Straye", origin: site }),
       convex({ authConfig }),
       // "Sign in with your Straye account" for MCP clients (Claude Code, Claude Desktop): an OAuth 2.1 server with
-      // dynamic client registration and PKCE. Its endpoints live under /api/auth/oauth2/*, which the app proxies
-      // here like the rest of Better Auth; the Worker serves the discovery documents at the root. See ENV.md.
+      // dynamic client registration and PKCE. Its endpoints live under <CONVEX_SITE_URL>/api/auth/oauth2/*, which is
+      // also its issuer; http.ts serves the authorization server metadata at the site's root as well. Sign-in and
+      // consent are pages of the app on SITE_URL, so they are given as absolute URLs. See ENV.md.
       oauthProvider({
-        loginPage: "/sign-in",
-        consentPage: "/oauth/consent",
+        loginPage: `${site}/sign-in`,
+        consentPage: `${site}/oauth/consent`,
         scopes: [...OAUTH_SCOPES],
         clientRegistrationDefaultScopes: [...OAUTH_SCOPES],
         grantTypes: ["authorization_code", "refresh_token"],
@@ -150,7 +164,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
         // A grant belongs to the team the person is on when they approve it, recorded as the consent's
         // referenceId and carried by every token. Someone on no team can't connect an agent at all.
         postLogin: {
-          page: "/oauth/consent",
+          page: `${site}/oauth/consent`,
           shouldRedirect: () => false,
           consentReferenceId: async ({ user }) => {
             const found = await ctx.runQuery(internal.agentGrants.teamOf, { userId: user.id });
@@ -161,6 +175,9 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
         },
         silenceWarnings: { oauthAuthServerConfig: true },
       }),
+      // Last, so its after hook sees every cookie the plugins above set (the convex plugin's Convex token included) and
+      // moves them all from Set-Cookie to Set-Better-Auth-Cookie.
+      crossDomain({ siteUrl: site }),
     ],
   } satisfies BetterAuthOptions;
 };

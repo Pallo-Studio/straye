@@ -14,10 +14,8 @@ export const Route = createFileRoute("/_app/")({
   // Hovering Recents (from the editor's way back, or the sidebar) loads its files too, not just the page's code.
   loader: ({ context }) => {
     if (!readsTeamFiles(context.me)) return;
-    return Promise.all([
-      prefetchLive(context.queryClient, api.files.recents, {}),
-      prefetchLive(context.queryClient, api.folders.catalog, {}),
-    ]);
+    prefetchLive(context.queryClient, api.files.recents, {});
+    prefetchLive(context.queryClient, api.folders.catalog, {});
   },
   component: Recents,
 });

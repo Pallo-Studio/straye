@@ -12,12 +12,11 @@ import type { Id } from "../../../convex/_generated/dataModel";
 
 export const Route = createFileRoute("/_app/team/agents")({
   head: () => ({ meta: [{ title: "Agents | Straye" }] }),
-  loader: ({ context }) =>
-    Promise.all([
-      prefetchLive(context.queryClient, api.agentGrants.list, {}),
-      prefetchLive(context.queryClient, api.accessKeys.list, {}),
-      prefetchLive(context.queryClient, api.accessKeys.weeklyToolCalls, {}),
-    ]),
+  loader: ({ context }) => {
+    prefetchLive(context.queryClient, api.agentGrants.list, {});
+    prefetchLive(context.queryClient, api.accessKeys.list, {});
+    prefetchLive(context.queryClient, api.accessKeys.weeklyToolCalls, {});
+  },
   component: Agents,
 });
 
