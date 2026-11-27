@@ -1,15 +1,17 @@
-import { useAction } from "convex/react";
+import { useAction, useConvex } from "convex/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clearDocument, IndexeddbPersistence } from "y-indexeddb";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { type RoomPass, RoomProvider, type SyncStatus } from "~/lib/sync/provider";
+import { ConvexDocConnection, fetchDocState, type SyncClient, type SyncStatus } from "~/lib/sync/convex-connect";
+import { ConvexPresence } from "~/lib/sync/convex-presence";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { SAVE_ALONE_MS, SAVE_TOGETHER_MS } from "../../convex/lib/syncWire";
 import { type PagedConnect, PagedRoom } from "./paged-room";
 
-// A file's live doc in the browser: a shell doc plus one doc per page (packages/doc shell.ts), each in its own room
-// on the Worker, which paged-room.ts opens. IndexedDB first (a reload paints at once, and edits made offline
+// A file's live doc in the browser: a shell doc plus one doc per page (packages/doc shell.ts), each synced through
+// Convex (src/lib/sync/convex-connect.ts), which paged-room.ts opens. IndexedDB first (a reload paints at once, and edits made offline
 // survive), then the rooms, which keep every open copy in sync. When a room refuses a change this browser made (it
 // may only view the file), the local copy and its IndexedDB are thrown away and the room's loaded again, so the page
 // never shows edits the file never got.
@@ -39,59 +41,52 @@ export type OpenRoom = Room & { paged: PagedRoom };
 
 export const isOpen = (room: Room): room is OpenRoom => room.ready && room.paged !== null;
 
-/** Real sockets and IndexedDB for a file's rooms (paged-room.ts makes fakes possible in tests). */
-function browserConnect(fileId: string, pass: (fresh?: boolean) => Promise<Pass>, page: () => string): PagedConnect {
-  const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-  const base = `${protocol}://${window.location.host}/api/rooms/${fileId}`;
+/** Convex-backed docs and IndexedDB for a file (paged-room.ts makes fakes possible in tests). */
+function convexConnect(client: SyncClient, pass: (fresh?: boolean) => Promise<Pass>): PagedConnect {
+  // The shell's connection carries the file's presence; every doc saves faster while someone else is here.
+  let presence: ConvexPresence | null = null;
+  const saveEvery = () => ((presence?.others() ?? 0) > 0 ? SAVE_TOGETHER_MS : SAVE_ALONE_MS);
   return {
-    socket: (ydoc, target, { awareness, refused, local }) =>
-      new RoomProvider(ydoc, {
-        url: (token) =>
-          target.kind === "shell"
-            ? `${base}/shell?token=${encodeURIComponent(token)}&page=${encodeURIComponent(page())}`
-            : `${base}/pages/${encodeURIComponent(target.pageId)}?token=${encodeURIComponent(token)}`,
+    socket: (ydoc, target, { awareness, refused, local }) => {
+      const connection = new ConvexDocConnection(client, ydoc, {
+        doc: target.kind === "shell" ? "shell" : target.pageId,
         pass,
-        ...(awareness ? { awareness } : {}),
+        refused,
+        saveEvery,
         ...(local ? { local } : {}),
-        onRefusedWrite: refused,
-      }),
+      });
+      if (!awareness) return connection;
+      const shellPresence = new ConvexPresence(client, awareness, pass);
+      presence = shellPresence;
+      return {
+        get status() {
+          return connection.status;
+        },
+        get synced() {
+          return connection.synced;
+        },
+        get refused() {
+          return connection.refused;
+        },
+        get unsent() {
+          return connection.unsent;
+        },
+        subscribe: (listener) => connection.subscribe(listener),
+        renew: async () => {
+          await connection.renew();
+          await shellPresence.renew();
+        },
+        destroy: () => {
+          shellPresence.destroy();
+          if (presence === shellPresence) presence = null;
+          connection.destroy();
+        },
+      };
+    },
     local: (name, ydoc) => new IndexeddbPersistence(name, ydoc),
     forget: (name) => clearDocument(name),
-    state: (pageId, signal) => fetchPageState(fileId, pageId, pass, signal),
+    state: (pageId) => fetchDocState(client, pass, pageId),
   };
-}
-
-/** How long one page state request may take before it is tried again (once). */
-export const PAGE_STATE_TIMEOUT_MS = 10_000;
-
-/**
- * A page's whole state over HTTP: each try is cut off after PAGE_STATE_TIMEOUT_MS, a failed or stalled one is tried
- * once more, and `signal` (the file closing) stops both. Throws when neither try answered, so the caller knows the
- * page loads by its socket instead; a room that answers with an error status gives null.
- */
-export async function fetchPageState(
-  fileId: string,
-  pageId: string,
-  pass: () => Promise<RoomPass>,
-  signal?: AbortSignal,
-): Promise<Uint8Array | null> {
-  let failure: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (signal?.aborted) break;
-    try {
-      const { token } = await pass();
-      const timeout = AbortSignal.timeout(PAGE_STATE_TIMEOUT_MS);
-      const response = await fetch(`/api/rooms/${fileId}/page-state/${encodeURIComponent(pageId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
-      return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
-    } catch (error) {
-      failure = error;
-    }
-  }
-  throw failure ?? new Error("The file closed.");
 }
 
 /**
@@ -135,7 +130,8 @@ export function useRoom(fileId: Id<"files">, publicPass?: () => Promise<Pass>, r
     void pass().catch(() => {});
   }, [pass]);
 
-  const { room, renew } = useFileRoom(fileId, pass);
+  const client = useConvex() as unknown as SyncClient;
+  const { room, renew } = useFileRoom(fileId, pass, client);
 
   // A role change (an admin demoted or promoted this person) reaches the room now, not when the pass runs out.
   const lastRole = useRef(role);
@@ -151,7 +147,7 @@ export function useRoom(fileId: Id<"files">, publicPass?: () => Promise<Pass>, r
 type RoomState = { room: Room; renew: () => Promise<void> };
 
 /** A file's shell and its pages' rooms (paged-room.ts). */
-function useFileRoom(fileId: Id<"files">, pass: (fresh?: boolean) => Promise<Pass>): RoomState {
+function useFileRoom(fileId: Id<"files">, pass: (fresh?: boolean) => Promise<Pass>, client: SyncClient): RoomState {
   // A new set of docs for each file, and again after the shell refused a change.
   const [generation, setGeneration] = useState(0);
   const [rolledBack, setRolledBack] = useState<Room["rolledBack"]>(null);
@@ -166,31 +162,27 @@ function useFileRoom(fileId: Id<"files">, pass: (fresh?: boolean) => Promise<Pas
     awareness.setLocalState(null);
     let paged: PagedRoom | null = null;
     let alive = true;
-    paged = new PagedRoom(
-      fileId,
-      browserConnect(fileId, pass, () => paged?.current ?? ""),
-      {
-        ydoc,
-        awareness,
-        onShellRefused: (reason) => {
-          if (!alive || !paged) return;
-          alive = false;
-          setRolledBack({ reason, at: Date.now() });
-          const done = paged;
-          // Forget the shell's copy, here and in IndexedDB, then start over from the room's.
-          void done
-            .clearShell()
-            .catch(() => {})
-            .finally(() => {
-              done.destroy();
-              setGeneration((n) => n + 1);
-            });
-        },
-        onPageRolledBack: (reason) => {
-          if (alive) setRolledBack({ reason, at: Date.now() });
-        },
+    paged = new PagedRoom(fileId, convexConnect(client, pass), {
+      ydoc,
+      awareness,
+      onShellRefused: (reason) => {
+        if (!alive || !paged) return;
+        alive = false;
+        setRolledBack({ reason, at: Date.now() });
+        const done = paged;
+        // Forget the shell's copy, here and in IndexedDB, then start over from the room's.
+        void done
+          .clearShell()
+          .catch(() => {})
+          .finally(() => {
+            done.destroy();
+            setGeneration((n) => n + 1);
+          });
       },
-    );
+      onPageRolledBack: (reason) => {
+        if (alive) setRolledBack({ reason, at: Date.now() });
+      },
+    });
     const read = (room: PagedRoom) =>
       setShown((current) =>
         current.status === room.status &&
@@ -217,7 +209,7 @@ function useFileRoom(fileId: Id<"files">, pass: (fresh?: boolean) => Promise<Pas
       setState(null);
       setShown(INITIAL);
     };
-  }, [fileId, pass, generation]);
+  }, [fileId, pass, client, generation]);
 
   const paged = state?.paged ?? null;
   const { status, ready, synced, refused } = shown;

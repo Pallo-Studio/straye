@@ -9,8 +9,8 @@ import { deleteFileHistory } from "./versions";
 
 // Permanently deleting a file removes everything it owns. Convex rows go in the same mutation: favorites, Recents
 // entries, where people were looking in it (MCP focus), versions, comment threads, comments and reads, and the file
-// row with its share slug. What lives on Cloudflare (R2 objects under assets/, thumbnails/, snapshots/ and
-// exports/<fileId>/, and the file's shell and page rooms' storage and sockets) goes through the Worker's
+// row with its share slug. What lives on Cloudflare (R2 objects under assets/, thumbnails/, exports/ and
+// libraries/<fileId>/) goes through the Worker's
 // /api/internal/files/purge, from an action with retries. Each purge is recorded in `purges`.
 
 const MAX_ATTEMPTS = 8;
@@ -37,6 +37,9 @@ export async function deleteFileForGood(ctx: MutationCtx, file: Doc<"files">) {
   await deleteFileLibrary(ctx, file._id);
   await deleteFileComments(ctx, file._id);
   await ctx.db.delete(file._id);
+  // Its docs, sync state and versions' blobs in Convex go too, a batch at a time.
+  await ctx.scheduler.runAfter(0, internal.docStore.purgeFile, { fileId: file._id });
+  await ctx.scheduler.runAfter(0, internal.purge.purgeBlobs, { prefix: `snapshots/${file._id}/` });
   const purgeId = await ctx.db.insert("purges", {
     fileId: file._id,
     status: "pending",
@@ -162,5 +165,17 @@ export const replay = internalMutation({
       await ctx.scheduler.runAfter(0, internal.purge.run, { purgeId: purge._id });
     }
     return unfinished.length;
+  },
+});
+
+/** Deletes a deleted file's stored blobs (versions), a batch at a time. */
+export const purgeBlobs = internalAction({
+  args: { prefix: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { prefix }) => {
+    for (;;) {
+      const removed: number = await ctx.runMutation(internal.blobs.removePrefix, { prefix });
+      if (removed < 100) return null;
+    }
   },
 });

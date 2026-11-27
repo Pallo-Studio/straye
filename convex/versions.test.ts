@@ -96,25 +96,4 @@ describe("version history", () => {
       /no longer exists/,
     );
   });
-
-  it("takes versions from the Worker only with the internal secret", async () => {
-    const t = setup();
-    const { users } = await team(t, people);
-    const fileId = await users["soren@straye.dev"].as.mutation(api.files.create, {});
-    const body = JSON.stringify({
-      fileId,
-      key: `snapshots/${fileId}/5-0123456789abcdef.json`,
-      createdAt: 5,
-      editors: [{ userId: users["soren@straye.dev"].userId, edits: 2 }],
-      name: null,
-    });
-    expect((await t.fetch("/rooms/snapshot", { method: "POST", body })).status).toBe(401);
-    const response = await t.fetch("/rooms/snapshot", {
-      method: "POST",
-      headers: { Authorization: "Bearer internal" },
-      body,
-    });
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as { versionId: string | null }).versionId).toBeTruthy();
-  });
 });

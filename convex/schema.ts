@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { syncTables } from "./syncSchema";
 
 // Users live in the Better Auth component; everything here refers to them by their auth user id (a string).
 
@@ -274,11 +275,11 @@ export default defineSchema({
     favorites: v.array(v.string()),
   }).index("by_user", ["userId"]),
 
-  /** Version history: the room writes each version to R2 (snapshots/<fileId>/...) and records it here. */
+  /** Version history: each version's manifest is a blob (snapshots/<fileId>/..., lib/blobStore.ts), recorded here. */
   versions: defineTable({
     fileId: v.id("files"),
     teamId: v.id("teams"),
-    /** R2 key of the snapshot JSON, read through /api/rooms/<fileId>/versions/<key>. */
+    /** Blob key of the manifest JSON, read through http.ts GET /docs/version. */
     key: v.string(),
     createdAt: v.number(),
     /** Who changed the file since the version before, most edits first. */
@@ -333,7 +334,7 @@ export default defineSchema({
     .index("by_thread", ["threadId"]),
 
   /**
-   * What a deleted file left outside Convex (R2 objects, its shell and page rooms' storage), until the Worker confirms it is
+   * What a deleted file left outside Convex (R2 objects), until the Worker confirms it is
    * gone. Kept after success as a record; retried with backoff, and replayable when the gateway was unreachable.
    */
   /** An @mention waiting to be emailed. Mentions for one person within a short window go out as one email. */
@@ -356,7 +357,7 @@ export default defineSchema({
     status: v.union(v.literal("pending"), v.literal("done"), v.literal("waiting"), v.literal("failed")),
     attempts: v.number(),
     lastError: v.optional(v.string()),
-    /** What the Worker removed: R2 objects and whether the room was wiped. */
+    /** What the Worker removed: R2 objects (`room` is always false since the docs moved into Convex). */
     removed: v.optional(v.object({ objects: v.number(), room: v.boolean() })),
     doneAt: v.optional(v.number()),
   })
@@ -485,4 +486,7 @@ export default defineSchema({
     tokenCount: v.number(),
     note: v.optional(v.string()),
   }).index("by_file", ["fileId", "version"]),
+
+  // Live documents, presence and per-file sync state (syncSchema.ts).
+  ...syncTables,
 });

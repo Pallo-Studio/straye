@@ -5,24 +5,23 @@ import type { RenderJob, RoomOutcome } from "./mcp/room-tools";
 import type { Agent } from "./mcp/working";
 import { type DuplicateCopy, type MoveTarget, type Received, SHELL_TOOLS } from "./page-ops";
 
-// The MCP server on a file's rooms: no room holds the whole file, so each call goes to
-// the room that holds what it names. Shell tools (tokens, pages, the components index) run in the FileShell; every
-// other tool runs in the page room of the page it targets, found in this order:
-//   1. the pageId argument;  2. root_node_<pageId>;  3. node ids, through the shell's index (FileShell.locate), a
-//   layer inside an instance by its instance's id (before the ";");  4. the page the person is looking at;  5. the
-//   first page.
-// A call naming nodes on several pages runs once per page, one room at a time (rooms of one class can share an
-// isolate, so never wake many at once), and the results are merged. A few tools read the whole file and are put
-// together here instead: get_basic_info, find_nodes and list_flows over every page, moves and duplicates between
-// pages, and the combined PDF. Pure orchestration over a PagedHost: the Worker's host calls the rooms
-// (paged-host.ts), the tests' calls in-memory docs (paged-fakes.ts).
+// The MCP server on a file stored per page: no doc holds the whole file, so each call goes to the doc that holds
+// what it names. Shell tools (tokens, pages, the components index) run on the file's shell doc; every other tool runs
+// on the page it targets, found in this order:
+//   1. the pageId argument;  2. root_node_<pageId>;  3. node ids, through the node index (locate), a layer inside an
+//   instance by its instance's id (before the ";");  4. the page the person is looking at;  5. the first page.
+// A call naming nodes on several pages runs once per page, one page at a time (each loads the page whole, so never
+// many at once), and the results are merged. A few tools read the whole file and are put together here instead:
+// get_basic_info, find_nodes and list_flows over every page, moves and duplicates between pages, and the combined
+// PDF. Pure orchestration over a PagedHost: the Worker's host runs each step in Convex (paged-host.ts,
+// convex/docOps.ts), the tests' on in-memory docs (paged-fakes.ts).
 
 /** What the shell can say about the file without opening a page. */
 export type ShellOutline = { pages: Page[]; pageMeta: Record<string, PageMeta> };
 
 export type ShellHost = {
   outline(): Promise<ShellOutline>;
-  /** The page each node is on (FileShell.locate); nodes it doesn't know are left out. */
+  /** The page each node is on (the node index); nodes it doesn't know are left out. */
   locate(nodeIds: string[]): Promise<Map<string, string>>;
   /** Pages whose text (in the search index) starts with `prefix`. */
   textPages(prefix: string): Promise<string[]>;

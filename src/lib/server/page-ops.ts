@@ -25,13 +25,13 @@ import {
 } from "./mcp/room-tools";
 
 // What a file's rooms do for the MCP server and the Worker, as pure functions of a page doc (a CanvasDoc on
-// the room's copy of the shell) or of the shell doc itself. PageRoom and FileShell only call these, and the tests run
+// the file's shell) or of the shell doc itself. convex/docOps.ts only calls these on docs it loads, and the tests run
 // them on in-memory docs (paged-fakes.ts), so the rooms stay thin.
 
 /** Who an agent's change is credited to: the room's editorOf reads `userId`. */
 export type ChangeOrigin = { userId: string; agent?: boolean };
 
-/** The tools that only read or write the shell (tokens, pages, the components index): FileShell runs them. */
+/** The tools that only read or write the shell (tokens, pages, the components index): they run on the shell doc. */
 export const SHELL_TOOLS = new Set([
   "get_tokens",
   "create_tokens",

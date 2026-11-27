@@ -9,7 +9,7 @@ import {
   SubmenuTrigger,
 } from "@straye/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { useAction, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
 import type { ReactNode } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -89,20 +89,12 @@ export function FileMenu({ children, onRename }: { children: ReactNode; onRename
   const panel = useCollabView((view) => view.panel);
   const showComments = useView((view) => view.settings.comments);
   const duplicateFile = useMutation(api.files.duplicate);
-  const mintPass = useAction(api.rooms.token);
 
   const duplicate = async () => {
     try {
       const [copy] = await duplicateFile({ fileIds: [collab.fileId as Id<"files">] });
       if (!copy) return;
-      // The new file gets this one's design through its room, as the dashboard's Duplicate does.
-      const [source, target] = await Promise.all([mintPass({ fileId: copy.from }), mintPass({ fileId: copy.id })]);
-      const response = await fetch(`/api/rooms/${copy.id}/clone`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${target.token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: source.token }),
-      });
-      if (!response.ok) throw new Error("The copy was made, but its design didn't come across.");
+      // The new file gets this one's design in Convex (convex/docClone.ts), scheduled by the mutation.
       store.notify?.("Duplicated. The copy is in the same folder.");
       void navigate({ to: "/file/$fileId", params: { fileId: copy.id } });
     } catch (error) {

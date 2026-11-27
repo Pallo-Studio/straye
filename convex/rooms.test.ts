@@ -202,19 +202,17 @@ describe("room reports", () => {
     expect(lastEditor(untouched)).toBeNull();
   });
 
-  it("answer the Worker only with the internal secret", async () => {
+  it("run the Worker's doc operations only with the internal secret", async () => {
     const t = setup();
-    const response = await t.fetch("/rooms/edited", {
-      method: "POST",
-      headers: { Authorization: "Bearer wrong" },
-      body: JSON.stringify({ fileId: "x", userId: "y", at: 1 }),
-    });
+    const { users } = await team(t, { "soren@straye.dev": "editor" });
+    const fileId = await users["soren@straye.dev"].as.mutation(api.files.create, {});
+    const body = JSON.stringify({ fileId, op: "outline", args: {} });
+    const response = await t.fetch("/docs/op", { method: "POST", headers: { Authorization: "Bearer wrong" }, body });
     expect(response.status).toBe(401);
-    const ok = await t.fetch("/rooms/edited", {
-      method: "POST",
-      headers: { Authorization: "Bearer internal" },
-      body: JSON.stringify({ fileId: "x", userId: "y", at: 1 }),
-    });
+    const ok = await t.fetch("/docs/op", { method: "POST", headers: { Authorization: "Bearer internal" }, body });
     expect(ok.status).toBe(200);
+    const answer = (await ok.json()) as { ok: boolean; result: { pages: unknown[] } };
+    expect(answer.ok).toBe(true);
+    expect(answer.result.pages).toHaveLength(1);
   });
 });

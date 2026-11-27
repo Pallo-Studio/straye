@@ -1,6 +1,6 @@
 import { useToast } from "@straye/ui";
 import { useEffect, useRef, useState } from "react";
-import type { SyncStatus } from "~/lib/sync/provider";
+import type { SyncStatus } from "~/lib/sync/convex-connect";
 
 // The offline banner (06 Dialogs and menus, 78G-0), over the top of the canvas while the file's socket is down.
 // Edits keep landing in the doc and IndexedDB meanwhile, and go up in the next sync handshake, so a socket that drops
@@ -42,8 +42,8 @@ export function OfflineBanner({ status, refused }: { status: SyncStatus; refused
   }, [down]);
 
   // Say so when the edits made offline have gone up; a quiet reconnect needs no news. "connected" comes only once the
-  // room's state has arrived on the new socket, after this browser answered with what the room lacked (provider.ts),
-  // so the edits really are up by then, not merely the socket open.
+  // doc's state has arrived again and this browser sent what Convex lacked (convex-connect.ts), so the edits really
+  // are up by then, not merely the socket open.
   useEffect(() => {
     if (shown === "offline") wasOffline.current = true;
     else if (wasOffline.current && status === "connected") {

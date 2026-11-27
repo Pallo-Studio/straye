@@ -247,8 +247,15 @@ export class EditorStore {
   onError: ((error: unknown) => void) | null = null;
   /** Shows a short confirmation to the person (a toast), like "Copied as Tailwind". */
   notify: ((message: string) => void) | null = null;
-  /** This file's id and a fresh room pass, for the Worker's room routes (libraries). Set by the editor. */
-  room: { fileId: string; token: () => Promise<string> } | null = null;
+  /**
+   * This file's id and a fresh room pass, for the Worker's file routes (libraries) and Convex (search), and detaching
+   * library instances on pages this browser hasn't loaded (convex/docOps.ts detach). Set by the editor.
+   */
+  room: {
+    fileId: string;
+    token: () => Promise<string>;
+    detach?: (pageIds: string[], refs: string[]) => Promise<void>;
+  } | null = null;
 
   private nodes = new Map<string, NodeData>();
   private fonts = new PageFontIndex();

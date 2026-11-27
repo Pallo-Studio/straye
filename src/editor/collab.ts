@@ -1,9 +1,13 @@
 import { isManifest, isSnapshot, type PageSnapshot, type Snapshot, type VersionManifest } from "@straye/doc";
+import type { ConvexReactClient } from "convex/react";
+import { ConvexError } from "convex/values";
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { api } from "../../convex/_generated/api";
 
 // The editor's collaboration state, kept apart from the canvas store: which right panel is open (inspector,
 // comments or version history), which version is being previewed, and the thread that is open. Also carries the
-// file's id and room pass, so panels can reach the file's routes on the Worker.
+// file's id and room pass, so panels can reach the file's versions in Convex: read through its HTTP action
+// (GET /docs/version on the deployment's site URL), named and restored through actions (convex/docOps.ts).
 
 export type SidePanel = "inspector" | "comments" | "history";
 
@@ -60,6 +64,8 @@ export class Collab {
     readonly member: boolean = true,
     /** A guest: comments and history, but no sharing, libraries or agents. */
     readonly guest: boolean = false,
+    /** Convex, for naming and restoring versions; views that only read versions leave it out. */
+    readonly convex: Pick<ConvexReactClient, "action"> | null = null,
   ) {}
 
   /** Sharing and libraries: members of the team only. */
@@ -83,17 +89,23 @@ export class Collab {
     this.set({ panel: this.view.panel === panel ? "inspector" : panel });
   }
 
-  /**
-   * Reads a saved version through the Worker with this file's room pass: the whole file (format 1), or a paged
-   * file's manifest (format 2), whose pages load one at a time (loadVersionPage).
-   */
-  async loadVersion(key: string): Promise<Snapshot | VersionManifest> {
+  /** A version's JSON from Convex (http.ts GET /docs/version), with this file's room pass. */
+  private async readVersion(key: string, pageId?: string): Promise<{ ok: boolean; body: unknown }> {
     const { token } = await this.pass();
-    const response = await fetch(`/api/rooms/${this.fileId}/versions/${encodeURIComponent(key)}`, {
+    const query = new URLSearchParams({ key, ...(pageId ? { page: pageId } : {}) });
+    const response = await fetch(`${convexSiteUrl()}/docs/version?${query}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const body = (await response.json().catch(() => null)) as unknown;
-    if (!response.ok || !(isSnapshot(body) || isManifest(body))) {
+    return { ok: response.ok, body: (await response.json().catch(() => null)) as unknown };
+  }
+
+  /**
+   * Reads a saved version with this file's room pass: the whole file (format 1), or a paged file's manifest
+   * (format 2), whose pages load one at a time (loadVersionPage).
+   */
+  async loadVersion(key: string): Promise<Snapshot | VersionManifest> {
+    const { ok, body } = await this.readVersion(key);
+    if (!ok || !(isSnapshot(body) || isManifest(body))) {
       throw new Error((body as { error?: string } | null)?.error ?? "That version couldn't be opened.");
     }
     return body;
@@ -101,48 +113,53 @@ export class Collab {
 
   /** One page of a paged file's version. */
   async loadVersionPage(key: string, pageId: string): Promise<PageSnapshot> {
-    const { token } = await this.pass();
-    const response = await fetch(
-      `/api/rooms/${this.fileId}/versions/${encodeURIComponent(key)}?page=${encodeURIComponent(pageId)}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    const body = (await response.json().catch(() => null)) as PageSnapshot | { error?: string } | null;
-    if (!response.ok || !body || !("nodes" in body) || !Array.isArray(body.nodes))
-      throw new Error((body as { error?: string } | null)?.error ?? "That page of the version couldn't be opened.");
-    return body;
+    const { ok, body } = await this.readVersion(key, pageId);
+    const page = body as PageSnapshot | { error?: string } | null;
+    if (!ok || !page || !("nodes" in page) || !Array.isArray(page.nodes))
+      throw new Error((page as { error?: string } | null)?.error ?? "That page of the version couldn't be opened.");
+    return page;
+  }
+
+  private client(): Pick<ConvexReactClient, "action"> {
+    if (!this.convex) throw new Error("Versions can't be changed from here.");
+    return this.convex;
   }
 
   /**
    * Restores a version of a paged file on the server, page by page, after it saves the file as it is now as
-   * "Before restore" (src/lib/server/version-restore.ts).
+   * "Before restore" (convex/docOps.ts restore, src/lib/server/version-restore.ts).
    */
   async restoreOnServer(key: string): Promise<{ pages: string[]; missing: string[] }> {
     const { token } = await this.pass();
-    const response = await fetch(`/api/rooms/${this.fileId}/versions/restore`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ key }),
-    });
-    const body = (await response.json().catch(() => null)) as {
-      pages?: string[];
-      missing?: string[];
-      error?: string;
-    } | null;
-    if (!response.ok) throw new Error(body?.error ?? "Restoring didn't go through.");
-    return { pages: body?.pages ?? [], missing: body?.missing ?? [] };
+    try {
+      return await this.client().action(api.docOps.restore, { pass: token, key });
+    } catch (error) {
+      throw new Error(saidBy(error) ?? "Restoring didn't go through.");
+    }
   }
 
   /** Saves the file as it is now under a name. */
   async nameVersion(name: string): Promise<void> {
     const { token } = await this.pass();
-    const response = await fetch(`/api/rooms/${this.fileId}/versions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    if (!response.ok) throw new Error(body?.error ?? "Saving the version didn't go through.");
+    try {
+      await this.client().action(api.docOps.nameVersion, { pass: token, name });
+    } catch (error) {
+      throw new Error(saidBy(error) ?? "Saving the version didn't go through.");
+    }
   }
+}
+
+/** The deployment's HTTP actions (VITE_CONVEX_SITE_URL). */
+function convexSiteUrl(): string {
+  const url = (import.meta.env.VITE_CONVEX_SITE_URL as string | undefined)?.trim().replace(/\/+$/, "");
+  if (!url) throw new Error("VITE_CONVEX_SITE_URL is not set, so versions can't be read.");
+  return url;
+}
+
+/** A refusal Convex meant people to read (a ConvexError's message). */
+function saidBy(error: unknown): string | null {
+  if (error instanceof ConvexError) return (error.data as { message?: string } | null)?.message ?? null;
+  return null;
 }
 
 export const CollabContext = createContext<Collab | null>(null);

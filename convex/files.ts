@@ -1,9 +1,11 @@
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { type Access, editorMutation, guestMutation, guestQuery, memberQuery, refuse } from "./lib/access";
 import { assertNotScratchpad, cleanFileName, requireFile, requireFolder, visibleFile } from "./lib/files";
 import { peopleAmong, personKind } from "./lib/people";
+import { seedShell } from "./lib/seed";
 import { deleteFileForGood } from "./purge";
 
 const MAX_BATCH = 100;
@@ -270,6 +272,7 @@ export const create = editorMutation({
       lastOpenedAt: now,
       isScratchpad: false,
     });
+    await seedShell(ctx, fileId);
     await recordOpen(ctx, ctx.access, fileId, now);
     return fileId;
   },
@@ -295,9 +298,8 @@ async function batch(ctx: QueryCtx, access: Access, fileIds: Id<"files">[]) {
 }
 
 /**
- * Copies land next to the original. A Scratchpad copy is an ordinary team file at the top of Files. This makes the
- * rows; the design lives in the originals' shell and page rooms, so the caller then fills each copy room to room with
- * `POST /api/rooms/<copy>/clone` (src/lib/server/rooms.ts), as create_file's clone does on the MCP server.
+ * Copies land next to the original. A Scratchpad copy is an ordinary team file at the top of Files. Each copy's docs
+ * are filled from its original's right after (docClone.ts), which is what create_file's clone does too.
  */
 export const duplicate = editorMutation({
   args: { fileIds: v.array(v.id("files")) },
@@ -318,6 +320,7 @@ export const duplicate = editorMutation({
         thumbnailKey: file.thumbnailKey,
       });
       await recordOpen(ctx, ctx.access, id, now);
+      await ctx.scheduler.runAfter(0, internal.docClone.cloneFile, { from: file._id, to: id });
       copies.push({ id, from: file._id });
     }
     return copies;

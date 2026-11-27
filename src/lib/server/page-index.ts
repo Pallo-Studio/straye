@@ -1,6 +1,6 @@
-// The shell's indexes of a paged file (file-shell.ts): which page each node is on (node_pages) and what search reads
-// (search). Neither is synced to browsers: they live in the shell's SQLite, and each page's room keeps its own rows
-// up to date when it publishes (page-room.ts). Pure, so the diffs are tested without Cloudflare.
+// The node index of a paged file (convex/syncSchema.ts nodeIndex): which page each node is on, and the names and text
+// search reads. Not synced to browsers: publishing a page (convex/docWork.ts) keeps its rows up to date. Pure, so the
+// diffs are tested on their own.
 
 /** Text kept per node for search; longer text is cut. */
 export const SEARCH_TEXT_CHARS = 500;
@@ -56,12 +56,11 @@ export function indexDiff(
 export type StoredIndexRow = { pageId: string; name: string | null; text: string | null };
 
 /**
- * The writes that bring node_pages and search in line with a page's diff, given what the shell holds now: for a full
+ * The writes that bring the node index in line with a page's diff, given what the shell holds now: for a full
  * diff, every node it has on this page (and any of the diff's nodes found elsewhere); else the diff's own nodes.
  *
- * Only what differs is written. Cloudflare bills every row a Durable Object writes, index entries included, and a
- * page's room sends a full diff each time it loads its doc, which an MCP call on a page nobody has open does on every
- * call. Clearing the page and writing every node back cost about eight billed rows a node per publish (two tables,
+ * Only what differs is written. Every row write is billed, index entries included, and a page is published with a
+ * full diff each time, after every MCP call that changes it. Clearing the page and writing every node back cost about eight billed rows a node per publish (two tables,
  * each with a page index), so agents editing a 7,500-layer page wrote over 40 million rows an hour on 2026-11-25. A
  * publish of a page that hasn't changed now writes nothing.
  *

@@ -3,7 +3,6 @@ import { sha256Hex } from "../../../../convex/lib/crypto";
 import { exportLinkQuery } from "../export-links";
 import { pagedHost } from "../paged-host";
 import { type PagedOutcome, pagedCommentContext, renderGroups, runPagedCall } from "../paged-mcp";
-import { shellStub } from "../paged-rpc";
 import { OUT_OF_TIME } from "./batch";
 import {
   type BrowserEnv,
@@ -38,17 +37,14 @@ import { renderVideo } from "./video";
 //
 // Where each tool runs:
 //   Convex        list_files, open_file, create_file, the comment tools (file and team data)
-//   Rooms         node, page and token tools, on the live doc, so open editors see changes at once: shell tools in
-//                 the file's FileShell, the rest in the room of the page they target, one room at a time
-//                 (paged-mcp.ts)
+//   Convex docs   node, page and token tools, on the live docs in Convex (convex/docOps.ts), so open editors see
+//                 changes at once: shell tools on the file's shell doc, the rest on the page they target, one page
+//                 at a time (paged-mcp.ts, paged-host.ts)
 //   Browser       get_screenshot, export, export_combined_pdf, get_fill_image (drawn from /api/render)
 //   Worker        get_guide, get_font_family_info (with the team's uploaded fonts from Convex)
 
 export type McpEnv = ConvexEnv &
   BrowserEnv & {
-    /** A file's shell and page rooms (paged-mcp.ts routes its calls there). */
-    FILE_SHELL: DurableObjectNamespace;
-    PAGE_ROOM: DurableObjectNamespace;
     FILES: R2Bucket;
     ROOM_TOKEN_SECRET?: string;
   };
@@ -127,10 +123,9 @@ async function fileFor(context: Context, fileId: unknown): Promise<FileRef> {
 /** Where a file's nodes are, from the call that named them. */
 type Located = Pick<PagedOutcome, "pageOf" | "page" | "order">;
 
-/** A file's rooms, for its MCP calls. */
+/** A file's docs, for its MCP calls. */
 function pagedFor(context: Context, fileId: string) {
-  const { FILE_SHELL, PAGE_ROOM } = context.env;
-  return pagedHost({ FILE_SHELL, PAGE_ROOM }, fileId, { agent: agentOf(context) });
+  return pagedHost(context.env, fileId, { agent: agentOf(context) });
 }
 
 async function roomCall(
@@ -147,7 +142,7 @@ async function roomCall(
     origin: context.origin,
     agent: agentOf(context),
   };
-  // No room holds the whole file, so the call goes to the rooms holding what it names (paged-mcp.ts).
+  // No doc holds the whole file, so the call goes to the pages holding what it names (paged-mcp.ts).
   const { pageOf, page, order, ...outcome } = await runPagedCall(pagedFor(context, file.id), call);
   return { ...outcome, located: { pageOf, page, order } };
 }
@@ -160,7 +155,7 @@ function agentOf(context: Context) {
 async function renderUrl(context: Context, fileId: string, nodeIds: string[], located: Located): Promise<string> {
   const secret = context.env.ROOM_TOKEN_SECRET?.trim() ?? "";
   if (!secret) throw new ToolError("Screenshots need ROOM_TOKEN_SECRET on the Worker.");
-  // Nodes are drawn from their page rooms: one page by its id, several one after another.
+  // Nodes are drawn from their pages: one page by its id, several one after another.
   const groups = renderGroups(nodeIds, located);
   const where = groups.length === 1 ? { pageId: groups[0]?.pageId as string } : groups.length ? { pages: groups } : {};
   const token = await signRenderToken({ fileId, nodeIds, exp: Date.now() + 60_000, ...where }, secret);
@@ -505,9 +500,7 @@ async function callTool(context: Context, name: string, args: Record<string, unk
         ? { cloneFileId: parseFileRef(args.cloneFileId)?.fileId ?? args.cloneFileId }
         : {}),
     });
-    // A copy is filled shell to shell, then page room by page room.
-    if (created.clonedFrom)
-      await shellStub(context.env.FILE_SHELL, created.id).cloneFrom(created.id, created.clonedFrom);
+    // A copy's docs are filled from its original in Convex (convex/docClone.ts), scheduled by createFile.
     return { content: [data({ fileId: created.id, url: `${context.origin}/file/${created.id}` })] };
   }
   if (name === "open_file") {
@@ -526,9 +519,9 @@ async function callTool(context: Context, name: string, args: Record<string, unk
   // Everything else acts on one file: the one named, or the one the key's owner is looking at.
   const file = await fileFor(context, args.fileId);
   if (COMMENT_TOOLS.has(name)) {
-    // Threads live in Convex, the doc in the room: the room gives the page order for sorting, and afterwards the
-    // page names and pinned nodes the results carry, read from the file's shell and, for each pinned node, the
-    // room of the page it is on.
+    // Threads and docs both live in Convex: the shell gives the page order for sorting, and afterwards the page
+    // names and pinned nodes the results carry, read from the file's shell and, for each pinned node, the page it
+    // is on.
     const paged = pagedFor(context, file.id);
     const stub = {
       tokensHash: async () =>

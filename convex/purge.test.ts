@@ -130,7 +130,7 @@ describe("permanent delete", () => {
 });
 
 describe("turning a link off", () => {
-  it("closes the file's anonymous visitors right away", async () => {
+  it("needs nothing from the Worker: the sync queries cut visitors off themselves", async () => {
     const t = setup();
     const { users } = await team(t, people);
     const calls = gateway(() => Response.json({ ok: true, closed: 1 }));
@@ -139,6 +139,6 @@ describe("turning a link off", () => {
     await soren.mutation(api.sharing.setAccess, { fileId, access: "link" });
     await soren.mutation(api.sharing.setAccess, { fileId, access: "team" });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(calls.map((call) => call.path)).toEqual(["/api/internal/files/close-visitors"]);
+    expect(calls).toEqual([]);
   });
 });

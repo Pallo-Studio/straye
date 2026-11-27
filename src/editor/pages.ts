@@ -7,8 +7,8 @@ import type { EditorStore } from "./store";
 // (undo.ts) still makes them one step when they land together.
 
 /**
- * Deletes a page. A paged file only takes it off the shell's list: its room keeps the layers (the shell marks it
- * gone, file-shell.ts), so undo puts the page back whole within the session. The last page can't go.
+ * Deletes a page. A paged file only takes it off the shell's list: its doc keeps the layers (only the shell's list
+ * changes), so undo puts the page back whole within the session. The last page can't go.
  */
 export function deletePage(store: EditorStore, pageId: string) {
   const shell = store.shell;
@@ -95,8 +95,8 @@ export function pagesUsingMains(store: EditorStore, ids: string[]): string[] {
  * Before a library is applied (components it dropped) or removed (all of them) in a paged file: every other page
  * with instances of `refs` (the shell's page meta says which) detaches them while the shell still has the library to
  * draw them from, so each keeps what it showed, as the open page does inside applyLibrary and removeLibrary. Pages
- * this browser has loaded detach here, in the same undo order; the rest are detached by their rooms on the server,
- * one page room at a time (`detachOnServer`, POST /api/rooms/:fileId/detach). A whole-file doc needs none of this.
+ * this browser has loaded detach here, in the same undo order; the rest are detached on the server,
+ * one page at a time (`detachOnServer`, convex/docOps.ts detach). A whole-file doc needs none of this.
  */
 export async function detachAcrossPages(
   store: EditorStore,

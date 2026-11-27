@@ -203,7 +203,7 @@ describe("running a call on a paged file", () => {
     expect(mergeOutcomes([a, failed]).result).toEqual(failed.result);
   });
 
-  it("goes to a shell tool's FileShell without opening a page", async () => {
+  it("runs a shell tool on the shell without opening a page", async () => {
     const { file } = fixture();
     const outcome = await runPagedCall(file.host(), call("get_tokens", {}));
     expect(json(outcome)).toMatchObject({ tokens: [{ name: "--color-brand" }] });

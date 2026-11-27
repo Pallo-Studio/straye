@@ -31,7 +31,7 @@ import {
 } from "./page-ops";
 import type { CommentRead, PagedHost } from "./paged-mcp";
 
-// A file in memory, for tests: the shell doc a FileShell holds, and each page's doc as its PageRoom holds it.
+// A file in memory, for tests: the file's shell doc, and each page's doc, as Convex holds them (convex/docOps.ts).
 // Each visit to a "page room" opens the page on a fresh read-only copy of the shell (no page meta), runs the same
 // page-ops.ts functions the rooms run, and publishes the page's meta and mains back to the shell, as the rooms do
 // about a second later. Visits are logged in order, so tests can check that rooms are woken one at a time.
@@ -45,7 +45,7 @@ export class FakePagedFile {
   readonly worked: { pageId: string | null; touched: string[]; release: string[] | "all" | undefined }[] = [];
   /** Duplicates by operation id, as each page room keeps them in its meta. */
   private readonly duplicates = new Map<string, Map<string, DuplicateCopy>>();
-  /** Moves between pages not yet finished, as the FileShell keeps them. */
+  /** Moves between pages not yet finished, as Convex keeps them (pendingMoves). */
   readonly moves = new Map<string, { from: string; to: string }>();
   /** Set to make the next releaseMove fail, as a move cut short between its two halves. */
   failNextRelease = false;
@@ -206,12 +206,12 @@ export class FakePagedFile {
     };
   }
 
-  /** Detaching on one page, as FileShell.detachRefs asks each page room. */
+  /** Detaching on one page, as convex/docOps.ts detach does each page. */
   detachOn(pageId: string, refs: string[]): Promise<number> {
     return this.onPage(pageId, "detachRefs", (page) => detachRefs(page, refs, { userId: "user1" }));
   }
 
-  /** Restoring one page, as FileShell.restoreVersion asks each page room. */
+  /** Restoring one page, as convex/docOps.ts restoreFileVersion does each page. */
   restoreOn(pageId: string, nodes: NodeData[]): Promise<number> {
     return this.onPage(pageId, "restorePage", (page) => restorePageNodes(page, nodes, { userId: "user1" }));
   }

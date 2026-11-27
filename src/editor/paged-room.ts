@@ -1,7 +1,7 @@
 import { ShellDoc } from "@straye/doc";
 import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
-import type { SyncStatus } from "~/lib/sync/provider";
+import type { SyncStatus } from "~/lib/sync/convex-connect";
 
 // A file stored per page (packages/doc shell.ts), in the browser: the shell's doc over its own socket (pages,
 // tokens, libraries, the index of mains, each page's meta, and everyone's presence), and one doc per open page over
@@ -39,7 +39,7 @@ export type Connection = {
   status: SyncStatus;
   synced: boolean;
   refused: string | null;
-  /** Edits made here may not have reached the room yet (provider.ts). */
+  /** Edits made here may not have reached the room yet (convex-connect.ts). */
   unsent?: boolean;
   subscribe(listener: () => void): () => void;
   renew(): Promise<void>;

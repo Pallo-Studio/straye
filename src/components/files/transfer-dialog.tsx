@@ -1,5 +1,5 @@
 import { Button, Field, Modal, Select, useToast } from "@straye/ui";
-import { useAction, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
 import { useState } from "react";
 import { errorMessage } from "~/lib/format";
 import { useQuery } from "~/lib/live";
@@ -28,8 +28,6 @@ export function TransferDialog({
   const destinations = useQuery(api.transfers.destinations, {});
   const move = useMutation(api.transfers.move);
   const copy = useMutation(api.transfers.copy);
-  const discard = useMutation(api.transfers.discard);
-  const mintPass = useAction(api.rooms.token);
   const switchTo = useSwitchWorkspace();
   const notify = useToast();
   const options = (destinations ?? [])
@@ -42,22 +40,6 @@ export function TransferDialog({
 
   const one = files.length === 1;
   const what = one ? (files[0]?.name ?? "this file") : `${files.length} files`;
-
-  /** Fills one copy from its original. Returns the original's name when its design didn't come across. */
-  async function fill({ id, from }: { id: Id<"files">; from: Id<"files"> }): Promise<string | null> {
-    const name = files.find((file) => file._id === from)?.name ?? "A file";
-    try {
-      const [source, made] = await Promise.all([mintPass({ fileId: from }), mintPass({ fileId: id })]);
-      const response = await fetch(`/api/rooms/${id}/clone`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${made.token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: source.token }),
-      });
-      return response.ok ? null : name;
-    } catch {
-      return name;
-    }
-  }
 
   async function submit() {
     if (!target) return;
@@ -74,27 +56,11 @@ export function TransferDialog({
             : undefined,
         );
       } else {
+        // Each copy's design is copied from its original in Convex (convex/docClone.ts), scheduled by the mutation.
         const done = await copy({ fileIds, teamId: target });
-        // One at a time: each fill is a room loading a whole design, and several at once compete for nothing.
-        const failed: { id: Id<"files">; name: string }[] = [];
-        for (const made of done.copies) {
-          const name = await fill(made);
-          if (name) failed.push({ id: made.id, name });
-        }
-        // A copy whose design didn't come across is an empty file in the other organisation: take it away again.
-        if (failed.length) await discard({ fileIds: failed.map((row) => row.id) }).catch(() => {});
-        const copied = done.copies.length - failed.length;
-        if (copied > 0) {
-          notify(`Copied ${one ? what : `${copied} files`} to ${done.teamName}`, {
-            action: { label: `Open ${done.teamName}`, onClick: () => void switchTo(target) },
-          });
-        }
-        if (failed.length) {
-          setError(
-            `${failed.map((row) => row.name).join(", ")} couldn't be copied, so nothing was left behind in ${done.teamName}. Try again.`,
-          );
-          return;
-        }
+        notify(`Copied ${one ? what : `${done.copies.length} files`} to ${done.teamName}`, {
+          action: { label: `Open ${done.teamName}`, onClick: () => void switchTo(target) },
+        });
       }
       onClose();
     } catch (failure) {

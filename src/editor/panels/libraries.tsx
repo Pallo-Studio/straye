@@ -55,16 +55,14 @@ async function roomFetch(store: EditorStore, path: string, init: RequestInit = {
   return fetch(`/api/rooms/${room.fileId}${path}`, { ...init, headers });
 }
 
-/** Detaches a library's instances on a paged file's pages this browser hasn't loaded, through their rooms. */
+/** Detaches a library's instances on a paged file's pages this browser hasn't loaded, on the server. */
 function detacher(store: EditorStore) {
   return async (pageIds: string[], refs: string[]) => {
-    const response = await roomFetch(store, "/detach", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refs, pageIds }),
+    const detach = store.room?.detach;
+    if (!detach) throw new Error("This file isn't connected. Reload and try again.");
+    await detach(pageIds, refs).catch(() => {
+      throw new Error("Detaching the library's instances on other pages didn't work.");
     });
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    if (!response.ok) throw new Error(body?.error ?? "Detaching the library's instances on other pages didn't work.");
   };
 }
 

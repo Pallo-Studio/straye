@@ -5,9 +5,10 @@ import { editorMutation, guestQuery, isGuest, refuse } from "./lib/access";
 import { requireFile } from "./lib/files";
 import { peopleOf, personRef as person } from "./lib/people";
 
-// Version history. The file's room saves a snapshot to R2 every 10 minutes while edits happen, when the last
-// person leaves, and when someone names a version; each lands here through `record` (called by the Worker, see
-// http.ts). The browser reads snapshots from the Worker with its room pass, to preview or restore them.
+// Version history. The server saves a version 10 minutes after the first edit since the last one, and when someone
+// names one (docWork.ts saveVersion, docOps.ts nameVersion): its manifest and page snapshots go to the blob store,
+// and each lands here through `record`. The browser reads them with its room pass (http.ts GET /docs/version), to
+// preview or restore them (docOps.ts restore).
 
 const MAX_LISTED = 200;
 
@@ -64,7 +65,7 @@ export const rename = editorMutation({
   },
 });
 
-/** Called by the Worker with INTERNAL_API_SECRET once the snapshot is in R2. */
+/** Called by docWork.ts saveVersion once the manifest is stored. */
 export const record = internalMutation({
   args: {
     fileId: v.string(),
@@ -96,8 +97,8 @@ export const record = internalMutation({
 });
 
 /**
- * Forgets a deleted file's versions. The snapshots themselves stay in R2 under snapshots/<fileId>/, unreachable:
- * only a room pass for the file can read them, and the file is gone.
+ * Forgets a deleted file's versions. Their blobs under snapshots/<fileId>/ are deleted separately, a batch at a
+ * time (purge.ts purgeBlobs).
  */
 export async function deleteFileHistory(ctx: MutationCtx, fileId: Id<"files">) {
   const versions = await ctx.db

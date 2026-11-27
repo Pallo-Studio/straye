@@ -47,8 +47,8 @@ import { prototypeTools } from "./prototype-tools";
 import { type Content, data, fileHeader, nodeNotFound, ToolError, type ToolResult, text } from "./results";
 import { seoTools } from "./seo-tools";
 
-// The node, page and token tools, run against a file's live docs inside its shell and page rooms (paged-mcp.ts).
-// Pure functions of a CanvasDoc, so they are tested against a real Y.Doc without a Durable Object. Each tool's
+// The node, page and token tools, run against a file's live docs: its shell and one page at a time, in Convex
+// (paged-mcp.ts, convex/docOps.ts). Pure functions of a CanvasDoc, so they are tested against a real Y.Doc. Each tool's
 // arguments, result shape and error wording are kept stable, since agents read and match on them. A page's root,
 // the parent of its artboards, has the id `root_node_<pageId>`.
 
@@ -546,7 +546,8 @@ function parentDisplay(doc: CanvasDoc, node: NodeData): string {
 
 // ---- write_html: images and clones ----
 
-const DATA_URL = /data:image\/(?:png|jpe?g|webp|gif|avif|svg\+xml)(?:;[\w=-]+)*;base64,[A-Za-z0-9+/=\s]+/g;
+/** A data: URL image, as agents paste them into markup and styles. */
+export const DATA_URL = /data:image\/(?:png|jpe?g|webp|gif|avif|svg\+xml)(?:;[\w=-]+)*;base64,[A-Za-z0-9+/=\s]+/g;
 /** Image sources in markup: `<img src>` values and `url(...)` references (background images, inline styles). */
 const IMG_SRC = /<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
 const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))/gi;
@@ -1969,10 +1970,9 @@ Object.assign(handlers, iconTools);
 Object.assign(handlers, seoTools);
 
 /**
- * The most layers one room's doc may hold before tools that add layers are refused. A room is a Durable Object with
- * 128 MB, and a doc costs about 5 KB a layer in memory, so a room near 20,000 layers is reset by Cloudflare on every
- * write, dropping every socket ("Reconnecting" in the editor) while the agent's calls fail. 12,000 (about 60 MB)
- * leaves room for one large duplicate on top. A room holds one page of a file.
+ * The most layers one page's doc may hold before tools that add layers are refused. A doc costs about 5 KB a layer
+ * in memory, and every server operation on a page loads it whole (convex/docOps.ts) in a Node action with limited
+ * memory, as browsers do. 12,000 (about 60 MB) leaves room for one large duplicate on top.
  */
 export const ROOM_LAYER_LIMIT = 12_000;
 

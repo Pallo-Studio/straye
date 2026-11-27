@@ -1,21 +1,5 @@
-import * as decoding from "lib0/decoding";
-import * as encoding from "lib0/encoding";
-
-// Presence on the wire: y-protocols awareness updates, which the file's room relays between the browsers (and
-// agents) in a file. Shared by the room and the browser, with no Cloudflare or DOM imports, so tests can run it.
-//
-// A socket message is `varUint type` then, for awareness, `varUint8Array update`, as y-websocket frames it. An
-// update is a list of `{ clientID, clock, state JSON }`; a null state means that client left.
-
-export const MESSAGE_SYNC = 0;
-export const MESSAGE_AWARENESS = 1;
-/**
- * A renewed room pass for an open socket (`varString token`), sent before the old one expires and whenever the
- * person's role changes. The room takes the pass's role from then on, and closes a socket whose pass ran out.
- */
-export const MESSAGE_AUTH = 2;
-/** Asks everyone to send their full presence again: a newcomer arrived, or the room woke from hibernation. */
-export const MESSAGE_QUERY_AWARENESS = 3;
+// Presence: who is in a file and where they are looking, as the browser keeps it in its awareness and Convex stores
+// it (convex/live.ts, src/lib/sync/convex-presence.ts). Shared by both, with no DOM imports, so tests can run it.
 
 export type PresenceKind = "person" | "agent";
 
@@ -40,61 +24,6 @@ export type PresenceState = {
   /** Agents only: the nodes an agent is reading or writing right now. */
   working?: { nodeIds: string[] };
 };
-
-/** What the MCP server passes FileShell.setAgentPresence: the room adds the agent kind and colour itself. */
-export type AgentPresenceInput = Omit<PresenceState, "user"> & { user: { id: string; name: string } };
-
-export type AwarenessEntry = { clientId: number; clock: number; state: unknown };
-
-export function encodeAwarenessEntries(entries: AwarenessEntry[]): Uint8Array {
-  const encoder = encoding.createEncoder();
-  encoding.writeVarUint(encoder, entries.length);
-  for (const entry of entries) {
-    encoding.writeVarUint(encoder, entry.clientId);
-    encoding.writeVarUint(encoder, entry.clock);
-    encoding.writeVarString(encoder, JSON.stringify(entry.state ?? null));
-  }
-  return encoding.toUint8Array(encoder);
-}
-
-export function decodeAwarenessEntries(update: Uint8Array): AwarenessEntry[] {
-  const decoder = decoding.createDecoder(update);
-  const count = decoding.readVarUint(decoder);
-  const entries: AwarenessEntry[] = [];
-  for (let i = 0; i < count; i++) {
-    const clientId = decoding.readVarUint(decoder);
-    const clock = decoding.readVarUint(decoder);
-    let state: unknown = null;
-    try {
-      state = JSON.parse(decoding.readVarString(decoder));
-    } catch {
-      state = null;
-    }
-    entries.push({ clientId, clock, state });
-  }
-  return entries;
-}
-
-/** A whole socket message carrying an awareness update. */
-export function awarenessMessage(entries: AwarenessEntry[]): Uint8Array {
-  const encoder = encoding.createEncoder();
-  encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
-  encoding.writeVarUint8Array(encoder, encodeAwarenessEntries(entries));
-  return encoding.toUint8Array(encoder);
-}
-
-export function queryAwarenessMessage(): Uint8Array {
-  const encoder = encoding.createEncoder();
-  encoding.writeVarUint(encoder, MESSAGE_QUERY_AWARENESS);
-  return encoding.toUint8Array(encoder);
-}
-
-export function authMessage(token: string): Uint8Array {
-  const encoder = encoding.createEncoder();
-  encoding.writeVarUint(encoder, MESSAGE_AUTH);
-  encoding.writeVarString(encoder, token);
-  return encoding.toUint8Array(encoder);
-}
 
 // ---- Keeping presence honest ----
 

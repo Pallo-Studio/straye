@@ -1,9 +1,13 @@
 import { httpRouter } from "convex/server";
 import { ConvexError } from "convex/values";
+import { MANIFEST_FORMAT } from "../src/lib/server/version-manifest";
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { httpAction } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
+import { blobStore } from "./lib/blobStore";
 import { bearerMatches } from "./lib/crypto";
+import { isLocalSite, siteUrl } from "./lib/env";
 import { thumbnailFormatOf } from "./lib/thumbnails";
 
 const http = httpRouter();
@@ -11,27 +15,10 @@ const http = httpRouter();
 // Better Auth's endpoints (/api/auth/*). The app proxies its own /api/auth/* here, so cookies stay first-party.
 authComponent.registerRoutes(http, createAuth);
 
-// The Worker's sync rooms report edits and thumbnails here, with the INTERNAL_API_SECRET both sides hold.
+// The Worker reports thumbnails and libraries here and runs doc operations, with the INTERNAL_API_SECRET both sides
+// hold.
 const internalOnly = (request: Request) =>
   bearerMatches(request.headers.get("Authorization"), process.env.INTERNAL_API_SECRET?.trim() ?? "");
-
-http.route({
-  path: "/rooms/edited",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
-    if (!internalOnly(request)) return new Response("Unauthorized", { status: 401 });
-    const body = (await request.json().catch(() => null)) as {
-      fileId?: unknown;
-      userId?: unknown;
-      at?: unknown;
-    } | null;
-    if (typeof body?.fileId !== "string" || typeof body.userId !== "string" || typeof body.at !== "number") {
-      return new Response("Bad request", { status: 400 });
-    }
-    await ctx.runMutation(internal.rooms.recordEdit, { fileId: body.fileId, userId: body.userId, at: body.at });
-    return Response.json({ ok: true });
-  }),
-});
 
 http.route({
   path: "/rooms/thumbnail",
@@ -53,47 +40,6 @@ http.route({
       format: thumbnailFormatOf(body.format),
     });
     return Response.json({ ok: true, previous });
-  }),
-});
-
-http.route({
-  path: "/rooms/snapshot",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
-    if (!internalOnly(request)) return new Response("Unauthorized", { status: 401 });
-    const body = (await request.json().catch(() => null)) as {
-      fileId?: unknown;
-      key?: unknown;
-      createdAt?: unknown;
-      editors?: unknown;
-      name?: unknown;
-      namedBy?: unknown;
-      bytes?: unknown;
-    } | null;
-    const editors = Array.isArray(body?.editors)
-      ? body.editors.filter(
-          (editor): editor is { userId: string; edits: number } =>
-            typeof editor?.userId === "string" && typeof editor?.edits === "number",
-        )
-      : null;
-    if (
-      typeof body?.fileId !== "string" ||
-      typeof body.key !== "string" ||
-      typeof body.createdAt !== "number" ||
-      !editors
-    ) {
-      return new Response("Bad request", { status: 400 });
-    }
-    const versionId = await ctx.runMutation(internal.versions.record, {
-      fileId: body.fileId,
-      key: body.key,
-      createdAt: body.createdAt,
-      editors: editors.map(({ userId, edits }) => ({ userId, edits })),
-      name: typeof body.name === "string" ? body.name : null,
-      namedBy: typeof body.namedBy === "string" && body.namedBy ? body.namedBy : null,
-      ...(typeof body.bytes === "number" ? { bytes: body.bytes } : {}),
-    });
-    return Response.json({ ok: true, versionId });
   }),
 });
 
@@ -253,6 +199,100 @@ http.route({
     });
     return Response.json({ ok: true, keys });
   }),
+});
+
+// The Worker's MCP server on a file's docs (src/lib/server/paged-host.ts): one doc operation (docOps.ts run) per
+// request, its arguments and answer as JSON text.
+http.route({
+  path: "/docs/op",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!internalOnly(request)) return new Response("Unauthorized", { status: 401 });
+    const body = (await request.json().catch(() => null)) as { fileId?: unknown; op?: unknown; args?: unknown } | null;
+    if (typeof body?.fileId !== "string" || typeof body.op !== "string" || typeof body.args !== "object" || !body.args)
+      return new Response("Bad request", { status: 400 });
+    const answer = await ctx.runAction(internal.docOps.run, {
+      fileId: body.fileId as Id<"files">,
+      op: body.op,
+      args: JSON.stringify(body.args),
+    });
+    return new Response(answer, { headers: { "Content-Type": "application/json" } });
+  }),
+});
+
+/** The app's origin may read versions from the browser (the pass in the Authorization header is the credential). */
+function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get("Origin") ?? "";
+  const site = siteUrl();
+  const allowed =
+    origin === new URL(site).origin || (isLocalSite(site) && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin));
+  return allowed
+    ? {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Authorization",
+        "Access-Control-Max-Age": "86400",
+        Vary: "Origin",
+      }
+    : { Vary: "Origin" };
+}
+
+/**
+ * A saved version, for preview (src/editor/collab.ts): GET /docs/version?key=... reads its manifest, and with
+ * &page=<pageId> one page's snapshot from it, so a preview loads only the page being looked at. Anyone with a pass
+ * to the file may read its versions; the key must be one of this file's.
+ */
+http.route({
+  path: "/docs/version",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const cors = corsHeaders(request);
+    const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status, headers: cors });
+    const header = request.headers.get("Authorization") ?? "";
+    const pass = header.startsWith("Bearer ") ? header.slice(7) : "";
+    if (!pass) return fail(401, "Your pass to this file expired. Reload to get a new one.");
+    let fileId: string;
+    try {
+      fileId = (await ctx.runQuery(internal.docOpsData.access, { pass })).fileId;
+    } catch (error) {
+      return fail(
+        401,
+        error instanceof ConvexError ? String((error.data as { message?: string }).message) : "Not allowed.",
+      );
+    }
+    const url = new URL(request.url);
+    const key = url.searchParams.get("key") ?? "";
+    const page = url.searchParams.get("page");
+    const prefix = `snapshots/${fileId}/`;
+    if (!key.startsWith(prefix) || !/^\d+-[a-f0-9]{16}\.json$/.test(key.slice(prefix.length)))
+      return fail(404, "Not found.");
+    const blobs = blobStore(ctx);
+    const stored = await blobs.get(key);
+    if (!stored) return fail(404, "That version is gone.");
+    const immutable = {
+      ...cors,
+      "Content-Type": "application/json",
+      "Cache-Control": "private, max-age=31536000, immutable",
+    };
+    if (page === null)
+      return new Response(new Blob([(await stored.bytes()).slice().buffer as ArrayBuffer]), { headers: immutable });
+    if (stored.meta.format !== MANIFEST_FORMAT)
+      return fail(400, "That version holds the whole file: open it without a page.");
+    const manifest = JSON.parse(new TextDecoder().decode(await stored.bytes())) as {
+      pageKeys?: Record<string, string>;
+    };
+    const pageKey = manifest.pageKeys?.[page];
+    if (!pageKey?.startsWith(`${prefix}pages/`)) return fail(404, "That page isn't in this version.");
+    const part = await blobs.get(pageKey);
+    if (!part) return fail(404, "That page of the version is gone.");
+    return new Response(new Blob([(await part.bytes()).slice().buffer as ArrayBuffer]), { headers: immutable });
+  }),
+});
+
+http.route({
+  path: "/docs/version",
+  method: "OPTIONS",
+  handler: httpAction(async (_ctx, request) => new Response(null, { status: 204, headers: corsHeaders(request) })),
 });
 
 export default http;

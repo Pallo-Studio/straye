@@ -1,0 +1,12 @@
+import { cronJobs } from "convex/server";
+import { internal } from "./_generated/api";
+
+const crons = cronJobs();
+
+// Turns new doc updates into publishing, compaction, edit reports and autosaves (syncWork.ts). Reads only when
+// nothing changed, so an idle deployment writes nothing.
+crons.interval("sync sweep", { seconds: 2 }, internal.syncWork.sweep, {});
+// Agents whose working indicators ran out leave the file's presence (live.ts).
+crons.interval("expire agent presence", { minutes: 1 }, internal.live.expireAgents, {});
+
+export default crons;
