@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Access } from "./access";
 import { isGuest, refuse } from "./access";
 import { grantsOpenFile, liveGrantsFor } from "./grants";
+import { seedShell } from "./seed";
 
 export const SCRATCHPAD_NAME = "Scratchpad";
 
@@ -14,7 +15,7 @@ export async function ensureScratchpad(ctx: MutationCtx, teamId: Id<"teams">, us
     .collect();
   const mine = existing.find((file) => file.isScratchpad && file.teamId === teamId);
   if (mine) return mine._id;
-  return ctx.db.insert("files", {
+  const fileId = await ctx.db.insert("files", {
     teamId,
     name: SCRATCHPAD_NAME,
     createdBy: userId,
@@ -22,6 +23,8 @@ export async function ensureScratchpad(ctx: MutationCtx, teamId: Id<"teams">, us
     isScratchpad: true,
     ownerId: userId,
   });
+  await seedShell(ctx, fileId);
+  return fileId;
 }
 
 /**

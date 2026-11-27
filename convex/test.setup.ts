@@ -1,4 +1,7 @@
 /// <reference types="vite/client" />
+import batchedReplayTest from "@convex-dev/batched-replay/test";
+import presenceTest from "@convex-dev/presence/test";
+import workpoolTest from "@convex-dev/workpool/test";
 import { convexTest } from "convex-test";
 import { beforeAll } from "vitest";
 import { components } from "./_generated/api";
@@ -38,6 +41,9 @@ beforeAll(async () => {
 export function setup() {
   const t = convexTest(schema, modules);
   t.registerComponent("betterAuth", authSchema, authModules);
+  presenceTest.register(t, "presence");
+  batchedReplayTest.register(t, "batchedReplay");
+  workpoolTest.register(t, "docWork");
   return t;
 }
 

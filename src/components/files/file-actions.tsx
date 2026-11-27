@@ -1,7 +1,6 @@
 import { Button, ConfirmDialog, Field, Input, Modal, useToast } from "@straye/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { useAction, useMutation } from "convex/react";
-import { ConvexError } from "convex/values";
+import { useMutation } from "convex/react";
 import { createContext, type FormEvent, type ReactNode, useContext, useMemo, useState } from "react";
 import { errorMessage } from "~/lib/format";
 import { api } from "../../../convex/_generated/api";
@@ -70,7 +69,6 @@ export function FileActionsProvider({ children }: { children: ReactNode }) {
   const notify = useToast();
   const createFile = useMutation(api.files.create);
   const duplicateFiles = useMutation(api.files.duplicate);
-  const mintPass = useAction(api.rooms.token);
   const unarchiveFiles = useMutation(api.files.unarchive);
   // These show their result in the tab at once (optimistic.ts) and the server's answer replaces it.
   const renameFileNow = useMutation(api.files.rename);
@@ -104,21 +102,6 @@ export function FileActionsProvider({ children }: { children: ReactNode }) {
   const actions = useMemo<Actions>(() => {
     const fail = (error: unknown) => notify(errorMessage(error), { tone: "error" });
     const ids = (files: FileView[]) => files.map((file) => file._id);
-    // The mutation only makes the rows; each copy's design comes from its original's room, with a pass for each.
-    const cloneInto = async ({ id, from }: { id: Id<"files">; from: Id<"files"> }) => {
-      const [source, copy] = await Promise.all([mintPass({ fileId: from }), mintPass({ fileId: id })]);
-      const response = await fetch(`/api/rooms/${id}/clone`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${copy.token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: source.token }),
-      });
-      // A ConvexError so errorMessage shows this sentence, not its generic fallback.
-      if (!response.ok)
-        throw new ConvexError({
-          code: "invalid",
-          message: "The copy was made, but its design didn't come across. Delete it and try again.",
-        });
-    };
     const archive = (files: FileView[]) =>
       archiveFiles({ fileIds: ids(files) }).then(
         () =>
@@ -145,9 +128,11 @@ export function FileActionsProvider({ children }: { children: ReactNode }) {
         void createFile({ folderId }).then((fileId) => navigate({ to: "/file/$fileId", params: { fileId } }), fail),
       rename: (file) => setRenaming({ kind: "file", file }),
       duplicate: (files) =>
-        void duplicateFiles({ fileIds: ids(files) })
-          .then((copies) => Promise.all(copies.map(cloneInto)))
-          .then(() => notify(files.length === 1 ? "Duplicated" : `Duplicated ${files.length} files`), fail),
+        // Each copy's design is copied from its original in Convex (convex/docClone.ts), scheduled by the mutation.
+        void duplicateFiles({ fileIds: ids(files) }).then(
+          () => notify(files.length === 1 ? "Duplicated" : `Duplicated ${files.length} files`),
+          fail,
+        ),
       toggleFavorite: (file) =>
         void toggleFavorite({ fileId: file._id }).then(
           (on) => notify(on ? "Added to favorites" : "Removed from favorites"),
@@ -183,7 +168,6 @@ export function FileActionsProvider({ children }: { children: ReactNode }) {
     notify,
     createFile,
     duplicateFiles,
-    mintPass,
     toggleFavorite,
     moveFiles,
     archiveFiles,

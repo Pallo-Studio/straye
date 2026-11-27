@@ -1,14 +1,12 @@
 import { CanvasDoc, followRenames, renderDocumentHtml, type ShellDoc } from "@straye/doc";
 import type * as Y from "yjs";
-import { fontFaceCss, googleFontUrl, loadCatalog } from "~/editor/fonts";
-import { type ConvexEnv, convexOp } from "./convex";
-import { ToolError } from "./results";
+// Relative, not "~/": Convex bundles this for its doc operations (convex/docOps.ts).
+import { fontFaceCss, googleFontUrl, loadCatalog } from "../../../editor/fonts";
 import { type RoomCall, type RoomDeps, type RoomOutcome, runRoomTool } from "./room-tools";
-import { outlineTextInWorker, type TextOutline } from "./text-fonts";
 import { type Agent, agentUserId } from "./working";
 
-// What a file's shell and page rooms run for the MCP server. Kept out of file-shell.ts and page-room.ts so the
-// Durable Objects only wire it up.
+// What the server runs on a file's docs for the MCP server (convex/docOps.ts): a tool as the agent, and the render
+// page for screenshots and exports.
 
 export type McpRoomCall = RoomCall & { agent: Agent };
 
@@ -39,67 +37,6 @@ export async function runMcpInRoom(
   } finally {
     doc.dispose();
   }
-}
-
-const EXTENSIONS: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/jpg": "jpg",
-  "image/webp": "webp",
-  "image/gif": "gif",
-  "image/avif": "avif",
-  "image/svg+xml": "svg",
-};
-const MAX_BYTES = 25 * 1024 * 1024;
-
-function randomKey(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-/** Stores a data: URL image with the file, like an upload from the editor, and returns its URL. */
-export async function storeDataUrl(bucket: R2Bucket, fileId: string, keyId: string, dataUrl: string): Promise<string> {
-  const match = /^data:([\w/+.-]+)(?:;[\w=-]+)*;base64,(.*)$/s.exec(dataUrl);
-  const type = match?.[1]?.toLowerCase() ?? "";
-  const extension = EXTENSIONS[type];
-  if (!match || !extension)
-    throw new ToolError("That data: URL isn't an image Straye can place (PNG, JPG, WebP, GIF, AVIF or SVG).");
-  let binary: string;
-  try {
-    binary = atob(match[2] ?? "");
-  } catch {
-    throw new ToolError("That data: URL isn't valid base64.");
-  }
-  if (binary.length > MAX_BYTES) throw new ToolError("Images can be up to 25 MB.");
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  const key = `assets/${fileId}/${randomKey()}.${extension}`;
-  await bucket.put(key, bytes, {
-    httpMetadata: {
-      contentType: type === "image/jpg" ? "image/jpeg" : type,
-      cacheControl: "public, max-age=31536000, immutable",
-    },
-    customMetadata: { fileId, uploadedBy: agentUserId(keyId) },
-  });
-  return `/api/assets/${key}`;
-}
-
-/**
- * A text layer outlined in the Worker with the file's team fonts (from Convex, read from R2) or Google Fonts, for
- * boolean_nodes. A missing font list falls back to Google rather than failing.
- */
-export async function outlineTextWithTeamFonts(
-  env: ConvexEnv & { FILES?: R2Bucket },
-  fileId: string,
-  doc: CanvasDoc,
-  id: string,
-): Promise<TextOutline> {
-  const teamFonts = await convexOp<RenderFont[]>(env, "fileFonts", { fileId }).catch(() => []);
-  return outlineTextInWorker(doc, id, {
-    teamFonts,
-    readAsset: async (key) => {
-      const object = await env.FILES?.get(key);
-      return object ? object.arrayBuffer() : null;
-    },
-  });
 }
 
 /**

@@ -34,7 +34,7 @@ function whole() {
   return { doc, home, about, hero, team };
 }
 
-/** A paged file and the deps a FileShell gives restoreVersion, with R2 as a map and every step logged. */
+/** A paged file and the deps Convex gives restoreVersion, with the blob store as a map and every step logged. */
 function setup(stored: Record<string, { body: unknown; manifest: boolean; size?: number }>) {
   const { doc, home, about, hero, team } = whole();
   const file = FakePagedFile.from(doc);

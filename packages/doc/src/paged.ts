@@ -74,8 +74,8 @@ export function pageMetaOf(doc: CanvasDoc, pageId: string, rev = 0): PageMeta {
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * What a page's room sends its shell (FileShell publishPage): the page's meta, the keys of every main it holds now,
- * and only the entries that differ from what `known` (the room's copy of the shell, maybe a little stale) has. The
+ * What publishing a page writes into its shell (convex/docWork.ts publish): the page's meta, the keys of every main
+ * it holds now, and only the entries that differ from what `known` (the shell as read, maybe a little stale) has. The
  * shell compares again before writing, so a stale copy only costs a few entries sent twice.
  */
 export type PagePublication = {
@@ -252,8 +252,8 @@ export function toShellSnapshot(shell: ShellDoc): ShellSnapshot {
 
 /**
  * Makes a shell doc match a shell snapshot in place, writing only what differs, as one transaction in `origin`: how a
- * page's room keeps its read-only copy of the shell current (page-room.ts) without building a new ShellDoc, and a new
- * CanvasDoc on it, each time the shell changes. Page meta is left alone when the snapshot carries none.
+ * copy of the shell is kept current without building a new ShellDoc, and a new CanvasDoc on it, each time the shell
+ * changes. Page meta is left alone when the snapshot carries none.
  */
 export function refreshShell(
   shell: ShellDoc,

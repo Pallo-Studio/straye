@@ -1,12 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { action, internalAction, internalMutation, internalQuery, type QueryCtx, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, type QueryCtx, query } from "./_generated/server";
 import { authComponent } from "./auth";
 import { editorMutation, isPaused, memberOn, memberQuery, publicFunction, requireRole } from "./lib/access";
 import { randomToken } from "./lib/crypto";
 import { requireFile } from "./lib/files";
-import { callGateway } from "./lib/gateway";
 import { ROOM_TOKEN_TTL_MS, signRoomToken } from "./lib/roomToken";
 import { fileAccess } from "./schema";
 
@@ -45,15 +44,8 @@ export const setAccess = editorMutation({
   returns: v.null(),
   handler: async (ctx, { fileId, access }) => {
     const file = await requireFile(ctx, ctx.access, fileId);
-    const before = effectiveAccess(file, ctx.access.team);
+    // Visitors already in the file go now: every sync query re-checks the link (lib/syncAccess.ts).
     await ctx.db.patch(file._id, { access });
-    // Visitors already in the file go now, not when their pass runs out.
-    if (before === "link" && access === "team") {
-      await ctx.scheduler.runAfter(0, internal.sharing.closeVisitors, {
-        fileId: file._id,
-        attempt: 0,
-      });
-    }
     return null;
   },
 });
@@ -175,30 +167,5 @@ export const publicFileId = internalQuery({
     const found = await fileBySlug(ctx, slug);
     if (!found || effectiveAccess(found.file, found.team) !== "link") return null;
     return found.file._id as string;
-  },
-});
-
-/**
- * Tells the file's shell and page rooms to close their anonymous sockets. Retried a few
- * times; the 10 minute pass is the backstop.
- */
-export const closeVisitors = internalAction({
-  args: { fileId: v.id("files"), attempt: v.number() },
-  returns: v.null(),
-  handler: async (ctx, { fileId, attempt }) => {
-    const result = await callGateway("/api/internal/files/close-visitors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileId }),
-    });
-    if (result.kind === "ok") return null;
-    console.warn(`[sharing] closing visitors of ${fileId} failed: ${result.reason}`);
-    if (result.kind === "retry" && attempt < 4) {
-      await ctx.scheduler.runAfter(5_000 * 2 ** attempt, internal.sharing.closeVisitors, {
-        fileId,
-        attempt: attempt + 1,
-      });
-    }
-    return null;
   },
 });

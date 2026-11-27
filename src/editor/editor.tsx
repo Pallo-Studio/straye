@@ -1,6 +1,6 @@
 import { docFromSnapshot, isManifest } from "@straye/doc";
 import { useToast } from "@straye/ui";
-import { useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { THUMBNAIL_FORMAT } from "~/lib/page-thumbnail";
 import { colorFor } from "~/lib/sync/presence-wire";
@@ -88,7 +88,11 @@ export function Editor({
     store.set({ readOnly: locked, ...(locked ? { tool: "move", editingText: null, pen: null, pathEdit: null } : {}) });
   }, [store, locked]);
   const guest = me.guest === true;
-  const collab = useMemo(() => new Collab(fileId, room.pass, member, guest), [fileId, room.pass, member, guest]);
+  const convex = useConvex();
+  const collab = useMemo(
+    () => new Collab(fileId, room.pass, member, guest, convex),
+    [fileId, room.pass, member, guest, convex],
+  );
   const view = useSyncExternalStore(
     collab.subscribe,
     () => collab.view,
@@ -189,13 +193,20 @@ export function Editor({
     store.onError = (error) =>
       toast(error instanceof Error ? error.message : "Something went wrong.", { tone: "error" });
     store.notify = (message) => toast(message);
-    store.room = { fileId, token: async () => (await room.pass()).token };
+    const token = async () => (await room.pass()).token;
+    store.room = {
+      fileId,
+      token,
+      detach: async (pageIds, refs) => {
+        await convex.action(api.docOps.detach, { pass: await token(), pageIds, refs });
+      },
+    };
     return () => {
       store.upload = null;
       store.onError = null;
       store.room = null;
     };
-  }, [store, room, fileId, toast]);
+  }, [store, room, fileId, toast, convex]);
 
   // The room refused a change and the page went back to the file as it is: say why.
   useEffect(() => {

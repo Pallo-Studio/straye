@@ -1,5 +1,4 @@
-import type { PageRoom } from "../page-room";
-import { isRoomId, pageRoomName } from "../room-routes";
+import { renderPageHtml } from "../paged-host";
 import { type ConvexEnv, convexOp } from "./convex";
 import { verifyRenderToken } from "./render-token";
 import type { RenderFont } from "./room-rpc";
@@ -9,10 +8,9 @@ import type { RenderFont } from "./room-rpc";
 // the team's uploaded fonts. Nothing else can load it: the token is signed by the Worker, names one file and lasts
 // a minute.
 
-export type RenderEnv = ConvexEnv & {
-  PAGE_ROOM: DurableObjectNamespace<PageRoom>;
-  ROOM_TOKEN_SECRET?: string;
-};
+export type RenderEnv = ConvexEnv & { ROOM_TOKEN_SECRET?: string };
+
+const isPageId = (id: string) => /^[\w-]{1,64}$/.test(id);
 
 export const isRenderRoute = (pathname: string) => pathname.startsWith("/api/render/");
 
@@ -23,7 +21,7 @@ const WORLD_OPEN = '<div id="world">';
 const WORLD_CLOSE = "</div></body></html>";
 
 /**
- * Render pages of several pages (renderRoomHtml's, one per page room) as one: the first page's head with the other
+ * Render pages of several pages (renderRoomHtml's, one per page) as one: the first page's head with the other
  * heads' font links and styles added, and each page's drawing in its own absolutely placed part of the world, so
  * every page keeps its own coordinates. Parts overlap until the printer stacks them (browser.ts stackSegments).
  */
@@ -75,19 +73,16 @@ export async function handleRender(request: Request, env: RenderEnv): Promise<Re
   });
   let html: string;
   if (claims.pages !== undefined) {
-    // Nodes on several pages: each page's part from its room, one room after another, joined.
-    if (!claims.pages.every((page) => isRoomId(page.pageId))) return new Response("Not found", { status: 404 });
+    // Nodes on several pages: each page's part drawn from its doc in Convex, one after another, joined.
+    if (!claims.pages.every((page) => isPageId(page.pageId))) return new Response("Not found", { status: 404 });
     const parts: string[] = [];
-    for (const { pageId, nodeIds } of claims.pages) {
-      const page = env.PAGE_ROOM.get(env.PAGE_ROOM.idFromName(pageRoomName(fileId, pageId)));
-      parts.push(await page.renderHtml({ fileId, pageId }, nodeIds, url.origin, fonts));
-    }
+    for (const { pageId, nodeIds } of claims.pages)
+      parts.push(await renderPageHtml(env, fileId, pageId, nodeIds, url.origin, fonts));
     html = joinRenderHtml(parts);
   } else if (claims.pageId !== undefined) {
-    // Nodes on one page (and a page room's own thumbnail): drawn from that page's room.
-    if (!isRoomId(claims.pageId)) return new Response("Not found", { status: 404 });
-    const page = env.PAGE_ROOM.get(env.PAGE_ROOM.idFromName(pageRoomName(fileId, claims.pageId)));
-    html = await page.renderHtml({ fileId, pageId: claims.pageId }, claims.nodeIds, url.origin, fonts);
+    // Nodes on one page (and the file's thumbnail): drawn from that page's doc in Convex (convex/docOps.ts).
+    if (!isPageId(claims.pageId)) return new Response("Not found", { status: 404 });
+    html = await renderPageHtml(env, fileId, claims.pageId, claims.nodeIds, url.origin, fonts);
   } else {
     // Every render names the page or pages its nodes are on.
     return new Response("Not found", { status: 404 });

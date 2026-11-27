@@ -26,15 +26,15 @@ Set with `bunx convex env set NAME value` (add `--prod` for production).
 | `SITE_URL` | `http://localhost:5174` | `https://app.straye.dev` | Passkey origin, links in emails |
 | `GATEWAY_URL` | unset on purpose | `https://app.straye.dev` | Where Convex sends email through the Worker. Unset on dev, so sign-in, invite and reset links print to `bunx convex logs` instead of landing in a real inbox. Point it at a deployed Worker to test real delivery from dev. |
 | `INTERNAL_API_SECRET` | shared | shared | Bearer secret between Convex and the Worker |
-| `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room tokens (`rooms.token`) and font passes (`fonts.pass`, a separate HMAC domain so neither passes as the other); the Worker checks them before opening a file's sync socket or taking an upload |
+| `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room passes (`rooms.token`) and font passes (`fonts.pass`, a separate HMAC domain so neither passes as the other). Convex checks a pass on every sync, presence, version and search call; the Worker checks it before taking an upload |
 
 ## Worker
 
 - `INTERNAL_API_SECRET`: `.dev.vars` locally (gitignored), `wrangler secret put INTERNAL_API_SECRET` in production. It must match both Convex deployments. Pipe it from Bash with `printf '%s'`: Windows PowerShell 5.1 adds a BOM when piping, and the Worker then rejects every call with 401.
 - `EMAIL`: Cloudflare Email Sending, sender `hello@straye.dev`.
 - `ROOM_TOKEN_SECRET`: `.dev.vars` locally, `wrangler secret put ROOM_TOKEN_SECRET` in production. Must equal the Convex deployment's value (dev with dev, prod with prod), or every file opens offline. Pipe it from Bash with `printf '%s'` for the same BOM reason.
-- `CONVEX_SITE_URL`: where file rooms report edits (`/rooms/edited`) and thumbnails (`/rooms/thumbnail`). A plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
-- `FILES`: R2 bucket `straye`. Uploaded images live under `assets/<fileId>/`, thumbnails under `thumbnails/<fileId>/`, files the MCP `export` tools make under `exports/<fileId>/` (served as downloads), team fonts under `fonts/<teamId>/`, all served by `/api/assets/<key>`. Version snapshots (plain JSON, `packages/doc/src/snapshot.ts`) live under `snapshots/<fileId>/`, read only through `/api/rooms/<fileId>/versions/<key>` with a pass for that file. Published library versions (components and tokens, plain JSON) live under `libraries/<fileId>/`, written once by `POST /api/rooms/<fileId>/library` and read through `GET /api/rooms/<usingFileId>/libraries/<fileId>` (see Components below).
+- `CONVEX_SITE_URL`: where the Worker runs doc operations for the MCP server (`/docs/op`), reports thumbnails (`/rooms/thumbnail`) and records libraries (`/rooms/library`). A plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
+- `FILES`: R2 bucket `straye`. Uploaded images live under `assets/<fileId>/`, thumbnails under `thumbnails/<fileId>/`, files the MCP `export` tools make under `exports/<fileId>/` (served as downloads), team fonts under `fonts/<teamId>/`, all served by `/api/assets/<key>`. Versions are not in R2: they live in Convex (Presence, versions and sharing below). Published library versions (components and tokens, plain JSON) live under `libraries/<fileId>/`, written once by `POST /api/rooms/<fileId>/library` and read through `GET /api/rooms/<usingFileId>/libraries/<fileId>` (see Components below).
 - Export download links are signed and last an hour: the `filePath` an `export` or `export_combined_pdf` call returns is `/api/assets/exports/<fileId>/<key>?expires=<ms>&sig=<hmac>`, signed with `ROOM_TOKEN_SECRET` under an "export" label (`src/lib/server/export-links.ts`). Without a valid, unexpired signature the route answers 403, so an export is not public to whoever learns its key; export again for a fresh link. Uploaded images, thumbnails and fonts stay plain capability URLs, because the canvas and dashboard load them in `<img>` and `@font-face`.
 - Exports are one-off downloads, so an R2 lifecycle rule deletes everything under `exports/` 7 days after it was written. It is bucket configuration, not code, so set it once per bucket (not yet applied to production):
 
@@ -44,7 +44,6 @@ Set with `bunx convex env set NAME value` (add `--prod` for production).
   ```
 
   The local emulator keeps no lifecycle rules, so exports made in dev stay in `.wrangler/state` until you clear it.
-- `FILE_SHELL` and `PAGE_ROOM`: Durable Object namespaces (SQLite storage). A file's shell room holds its shell doc and presence; one page room per page holds that page's Yjs doc and sockets.
 - `BROWSER`: Cloudflare Browser Rendering (`"browser": { "binding": "BROWSER" }`). Draws nodes for the MCP tools `get_screenshot`, `export`, `export_combined_pdf` and `get_fill_image`. Needs Browser Rendering on the Cloudflare account (Workers Paid). Locally, `bun run dev` launches a Chromium on this machine for the same binding (downloaded on first use), so it can load localhost URLs. Chromium's printToPDF never answers under the local emulator, so local PDFs come out as pictures of the nodes (the tool result says so); production prints vector PDFs.
 
 ## MCP server
@@ -59,8 +58,8 @@ claude mcp add --transport http straye https://app.straye.dev/mcp --header "Auth
 ```
 
 - A key acts as the person who made it, with the role they had then, narrowed to their current role: a viewer's key lists and runs only the read tools. Keys are stored as SHA-256 and checked on every request and every tool call, so revoking one stops it at its next call.
-- The Worker reaches Convex through `POST <CONVEX_SITE_URL>/mcp/op` with `INTERNAL_API_SECRET` (file and team data, key checks, usage counts). Node, page and token tools run in the room of the page they target (`src/lib/server/paged-mcp.ts`), so open editors see changes live.
-- Screenshots and exports load `GET /api/render/<fileId>?token=...`, a page drawn from the live doc. The token is signed with `ROOM_TOKEN_SECRET` (under its own "render" label), names one file and lasts a minute.
+- The Worker reaches Convex through `POST <CONVEX_SITE_URL>/mcp/op` with `INTERNAL_API_SECRET` (file and team data, key checks, usage counts). Node, page and token tools run on the file's docs in Convex, one page at a time (`src/lib/server/paged-mcp.ts`, `src/lib/server/paged-host.ts`): each step is one `POST <CONVEX_SITE_URL>/docs/op` (`INTERNAL_API_SECRET`), a Node action (`convex/docOps.ts`) that loads the docs, runs the tool and appends what changed as `agent:<keyId>`, so open editors see changes live. Images an agent passes as data: URLs are stored in R2 by the Worker first, and the call carries their `/api/assets` URLs.
+- Screenshots and exports load `GET /api/render/<fileId>?token=...`, a page drawn from the live doc (its HTML made in Convex, `docOps` `renderHtml`). The token is signed with `ROOM_TOKEN_SECRET` (under its own "render" label), names one file and lasts a minute.
 - The editor reports each person's open file, page and selection to Convex (`mcp.focus`), which is "the file the user is looking at" for tools called without a `fileId`, and what `get_selection` returns.
 - No new env vars or secrets: the MCP server uses `INTERNAL_API_SECRET`, `ROOM_TOKEN_SECRET` and `CONVEX_SITE_URL` as they are. `scripts/mcp-call.ts` calls tools from a real MCP client for testing: `bun scripts/mcp-call.ts <key> '[["list_files",{}]]'`.
 
@@ -81,18 +80,62 @@ MCP clients can connect without a key, per the MCP authorization spec. The autho
 
 ## Live files
 
-The editor opens `wss://<site>/api/rooms/<fileId>?token=...` with a token from the `rooms.token` Convex action (10 minutes, fetched again on every reconnect). An open socket sends the room a fresh token over the socket 90 seconds before its current one runs out, and at once when the person's role changes (the page follows `auth.me` live); the room takes the role from the latest token and closes a socket whose token expired (code 4401), so a demoted editor's writes stop straight away and a client that stops renewing is cut off within ten minutes. The room hands the doc to the browser, stores every update in SQLite, compacts the log into a snapshot every 200 updates, drops writes from viewers (telling the browser when one held a real change, so it throws its copy and IndexedDB away and loads the room's), and posts the latest editor and time to Convex at most every 10 seconds. The browser also keeps the doc in IndexedDB (`straye-file-<fileId>`), so a reload paints before the socket is up.
+A file is a shell doc (pages, tokens, libraries, mains, page meta, the token rename log) plus one Yjs doc per page,
+all stored in Convex (`convex/syncSchema.ts`). A doc is a generation of snapshot chunks (`docChunks`, at most 900 KB
+each, located by `docHeads`) plus the updates appended after it (`docUpdates`). The browser
+(`src/lib/sync/convex-connect.ts`) reads the head, the chunks and the updates after it, stays subscribed to new
+updates from its cursor, and appends its own edits with `sync.push` about once a second when alone and every 100 ms
+when someone else is in the file. Every call carries a room pass from the `rooms.token` action (10 minutes, fetched
+again before it runs out and when the person's role changes); Convex checks it on each query and mutation, refuses
+viewers' writes with a reason (the browser then throws its copy and IndexedDB away and reloads), and cuts link
+visitors off the moment the link is turned off or the file is deleted, since every sync query re-runs when the file
+row changes. Pushing only ever inserts, so any number of people saving never conflict. The browser also keeps each
+doc in IndexedDB, so a reload paints before Convex answers.
+
+Everything that reads and folds updates runs later, from the sweep (`convex/syncWork.ts`, a 2 s cron): it reads the
+updates appended since last time and turns them into work on a workpool. A doc past 200 pending updates or 2 MB is
+compacted (`docWork.compact`): its settled updates (older than 30 s) are folded into a new snapshot generation, the
+head moves to it in one mutation, and the old chunks and folded updates are deleted. A page people or agents changed
+is published into its shell once quiet for 1.5 s (at most 6 s after the first change): token renames it owes are
+applied, its meta and mains go into the shell doc, and its rows in `nodeIndex` (each node's page, name and text, with
+a search index) are brought in line, writing only rows that changed. The sweep also counts each file's edits per
+person (`fileActivity`), keeps the file row's last editor for Recents (at most every 10 s) and books the autosave.
+
+Server-side changes (MCP tools, restore, detach, clones) load the docs in a Node action (`convex/lib/docLoad.ts`),
+change them with the same code the editor uses, and append exactly what changed, credited to the person or agent;
+the server's own changes (publishing, catching up renames, clones) are marked `system` and quiet, so they count as
+nobody's edit. Duplicating a file, Copy to organisation and MCP `create_file` with a clone schedule
+`docClone.cloneFile`, which copies every doc of the original.
 
 ## Presence, versions and sharing (milestones 3 and 5)
 
-- Browsers ping their room socket every 30 s; the room closes a socket silent for 3 minutes (4408) and doesn't count
-  it as anyone in the file meanwhile (`src/lib/server/liveness.ts`), so a sleeping laptop can't block the version
-  saved when the last person leaves, or the cleanup of unused video uploads.
-- Presence (cursors, selections, viewports, agents' working nodes) is y-protocols awareness on the same socket. The room relays it and never stores people's presence; the name and id come from the room pass, not the browser. The MCP server shows each agent through the file's shell room, named after its access key, in violet, with a working frame on every artboard it touched in the last 40 seconds (`src/lib/server/mcp/working.ts`). Its edits carry the transaction origin `{ userId: "agent:<accessKeyId>" }`, so versions and Recents credit the key.
-- Versions: the room saves a snapshot to R2 every 10 minutes while edits happen, when the last socket leaves, and when someone names a version (`POST /api/rooms/<fileId>/versions`, editors). It records each in Convex's `versions` table through `POST <CONVEX_SITE_URL>/rooms/snapshot` with `INTERNAL_API_SECRET`.
-- Permanent delete (`files.remove`, and deleting a team) removes the file's Convex rows at once and queues a row in `purges`; an action calls the Worker's `POST /api/internal/files/purge` through the gateway, which deletes `assets/`, `thumbnails/`, `snapshots/` and `exports/<fileId>/` from R2 and wipes the file's shell and page rooms (sockets closed, `deleteAll`). With GATEWAY_URL unset (dev), purges wait with status `waiting`; `bunx convex run purge:replay` runs them once the gateway is reachable.
+- Presence: each open tab is a member of the file's room in the presence component (`convex/live.ts`,
+  `src/lib/sync/convex-presence.ts`), heartbeating every 10 s, with its awareness state (name, colour, page,
+  selection, viewport) as its data; the name and id come from the room pass, not the browser. Cursors move too often
+  for that and go through batched replay, about four writes a second per person moving. An agent's working indicator
+  is an `agentPresence` row per agent and file (`convex/docOpsData.ts` `working`): the artboards its tools touched,
+  the page touched last, and an expiry 40 s after the last touch, after which the row goes
+  (`src/lib/server/mcp/working.ts`). Its edits are credited to `agent:<keyId>`, so versions and Recents name it.
+- Versions: an autosave 10 minutes after the first edit since the last version, skipped when the manifest's content
+  hash matches the last one, and named versions (`docOps.nameVersion`, editors, with the room pass). A version is a
+  manifest of page snapshots (`src/lib/server/version-manifest.ts`), each page stored once per content, kept in Convex
+  file storage under `snapshots/<fileId>/` keys (`blobs`, `convex/lib/blobStore.ts`) and listed in `versions`. The
+  editor reads one through `GET <CONVEX_SITE_URL>/docs/version?key=...[&page=<pageId>]` with
+  `Authorization: Bearer <room pass>` (CORS for SITE_URL's origin, and any localhost port on a local SITE_URL), and
+  restores one with `docOps.restore`, which saves "Before restore" first, then gives the shell and each page the
+  version's contents, one page at a time.
+- Search in file is `docOpsData.search` over `nodeIndex`'s search index, with the room pass; libraries applied or
+  removed detach instances on pages the browser hasn't loaded through `docOps.detach` (editors).
+- Permanent delete (`files.remove`, and deleting a team) removes the file's Convex rows at once, its docs, sync state
+  and version blobs a batch at a time, and queues a row in `purges`; an action calls the Worker's
+  `POST /api/internal/files/purge` through the gateway, which deletes `assets/`, `thumbnails/`, `exports/` and
+  `libraries/<fileId>/` from R2. With GATEWAY_URL unset (dev), purges wait with status `waiting`;
+  `bunx convex run purge:replay` runs them once the gateway is reachable.
+- Thumbnails are drawn by editors' browsers after their edits. `rooms:backfillThumbnails` redraws stale ones on the
+  server through the Worker (`POST /api/internal/files/thumbnail`, Browser Rendering on the render page); thumbnails
+  after agents' edits wait for Browser Rendering in Convex (PLAN.md, milestone 2).
 - @mentions email the mentioned member through the same delivery path, batched per person over 60 seconds, with a link to `/file/<id>#comment-<threadId>`. On dev (GATEWAY_URL unset) the link prints to `bunx convex logs`.
-- Share links are `/f/<slug>`. A file's own access (team, or anyone with the link) overrides the team default; Scratchpads default to team. Link visitors get a viewer room pass for an `anon:` id from `sharing.publicToken`. Turning a link off closes open anonymous sockets through `POST /api/internal/files/close-visitors` on the gateway; with GATEWAY_URL unset (dev) they last until their pass expires (10 minutes).
+- Share links are `/f/<slug>`. A file's own access (team, or anyone with the link) overrides the team default; Scratchpads default to team. Link visitors get a viewer room pass for an `anon:` id from `sharing.publicToken`. Turning a link off cuts them off at once: every sync and presence call re-checks the link.
 - No new env vars or secrets.
 
 ## Workspaces and organisations

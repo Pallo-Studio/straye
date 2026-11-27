@@ -1,60 +1,7 @@
-import * as decoding from "lib0/decoding";
 import { describe, expect, it } from "vitest";
-import * as awarenessProtocol from "y-protocols/awareness";
-import * as Y from "yjs";
-import {
-  AGENT_COLOR,
-  authMessage,
-  awarenessMessage,
-  colorFor,
-  decodeAwarenessEntries,
-  encodeAwarenessEntries,
-  MESSAGE_AUTH,
-  MESSAGE_AWARENESS,
-  PRESENCE_COLORS,
-  sanitizePresence,
-} from "./presence-wire";
+import { AGENT_COLOR, colorFor, PRESENCE_COLORS, sanitizePresence } from "./presence-wire";
 
 const person = { id: "user1", name: "Soren", kind: "person" as const };
-
-describe("presence on the wire", () => {
-  it("reads and writes what y-protocols awareness does", () => {
-    const awareness = new awarenessProtocol.Awareness(new Y.Doc());
-    awareness.setLocalState({ user: { id: "a", name: "A" }, cursor: { x: 1, y: 2 } });
-    const update = awarenessProtocol.encodeAwarenessUpdate(awareness, [awareness.clientID]);
-    const [entry] = decodeAwarenessEntries(update);
-    expect(entry).toMatchObject({ clientId: awareness.clientID, state: { cursor: { x: 1, y: 2 } } });
-
-    // And the room's re-encoding applies cleanly in a browser's awareness, including a leave.
-    const other = new awarenessProtocol.Awareness(new Y.Doc());
-    awarenessProtocol.applyAwarenessUpdate(other, encodeAwarenessEntries([entry as never]), "room");
-    expect(other.getStates().get(awareness.clientID)).toMatchObject({ user: { id: "a" } });
-    awarenessProtocol.applyAwarenessUpdate(
-      other,
-      encodeAwarenessEntries([{ clientId: awareness.clientID, clock: (entry?.clock ?? 0) + 1, state: null }]),
-      "room",
-    );
-    expect(other.getStates().has(awareness.clientID)).toBe(false);
-    awareness.destroy();
-    other.destroy();
-  });
-
-  it("frames an awareness message the way y-websocket does", () => {
-    const message = awarenessMessage([{ clientId: 7, clock: 1, state: { a: 1 } }]);
-    const decoder = decoding.createDecoder(message);
-    expect(decoding.readVarUint(decoder)).toBe(MESSAGE_AWARENESS);
-    expect(decodeAwarenessEntries(decoding.readVarUint8Array(decoder))).toEqual([
-      { clientId: 7, clock: 1, state: { a: 1 } },
-    ]);
-  });
-
-  it("frames a renewed pass as its own message type", () => {
-    const decoder = decoding.createDecoder(authMessage("body.signature"));
-    expect(decoding.readVarUint(decoder)).toBe(MESSAGE_AUTH);
-    expect(MESSAGE_AUTH).not.toBe(MESSAGE_AWARENESS);
-    expect(decoding.readVarString(decoder)).toBe("body.signature");
-  });
-});
 
 describe("sanitizing presence", () => {
   it("takes identity from the token, not the browser", () => {

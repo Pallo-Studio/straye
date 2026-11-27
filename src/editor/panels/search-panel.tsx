@@ -1,6 +1,8 @@
 import type { NodeData } from "@straye/doc";
 import { cn } from "@straye/ui";
+import { useConvex } from "convex/react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../../convex/_generated/api";
 import { FOCUS_SEARCH, revealNode } from "../actions";
 import { CloseIcon, FrameIcon, RectangleIcon, SearchIcon, SvgIcon } from "../icons";
 import { type IndexHit, type LoadedPage, type SearchHit, searchFile, searchPaged } from "../search";
@@ -9,15 +11,17 @@ import { fieldClass } from "./controls";
 
 // Search in file (Ctrl F), in the left panel where the pages and layers were: layer names and text across every
 // page, grouped by page. Arrow keys move through the results, Enter (or a click) jumps to one, on its page. A file
-// stored per page asks its shell's index for the pages this browser hasn't loaded (search.ts searchPaged).
+// stored per page asks the file's node index in Convex for the pages this browser hasn't loaded (search.ts
+// searchPaged, convex/docOpsData.ts search).
 
 /** How long typing settles before a paged file's index is asked. */
 const INDEX_WAIT_MS = 250;
 
-/** The shell's index hits for a query, for a paged file; empty for a whole-file doc, which searches itself. */
+/** The node index's hits for a query, for a paged file; empty for a whole-file doc, which searches itself. */
 function useIndexHits(store: EditorStore, query: string): IndexHit[] {
   const [found, setFound] = useState<{ query: string; hits: IndexHit[] }>({ query: "", hits: [] });
   const paged = !!store.shell;
+  const convex = useConvex();
   useEffect(() => {
     const room = store.room;
     const q = query.trim();
@@ -25,11 +29,8 @@ function useIndexHits(store: EditorStore, query: string): IndexHit[] {
     let live = true;
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/rooms/${room.fileId}/search?q=${encodeURIComponent(q)}`, {
-          headers: { Authorization: `Bearer ${await room.token()}` },
-        });
-        const body = (await response.json().catch(() => null)) as { hits?: IndexHit[] } | null;
-        if (live && response.ok) setFound({ query: q, hits: body?.hits ?? [] });
+        const hits = await convex.query(api.docOpsData.search, { pass: await room.token(), q });
+        if (live) setFound({ query: q, hits });
       } catch {
         // Offline: the loaded pages still answer.
       }
@@ -38,7 +39,7 @@ function useIndexHits(store: EditorStore, query: string): IndexHit[] {
       live = false;
       clearTimeout(timer);
     };
-  }, [store, paged, query]);
+  }, [store, paged, query, convex]);
   return paged && found.query === query.trim() ? found.hits : NO_HITS;
 }
 

@@ -129,11 +129,11 @@ export const staleThumbnails = internalQuery({
 });
 
 /**
- * Asks each file's room to draw its thumbnail now, through the Worker: `bunx convex run --prod
+ * Asks the Worker to draw each file's thumbnail now (Browser Rendering on the render page): `bunx convex run --prod
  * rooms:backfillThumbnails` for every stale file, or with `{"fileIds": [...]}` for some. Run it after every deploy
  * that bumps THUMBNAIL_FORMAT, so cards nobody opens get the new picture too. Each file takes a few seconds of
  * Browser Rendering, so on a big deployment pass `{"limit": 50}` and run it again until it returns only skipped
- * files (empty first pages, which stay stale). Returns what each room said.
+ * files (empty first pages, which stay stale). Returns what the Worker said for each.
  */
 export const backfillThumbnails = internalAction({
   args: { fileIds: v.optional(v.array(v.string())), limit: v.optional(v.number()) },

@@ -7,9 +7,9 @@ import { safeEqual, toBase64Url } from "../../../../convex/lib/crypto";
 export const RENDER_TOKEN_TTL_MS = 60_000;
 
 /**
- * `pageId` is set for a page of a paged file: the render page then reads that page's room (page-room.ts). `pages`
- * names nodes on several pages of one (a combined PDF, a site's shader stills): the render page draws each page's
- * part from its room, one after another, in that order.
+ * `pageId` is set for a page of a paged file: the render page then draws from that page's doc (convex/docOps.ts
+ * renderHtml). `pages` names nodes on several pages of one (a combined PDF, a site's shader stills): the render page
+ * draws each page's part, one after another, in that order.
  */
 export type RenderClaims = {
   fileId: string;

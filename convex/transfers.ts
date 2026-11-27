@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { type Controller, controllerMutation, controllerQuery, memberOn, refuse, teamKind } from "./lib/access";
@@ -204,6 +205,7 @@ export const copy = controllerMutation({
         ...(file.thumbnailFormat !== undefined ? { thumbnailFormat: file.thumbnailFormat } : {}),
       });
       copies.push({ id, from: file._id });
+      await ctx.scheduler.runAfter(0, internal.docClone.cloneFile, { from: file._id, to: id });
       await recordEvent(ctx, {
         teamId: target._id,
         kind: "file.copied",

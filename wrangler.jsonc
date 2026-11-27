@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // The Worker that serves the app, live-file sockets and the MCP server until those move into Convex (PLAN.md,
-  // milestones 1 and 2). Routes and the account are set per deployment: add your own `routes` (for example
+  // The Worker that serves the app, uploads and the MCP server; live docs are in Convex (PLAN.md, milestone 2
+  // moves the rest). Routes and the account are set per deployment: add your own `routes` (for example
   // { "pattern": "app.straye.dev", "custom_domain": true }) and pass `--account-id` or CLOUDFLARE_ACCOUNT_ID.
   "name": "straye",
   "compatibility_date": "2026-09-01",
@@ -15,16 +15,11 @@
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["hello@straye.dev"] }],
   // Uploaded images (assets/) and file thumbnails (thumbnails/), served from /api/assets.
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "straye" }],
-  // A file has a FileShell (its shell doc and presence, src/lib/server/file-shell.ts) and a PageRoom per page
-  // (src/lib/server/page-room.ts).
-  "durable_objects": {
-    "bindings": [{ "name": "FILE_SHELL", "class_name": "FileShell" }, { "name": "PAGE_ROOM", "class_name": "PageRoom" }]
-  },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FileShell", "PageRoom"] }],
   // Browser Rendering draws nodes for the MCP server's get_screenshot, export and get_fill_image, from the signed
   // render page at /api/render. Local dev launches a Chromium on this machine for the same binding.
   "browser": { "binding": "BROWSER" },
-  // Where rooms report edits and thumbnails. Set per deployment; .dev.vars points local dev at the dev deployment.
+  // Where the Worker runs doc operations and reports thumbnails (Convex's HTTP actions). Set per deployment;
+  // .dev.vars points local dev at the dev deployment.
   "vars": {
     "CONVEX_SITE_URL": "https://your-deployment.convex.site"
   }

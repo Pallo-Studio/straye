@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { recordOpen } from "./files";
@@ -7,6 +8,7 @@ import { memberMutation, refuse } from "./lib/access";
 import { cleanFileName, requireFile, visibleFile } from "./lib/files";
 import { type KeyAccess, keyAccess, keyAccessRecording, requireKeyRole, utcDay } from "./lib/keys";
 import { peopleOf } from "./lib/people";
+import { seedShell } from "./lib/seed";
 import { role } from "./schema";
 
 // The Convex side of the MCP server. The Worker (src/lib/server/mcp) authenticates every MCP request with an
@@ -224,6 +226,9 @@ export const createFile = internalMutation({
       isScratchpad: false,
       thumbnailKey: source?.thumbnailKey,
     });
+    // A clone's docs are copied from the original; a new file starts with its first page.
+    if (source) await ctx.scheduler.runAfter(0, internal.docClone.cloneFile, { from: source._id, to: id });
+    else await seedShell(ctx, id);
     // Recents are per person and read from opens: without a row, a file an agent made never showed up in its
     // owner's Recents, only under Files.
     await recordOpen(ctx, access, id, now);

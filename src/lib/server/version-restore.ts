@@ -13,15 +13,15 @@ import {
   type VersionManifest,
 } from "@straye/doc";
 
-// Restoring a version of a file, on the server (FileShell.restoreVersion): the person's browser holds one page,
+// Restoring a version of a file, on the server (convex/docOps.ts restore): the person's browser holds one page,
 // so it can't make the whole file match a version itself. A "Before restore" version is
 // saved first, so the restore itself can be undone from version history. Then the shell takes the version's pages,
-// tokens, libraries and mains, and each page's room takes its nodes, one page room at a time.
+// tokens, libraries and mains, and each page takes its nodes, one page at a time.
 //
 // A version is either a manifest (format 2, version-manifest.ts), whose pages are read one at a time, or a
-// whole-file snapshot (format 1) saved before the file moved to per-page rooms, split here into pages
-// (packages/doc splitSnapshot). A format 1 snapshot is read whole, so one too big for the Worker's memory is refused
-// with a plain reason rather than taking the room down.
+// whole-file snapshot (format 1) saved before the file was stored per page, split here into pages
+// (packages/doc splitSnapshot). A format 1 snapshot is read whole, so one too big for the server's memory is refused
+// with a plain reason rather than failing part way.
 
 /** The biggest whole-file snapshot restored on the server: it is held parsed, and split, at once. */
 export const MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024;

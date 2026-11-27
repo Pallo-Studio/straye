@@ -66,20 +66,3 @@ export async function verifyRoomToken(token: string, secret: string, now = Date.
 }
 
 export const canEdit = (role: RoomRole) => role === "admin" || role === "editor";
-
-/**
- * A pass sent over an open socket to renew it. It counts only for the socket's own file and person, so a socket
- * can take on a new role or a later expiry but never become somebody else. Link visitors get a new anonymous id
- * with every pass, so one anonymous pass renews another.
- */
-export async function verifyRenewal(
-  token: string,
-  secret: string,
-  socket: { fileId: string; userId: string },
-  now = Date.now(),
-): Promise<RoomClaims | null> {
-  const claims = await verifyRoomToken(token, secret, now);
-  if (!claims || claims.fileId !== socket.fileId) return null;
-  const anonymous = claims.userId.startsWith("anon:") && socket.userId.startsWith("anon:");
-  return claims.userId === socket.userId || anonymous ? claims : null;
-}
