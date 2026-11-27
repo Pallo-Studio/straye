@@ -1,22 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // The Worker that serves the app and the MCP server; live docs, uploads and email are in Convex (PLAN.md,
-  // milestone 2 moves the rest). Routes and the account are set per deployment: add your own `routes` (for example
-  // { "pattern": "app.straye.dev", "custom_domain": true }) and pass `--account-id` or CLOUDFLARE_ACCOUNT_ID.
+  // The Worker that serves the app; live docs, uploads, email, the MCP server and rendering are in Convex (PLAN.md,
+  // milestone 2 removes the Worker). Routes and the account are set per deployment: add your own `routes` (for
+  // example { "pattern": "app.straye.dev", "custom_domain": true }) and pass `--account-id` or CLOUDFLARE_ACCOUNT_ID.
   "name": "straye",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/server.ts",
   "observability": { "enabled": true },
   "workers_dev": true,
-  // The MCP server's own writes (images agents pass as data: URLs, exports) until it moves into Convex, which
-  // stores every other upload (convex/lib/blobStore.ts).
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "straye" }],
-  // Browser Rendering draws nodes for the MCP server's get_screenshot, export and get_fill_image, from the signed
-  // render page at /api/render. Local dev launches a Chromium on this machine for the same binding.
-  "browser": { "binding": "BROWSER" },
-  // Where the Worker runs doc operations (Convex's HTTP actions). Set per deployment;
-  // .dev.vars points local dev at the dev deployment.
+  // The deployment's Convex HTTP actions. Set per deployment; .dev.vars points local dev at the dev deployment.
   "vars": {
     "CONVEX_SITE_URL": "https://your-deployment.convex.site"
   }

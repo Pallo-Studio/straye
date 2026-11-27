@@ -1,12 +1,11 @@
-import type { Page } from "@cloudflare/puppeteer";
 import { getShaderNoiseTexture } from "@paper-design/shaders";
 import { SHADER_VERTEX } from "@straye/doc";
-import { createShaderRenderer } from "~/lib/shader-gl";
+import { createShaderRenderer } from "../../shader-gl";
+import { nameShim, type RenderPage } from "../render/page";
 
-// Shader fills on the render page that Browser Rendering screenshots. The page runs no script of its own (its CSP
-// allows none), so the Worker hands the browser the shared renderer's source over DevTools, which CSP doesn't
-// govern, and the renderer draws each layer canvas the page carries (data-shader, written by @straye/doc render.ts)
-// at the frame the fill names. Where the browser has no WebGL2, a CPU drawing of the fill's colours stands in:
+// Shader fills on the render page the renderer screenshots (src/lib/server/render). The page carries no script of
+// its own, so the server hands the browser the shared renderer's source as a page script, and the renderer draws
+// each layer canvas the page carries (data-shader, written by @straye/doc render.ts) at the frame the fill names. Where the browser has no WebGL2, a CPU drawing of the fill's colours stands in:
 // exact for a mesh gradient without distortion, an approximation otherwise, and reported as such.
 
 export type ShaderPageResult = { layers: number; webgl: boolean; failed: number };
@@ -15,7 +14,7 @@ let noise: string | null = null;
 
 /**
  * The shader library's noise texture as a data URL. The library only hands it out as an <img> in a browser, so
- * the Worker lends it the two globals it reads for the moment it builds one.
+ * the server lends it the two globals it reads for the moment it builds one.
  */
 export function noiseTextureUrl(): string {
   if (noise !== null) return noise;
@@ -170,15 +169,15 @@ async function drawLayers(
  * Draws the render page's shader fills at `ratio` device pixels per CSS pixel. `toPictures` swaps each canvas for an
  * <img> of it, for printing (a printed copy of the page clones the DOM, and cloned canvases are blank).
  */
-export async function drawPageShaders(page: Page, ratio: number, toPictures = false): Promise<ShaderPageResult> {
-  return (await page.evaluate(shaderPageScript(ratio, toPictures))) as ShaderPageResult;
+export async function drawPageShaders(page: RenderPage, ratio: number, toPictures = false): Promise<void> {
+  await page.run(shaderPageScript(ratio, toPictures));
 }
 
 /** Leaves window.__strayeDrawShaders(ratio, seconds) in the page, for recording video frame by frame. */
-export async function installPageShaders(page: Page): Promise<void> {
+export async function installPageShaders(page: RenderPage): Promise<void> {
   const args = [SHADER_VERTEX, noiseTextureUrl()].map((value) => JSON.stringify(value)).join(", ");
   await page.evaluate(
-    `(() => { const __name = (target) => target; const draw = ${drawLayers.toString()}; const create = ${createShaderRenderer.toString()}; window.__strayeDrawShaders = (ratio, seconds) => draw(create, ${args}, ratio, false, seconds); return true; })()`,
+    `(() => { ${nameShim(drawLayers.toString() + createShaderRenderer.toString())} const draw = ${drawLayers.toString()}; const create = ${createShaderRenderer.toString()}; window.__strayeDrawShaders = (ratio, seconds) => draw(create, ${args}, ratio, false, seconds); return true; })()`,
   );
 }
 
@@ -188,5 +187,5 @@ export function shaderPageScript(ratio: number, toPictures: boolean, seconds = 0
   const args = [SHADER_VERTEX, noiseTextureUrl(), ratio, toPictures, seconds]
     .map((value) => JSON.stringify(value))
     .join(", ");
-  return `(() => { const __name = (target) => target; return (${drawLayers.toString()})(${createShaderRenderer.toString()}, ${args}); })()`;
+  return `(() => { ${nameShim(drawLayers.toString() + createShaderRenderer.toString())} return (${drawLayers.toString()})(${createShaderRenderer.toString()}, ${args}); })()`;
 }

@@ -1,5 +1,5 @@
 import { CanvasDoc } from "@straye/doc";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
   commentContext,
@@ -39,6 +39,8 @@ async function run(doc: CanvasDoc, tool: string, args: Record<string, unknown>, 
   // biome-ignore lint/suspicious/noExplicitAny: test results are read loosely, field by field.
   return { outcome, text, json: json as Record<string, any> | null, isError: !!outcome.result?.isError };
 }
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("header", () => {
   it("names the file and hashes its tokens with FNV-1a (the empty hash is FNV's offset basis)", async () => {
@@ -490,32 +492,33 @@ describe("reading", () => {
     );
   });
 
-  it("get_jsx and get_computed_styles give uploaded images the app's origin, so the url works in a codebase", async () => {
+  it("get_jsx and get_computed_styles make bare /assets/ paths absolute, so the url works in a codebase", async () => {
+    vi.stubEnv("CONVEX_SITE_URL", "https://convex.test");
     const { doc, board } = setup();
     const [image, remote] = doc.writeHtml(
-      '<img src="/api/assets/assets/file1/abc.png" style="width: 32px; height: 32px"><img src="https://example.com/a.png">',
+      '<img src="/assets/assets/file1/abc.png" style="width: 32px; height: 32px"><img src="https://example.com/a.png">',
       { parentId: board },
     );
-    const absolute = 'url("https://canvas.test/api/assets/assets/file1/abc.png")';
+    const absolute = 'url("https://convex.test/assets/assets/file1/abc.png")';
     const styles = await run(doc, "get_computed_styles", { nodeIds: [image, remote] });
     expect(styles.json?.styles[image as string].backgroundImage).toBe(absolute);
     expect(styles.json?.styles[remote as string].backgroundImage).toBe('url("https://example.com/a.png")');
     // An image fill on its own is an <img> in code (semantics.ts), its src the absolute URL.
     const inline = await run(doc, "get_jsx", { nodeId: image, format: "inline-styles" });
-    expect(inline.text).toContain('<img src="https://canvas.test/api/assets/assets/file1/abc.png"');
+    expect(inline.text).toContain('<img src="https://convex.test/assets/assets/file1/abc.png"');
     const tailwind = await run(doc, "get_jsx", { nodeId: image });
-    expect(tailwind.text).toContain('src="https://canvas.test/api/assets/assets/file1/abc.png"');
-    expect(tailwind.text).not.toContain('"/api/assets');
+    expect(tailwind.text).toContain('src="https://convex.test/assets/assets/file1/abc.png"');
+    expect(tailwind.text).not.toContain('"/assets');
     // Behind other layers it stays a background, made absolute too.
     const [card] = doc.writeHtml(
-      '<div style="background-image: url(/api/assets/assets/file1/abc.png); width: 40px"><p>Hi</p></div>',
+      '<div style="background-image: url(/assets/assets/file1/abc.png); width: 40px"><p>Hi</p></div>',
       { parentId: board },
     );
     const behind = await run(doc, "get_jsx", { nodeId: card, format: "inline-styles" });
-    expect(behind.text).toContain(`backgroundImage: 'url(https://canvas.test/api/assets/assets/file1/abc.png)'`);
+    expect(behind.text).toContain(`backgroundImage: 'url(https://convex.test/assets/assets/file1/abc.png)'`);
     const behindTailwind = await run(doc, "get_jsx", { nodeId: card });
-    expect(behindTailwind.text).toContain("bg-[url(https://canvas.test/api/assets/assets/file1/abc.png)]");
-    expect(behindTailwind.text).not.toContain("url(/api/assets");
+    expect(behindTailwind.text).toContain("bg-[url(https://convex.test/assets/assets/file1/abc.png)]");
+    expect(behindTailwind.text).not.toContain("url(/assets");
   });
 });
 describe("tokens and pages", () => {

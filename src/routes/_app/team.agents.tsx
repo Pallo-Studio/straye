@@ -1,7 +1,7 @@
 import { Button, ConfirmDialog, Field, Input, Modal, TextButton, useToast } from "@straye/ui";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation } from "convex/react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { CopyIcon } from "~/components/icons";
 import { isAdmin, useMe } from "~/components/signed-in";
 import { errorMessage, inSentence } from "~/lib/format";
@@ -21,11 +21,9 @@ export const Route = createFileRoute("/_app/team/agents")({
   component: Agents,
 });
 
-/** The MCP server's address on whichever origin the app runs, so local dev and production each show their own. */
+/** The MCP server's address: an HTTP action on the deployment's Convex site, so each deployment shows its own. */
 function useMcpUrl(): string {
-  const [url, setUrl] = useState("https://app.straye.dev/mcp");
-  useEffect(() => setUrl(`${window.location.origin}/mcp`), []);
-  return url;
+  return `${String(import.meta.env.VITE_CONVEX_SITE_URL ?? "").replace(/\/+$/, "")}/mcp`;
 }
 
 function connectCommand(url: string, key: string): string {

@@ -30,17 +30,42 @@ async function keyFor(
   return { secret, hash: await sha256Hex(secret) };
 }
 
-async function op(t: T, body: unknown, secret = "internal") {
-  const response = await t.fetch("/mcp/op", {
+/** One JSON-RPC message to POST /mcp on the Convex site, as an MCP client sends it; the answer may come as SSE. */
+async function mcp(t: T, bearer: string | null, message: Record<string, unknown>) {
+  const response = await t.fetch("/mcp", {
     method: "POST",
-    headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: {
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "Mcp-Protocol-Version": "2025-06-18",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...message }),
   });
-  return {
-    status: response.status,
-    // biome-ignore lint/suspicious/noExplicitAny: responses are read loosely, field by field.
-    body: (response.status === 200 ? await response.json() : null) as Record<string, any> | null,
-  };
+  const text = await response.text();
+  const data = text.trimStart().startsWith("{")
+    ? text
+    : (text
+        .split("\n")
+        .find((line) => line.startsWith("data:"))
+        ?.slice(5) ?? "null");
+  // biome-ignore lint/suspicious/noExplicitAny: answers are read loosely, field by field.
+  return { status: response.status, headers: response.headers, body: JSON.parse(data) as any };
+}
+
+/** A tools/call through /mcp; the result's text blocks parsed where they are JSON. */
+async function call(t: T, bearer: string, name: string, args: Record<string, unknown>) {
+  const answer = await mcp(t, bearer, { method: "tools/call", params: { name, arguments: args } });
+  const result = answer.body.result as { content: { type: string; text?: string }[]; isError?: boolean };
+  const texts = result.content.filter((block) => block.type === "text").map((block) => block.text ?? "");
+  const parsed = texts.map((text) => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  });
+  return { isError: result.isError === true, texts, parsed };
 }
 
 describe("access keys for MCP", () => {
@@ -135,36 +160,115 @@ describe("access keys for MCP", () => {
   });
 });
 
-describe("the /mcp/op route", () => {
-  it("answers only to the Worker's secret and reports key errors as unauthorized", async () => {
+describe("the /mcp HTTP action", () => {
+  it("refuses a request without a bearer, or with one Convex doesn't know, with the OAuth challenge", async () => {
     const t = setup();
-    const { users } = await team(t, people);
-    const { hash } = await keyFor(t, users["soren@straye.dev"].as);
-    expect((await op(t, { op: "identify", args: { hash } }, "wrong")).status).toBe(401);
-    const ok = await op(t, { op: "listFiles", args: { hash } });
-    expect(ok.body).toMatchObject({ ok: true, result: { teamName: "Straye team", count: expect.any(Number) } });
-    const bad = await op(t, { op: "identify", args: { hash: "nope" } });
-    expect(bad.body).toMatchObject({ ok: false, code: "unauthorized" });
-    expect((await op(t, { op: "dropTables", args: {} })).status).toBe(400);
+    const missing = await mcp(t, null, { method: "tools/list" });
+    expect(missing.status).toBe(401);
+    expect(missing.headers.get("WWW-Authenticate")).toMatch(
+      /^Bearer realm="Straye", resource_metadata="https:\/\/[^"]+\/\.well-known\/oauth-protected-resource\/mcp"/,
+    );
+    expect(missing.headers.get("WWW-Authenticate")).not.toContain("invalid_token");
+    expect(missing.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const wrong = await mcp(t, "pk_live_wrong", { method: "tools/list" });
+    expect(wrong.status).toBe(401);
+    expect(wrong.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
+    expect(wrong.body.error.message).toMatch(/isn't valid/);
+    const preflight = await t.fetch("/mcp", { method: "OPTIONS" });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
   });
 
-  it("resolves the file the key's owner is looking at, with their page and selection", async () => {
+  it("lists all 54 tools for an editor's key and only the read tools for a viewer's", async () => {
+    const t = setup();
+    const { users } = await team(t, people);
+    const editor = await keyFor(t, users["soren@straye.dev"].as);
+    const viewer = await keyFor(t, users["maya@fieldnote.app"].as);
+    const init = await mcp(t, editor.secret, {
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "1" } },
+    });
+    expect(init.body.result.serverInfo).toMatchObject({ name: "straye" });
+    const listed = await mcp(t, editor.secret, { method: "tools/list" });
+    expect(listed.body.result.tools).toHaveLength(54);
+    const read = await mcp(t, viewer.secret, { method: "tools/list" });
+    const names = (read.body.result.tools as { name: string; annotations: { readOnlyHint?: boolean } }[]).map(
+      (tool) => tool.annotations.readOnlyHint,
+    );
+    expect(names.length).toBeLessThan(54);
+    expect(names.every(Boolean)).toBe(true);
+    const refused = await call(t, viewer.secret, "create_file", { name: "Nope" });
+    expect(refused).toMatchObject({ isError: true, texts: [expect.stringMatching(/belongs to a viewer/)] });
+  });
+
+  it("runs a write tool on the live docs as the agent, credited to its key", async () => {
+    const t = setup();
+    const { users } = await team(t, people);
+    const editor = users["soren@straye.dev"];
+    const { secret, hash } = await keyFor(t, editor.as);
+    const made = await call(t, secret, "create_file", { name: "From an agent" });
+    expect(made.isError).toBe(false);
+    const fileId = made.parsed[0].fileId as string;
+    expect(made.parsed[0].url).toBe(`${envForTests.SITE_URL}/file/${fileId}`);
+    const info = await call(t, secret, "get_basic_info", { fileId });
+    const rootNodeId = info.parsed[1].rootNodeId as string;
+    const wrote = await call(t, secret, "write_html", {
+      fileId,
+      targetNodeId: rootNodeId,
+      mode: "insert-children",
+      html: '<div style="width: 200px; height: 100px; background: #123456">Hi</div>',
+    });
+    expect(wrote.isError).toBe(false);
+    expect(wrote.parsed[1].createdNodes.length).toBeGreaterThan(0);
+    const { keyId } = await t.mutation(internal.mcp.identify, { hash });
+    const updates = await t.run((ctx) =>
+      ctx.db
+        .query("docUpdates")
+        .withIndex("by_file", (q) => q.eq("fileId", fileId as never))
+        .collect(),
+    );
+    expect(updates.some((row) => row.by === `agent:${keyId}`)).toBe(true);
+    // Every call was counted against the key.
+    const [key] = await editor.as.query(api.accessKeys.list, {});
+    expect(key?.callCount).toBe(3);
+  });
+
+  it("answers tools that need a renderer with what to set up when the deployment has none", async () => {
+    const t = setup();
+    const { users } = await team(t, people);
+    const { secret } = await keyFor(t, users["soren@straye.dev"].as);
+    const made = await call(t, secret, "create_file", { name: "Shots" });
+    const fileId = made.parsed[0].fileId as string;
+    const info = await call(t, secret, "get_basic_info", { fileId });
+    const wrote = await call(t, secret, "write_html", {
+      fileId,
+      targetNodeId: info.parsed[1].rootNodeId,
+      mode: "insert-children",
+      html: '<div style="width: 200px; height: 100px">Hi</div>',
+    });
+    const nodeId = wrote.parsed[1].createdNodes[0].id as string;
+    const shot = await call(t, secret, "get_screenshot", { fileId, nodeId });
+    expect(shot.isError).toBe(true);
+    expect(shot.texts.at(-1)).toMatch(/need a renderer.*CHROMIUM_URL.*CF_BROWSER_RENDERING_TOKEN/);
+  });
+});
+
+describe("the MCP file ops", () => {
+  it("resolve the file the key's owner is looking at, with their page and selection", async () => {
     const t = setup();
     const { users } = await team(t, people);
     const editor = users["soren@straye.dev"];
     const { hash } = await keyFor(t, editor.as);
-    const noFocus = await op(t, { op: "file", args: { hash } });
-    expect(noFocus.body).toMatchObject({ ok: false, error: expect.stringMatching(/No file is open/) });
+    await expect(t.query(internal.mcp.file, { hash })).rejects.toThrow(/No file is open/);
     const fileId = await editor.as.mutation(api.files.create, { name: "Landing" });
     await editor.as.mutation(api.mcp.focus, { fileId, pageId: "p1", selection: ["n1", "n2"] });
-    const focused = await op(t, { op: "file", args: { hash } });
-    expect(focused.body?.result).toMatchObject({
+    expect(await t.query(internal.mcp.file, { hash })).toMatchObject({
       id: fileId,
       name: "Landing",
       focus: { fileId, pageId: "p1", selection: ["n1", "n2"] },
     });
-    const listed = await op(t, { op: "listFiles", args: { hash } });
-    expect(listed.body?.result.files[0]).toMatchObject({ id: fileId, open: true, active: true });
+    const listed = await t.query(internal.mcp.listFiles, { hash });
+    expect(listed.files[0]).toMatchObject({ id: fileId, open: true, active: true });
   });
 });
 

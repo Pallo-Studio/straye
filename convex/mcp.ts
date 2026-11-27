@@ -11,11 +11,11 @@ import { peopleOf } from "./lib/people";
 import { seedShell } from "./lib/seed";
 import { role } from "./schema";
 
-// The Convex side of the MCP server. The Worker (src/lib/server/mcp) authenticates every MCP request with an
-// access key or an OAuth access token ("sign in with your Straye account") and runs file and page level tools here,
-// through the secret-authed /mcp/op route in http.ts. Each function takes the bearer's SHA-256 and resolves it
-// afresh (convex/lib/keys.ts), so a revoked key or connection stops working on its very next call. Node and token
-// tools run in the file's shell and page rooms instead, where the live doc is.
+// The file and team data of the MCP server (<CONVEX_SITE_URL>/mcp, lib/mcpHttp.ts). Every MCP request comes with an
+// access key or an OAuth access token ("sign in with your Straye account"); the /mcp HTTP action and the tool call's
+// Node action (mcpTools.ts) call these through lib/mcpOps.ts. Each function takes the bearer's SHA-256 and resolves
+// it afresh (convex/lib/keys.ts), so a revoked key or connection stops working on its very next call. Node, page and
+// token tools run on the live docs instead (docOps.ts).
 
 const identity = v.object({
   kind: v.union(v.literal("key"), v.literal("oauth")),
@@ -202,7 +202,7 @@ export const openFile = internalMutation({
   },
 });
 
-/** create_file. A clone's doc is copied by the Worker, room to room, once this row exists. */
+/** create_file. A clone's docs and images are copied from the original once this row exists (docClone.ts). */
 export const createFile = internalMutation({
   args: { hash: v.string(), name: v.optional(v.string()), cloneFileId: v.optional(v.string()) },
   returns: v.object({
@@ -263,8 +263,8 @@ export const teamFonts = internalQuery({
 });
 
 /**
- * The fonts a file's team uploaded, for the render page screenshots and exports are drawn from. No key: the Worker
- * asks only after checking the render token, which already names this file.
+ * The fonts a file's team uploaded, for the render page screenshots and exports are drawn from. No key: the MCP
+ * tool call (or the thumbnail drawer) asks only once it has checked the file.
  */
 export const fileFonts = internalQuery({
   args: { fileId: v.string() },
@@ -295,8 +295,8 @@ export const focus = memberMutation({
 });
 
 // ---- Comments ----
-// The four comment tools on the comment tables (convex/comments.ts), in fixed result shapes. The doc lives in
-// the file's rooms, so the Worker passes the page order in (for the default "page" sort) and fills in `pageName` and
+// The four comment tools on the comment tables (convex/comments.ts), in fixed result shapes. The docs hold
+// the pages, so the MCP tool passes the page order in (for the default "page" sort) and fills in `pageName` and
 // `node` afterwards; they leave here as null. A thread pinned to a spot on the page rather than a node reads as
 // pinned to the page root, `root_node_<pageId>`, so every thread has a node. Agents act as `agent:<accessKeyId>` or
 // `agent:<agentGrantId>`, which version history and the comment panel show as the agent's name

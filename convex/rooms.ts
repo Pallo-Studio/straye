@@ -101,6 +101,29 @@ export const setThumbnail = internalMutation({
   },
 });
 
+/** A file's card picture key, for a copy taking its own (docClone.ts). */
+export const thumbnailKeyOf = internalQuery({
+  args: { fileId: v.id("files") },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { fileId }) => (await ctx.db.get(fileId))?.thumbnailKey ?? null,
+});
+
+/**
+ * A copy swaps the picture it shares with its original for its own copy of it (`key`), or drops it when the
+ * original's is gone (`key` null), keeping when it was drawn. Only while it still shows the shared one: a picture
+ * drawn since wins. Answers whether the copy took `key`.
+ */
+export const adoptThumbnail = internalMutation({
+  args: { fileId: v.id("files"), shared: v.string(), key: v.union(v.null(), v.string()) },
+  returns: v.boolean(),
+  handler: async (ctx, { fileId, shared, key }) => {
+    const file = await ctx.db.get(fileId);
+    if (!file || file.thumbnailKey !== shared) return false;
+    await ctx.db.patch(fileId, { thumbnailKey: key ?? undefined });
+    return key !== null;
+  },
+});
+
 // ---- Stale thumbnails: cards with no picture, one older than the last edit, or one in an older format ----
 
 /**

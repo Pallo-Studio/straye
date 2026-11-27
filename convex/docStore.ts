@@ -274,6 +274,7 @@ export const purgeFile = internalMutation({
       ["docOnce", "by_key"],
       ["presenceStates", "by_file"],
       ["agentPresence", "by_file"],
+      ["thumbnailWork", "by_file"],
     ] as const;
     for (const [table, index] of tables) {
       // biome-ignore lint/suspicious/noExplicitAny: every index here starts with fileId.

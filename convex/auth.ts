@@ -139,7 +139,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         // The MCP endpoint is the one resource tokens are for (RFC 8707 `resource`).
-        validAudiences: [`${site}/mcp`],
+        validAudiences: [`${site}/mcp`, `${process.env.CONVEX_SITE_URL}/mcp`],
         // Opaque tokens, checked in the database on every MCP call, so revoking a connection or removing the
         // person stops the agent at its next call. The Convex plugin's JWT is for the browser session only.
         disableJwtPlugin: true,

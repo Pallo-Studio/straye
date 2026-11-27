@@ -25,8 +25,10 @@ Set with `bunx convex env set NAME value` (add `--prod` for production).
 | `BETTER_AUTH_SECRET` | random | random, different | Session signing |
 | `ADMIN_EMAILS` | `you@example.com,teammate@example.com` | same | Who `/setup` can bootstrap as admin |
 | `SITE_URL` | `http://localhost:5174` | `https://app.straye.dev` | Passkey origin, links in emails |
-| `INTERNAL_API_SECRET` | shared | shared | Bearer secret between Convex and the Worker's MCP server |
-| `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room passes (`rooms.token`), render tokens and export download links (separate HMAC labels, so none passes as another). Convex checks a pass on every sync, presence, version, search, upload and library call |
+| `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room passes (`rooms.token`) and export download links (separate HMAC labels, so neither passes as the other). Convex checks a pass on every sync, presence, version, search, upload and library call |
+| `CHROMIUM_URL` | `http://127.0.0.1:9222` (a local Chromium with remote debugging) | unset, or `http://chromium:9222` when self-hosting | The self-hosted renderer for MCP screenshots, exports and server-drawn thumbnails: a Chromium reached over the DevTools protocol (puppeteer-core, Node actions). Wins over Cloudflare when both are set. See MCP server, Rendering |
+| `CF_ACCOUNT_ID`, `CF_BROWSER_RENDERING_TOKEN` | unset | the Cloudflare account id and an API token with Browser Rendering edit permission | The hosted renderer: Cloudflare Browser Rendering's REST API. With neither renderer set, the tools that draw say what to set up |
+| `CF_API_BASE` | unset | unset | Only for testing the REST renderer against a stand-in: the API base, default `https://api.cloudflare.com/client/v4` |
 | `R2_BUCKET`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | unset (Convex storage) | the R2 bucket, its S3 endpoint (`https://<account>.r2.cloudflarestorage.com`) and an Object Read & Write token | Where stored blobs go. All four set: R2 (any S3-compatible store; MinIO for local testing). Unset: Convex file storage, the self-hosted default. See Files and email |
 | `ASSET_ORIGIN` | unset | `https://assets.straye.dev` (the bucket's public custom domain) | Asset URLs become `<ASSET_ORIGIN>/<key>` instead of `<CONVEX_SITE_URL>/assets/<key>`. Only with R2 |
 | `SMTP_URL` | unset (links print to `bunx convex logs`) | `smtp://user:pass@host:587` or `smtps://user:pass@host:465` | Sends email over SMTP (a Node action, nodemailer), when Cloudflare's API isn't configured |
@@ -35,14 +37,12 @@ Set with `bunx convex env set NAME value` (add `--prod` for production).
 
 ## Worker
 
-The Worker still serves the app (SSR) and the MCP server until those move too; files and email no longer go
-through it.
+The Worker still serves the app (SSR) until the app becomes a static site; files, email, the MCP server and
+rendering no longer go through it. `INTERNAL_API_SECRET` is gone (nothing calls Convex with it any more), as are the
+Worker's `FILES` (R2) and `BROWSER` (Browser Rendering) bindings.
 
-- `INTERNAL_API_SECRET`: `.dev.vars` locally (gitignored), `wrangler secret put INTERNAL_API_SECRET` in production. It must match both Convex deployments. Pipe it from Bash with `printf '%s'`: Windows PowerShell 5.1 adds a BOM when piping, and the Worker then rejects every call with 401.
 - `ROOM_TOKEN_SECRET`: `.dev.vars` locally, `wrangler secret put ROOM_TOKEN_SECRET` in production. Must equal the Convex deployment's value (dev with dev, prod with prod), or every file opens offline. Pipe it from Bash with `printf '%s'` for the same BOM reason.
-- `CONVEX_SITE_URL`: where the Worker's MCP server runs doc operations (`/docs/op`) and its other calls (`/mcp/op`). A plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
-- `FILES`: R2 bucket `straye`, now only for the MCP server's own writes (images agents pass as data: URLs, export downloads) until it calls `assets.storeDataUrl` and `assets.storeExport` in Convex instead.
-- `BROWSER`: Cloudflare Browser Rendering (`"browser": { "binding": "BROWSER" }`). Draws nodes for the MCP tools `get_screenshot`, `export`, `export_combined_pdf` and `get_fill_image`. Needs Browser Rendering on the Cloudflare account (Workers Paid). Locally, `bun run dev` launches a Chromium on this machine for the same binding (downloaded on first use), so it can load localhost URLs. Chromium's printToPDF never answers under the local emulator, so local PDFs come out as pictures of the nodes (the tool result says so); production prints vector PDFs.
+- `CONVEX_SITE_URL`: a plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
 
 ## Files and email
 
@@ -76,9 +76,11 @@ Everything people upload and every email goes through Convex; nothing reaches th
   signed with `ROOM_TOKEN_SECRET` under its "export" label (`convex/lib/exportLinks.ts`) and refused with 403 once
   expired or tampered with. Downloads come with `Content-Disposition: attachment`. With R2, a lifecycle rule should
   delete `exports/` after 7 days: `bunx wrangler r2 bucket lifecycle add straye expire-exports exports/ --expire-days 7 -y`.
-  Arguments to a Convex function are at most 16 MB, so bigger exports need the MCP server to move into Convex first.
+  The MCP tools call it in their own action (`storeExportFile`), so an export's size is bounded by the action's memory,
+  not by function arguments.
 - **Images agents pass as data: URLs** (`assets.storeDataUrl(fileId, agentKeyId, dataUrl)`, internal) are stored like
-  an upload (images only, 25 MB) and come back as their asset URL; `assets.storeAsset` does the same for bytes.
+  an upload (images only, 25 MB) and come back as their asset URL; `assets.storeAsset` does the same for bytes. The MCP
+  tools call the same helpers (`storeDataUrlImage`, `storeBytes`) directly.
 - **Team libraries**: `libraries.publish` and `libraries.latest` (room pass), JSON blobs under `libraries/<fileId>/`.
 - **Team fonts**: `fonts.uploadUrl`, `fonts.finishUpload` and `fonts.remove` (editors and admins, with the
   workspace's font uploads feature). Fonts are capability URLs like images; no font pass any more.
@@ -101,35 +103,44 @@ Everything people upload and every email goes through Convex; nothing reaches th
 
 ## MCP server
 
-`POST /mcp` on the app (http://localhost:5174/mcp locally, https://app.straye.dev/mcp in production) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below): 54 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
+`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below): 54 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
 
 ```sh
 # Sign in with your Straye account (then /mcp, Authenticate, in Claude Code)
-claude mcp add --transport http straye https://app.straye.dev/mcp
+claude mcp add --transport http straye https://<prod>.convex.site/mcp
 # Or an access key, for CI and anything that can't open a browser
-claude mcp add --transport http straye https://app.straye.dev/mcp --header "Authorization: Bearer <key>"
+claude mcp add --transport http straye https://<prod>.convex.site/mcp --header "Authorization: Bearer <key>"
 ```
 
 - A key acts as the person who made it, with the role they had then, narrowed to their current role: a viewer's key lists and runs only the read tools. Keys are stored as SHA-256 and checked on every request and every tool call, so revoking one stops it at its next call.
-- The Worker reaches Convex through `POST <CONVEX_SITE_URL>/mcp/op` with `INTERNAL_API_SECRET` (file and team data, key checks, usage counts). Node, page and token tools run on the file's docs in Convex, one page at a time (`src/lib/server/paged-mcp.ts`, `src/lib/server/paged-host.ts`): each step is one `POST <CONVEX_SITE_URL>/docs/op` (`INTERNAL_API_SECRET`), a Node action (`convex/docOps.ts`) that loads the docs, runs the tool and appends what changed as `agent:<keyId>`, so open editors see changes live. Images an agent passes as data: URLs are stored in R2 by the Worker first (until it calls `assets.storeDataUrl` in Convex; see Files and email), and the call carries their URLs.
-- Screenshots and exports load `GET /api/render/<fileId>?token=...`, a page drawn from the live doc (its HTML made in Convex, `docOps` `renderHtml`). The token is signed with `ROOM_TOKEN_SECRET` (under its own "render" label), names one file and lasts a minute.
-- The editor reports each person's open file, page and selection to Convex (`mcp.focus`), which is "the file the user is looking at" for tools called without a `fileId`, and what `get_selection` returns.
-- No new env vars or secrets: the MCP server uses `INTERNAL_API_SECRET`, `ROOM_TOKEN_SECRET` and `CONVEX_SITE_URL` as they are. `scripts/mcp-call.ts` calls tools from a real MCP client for testing: `bun scripts/mcp-call.ts <key> '[["list_files",{}]]'`.
+- The HTTP action speaks the protocol (`src/lib/server/mcp/handler.ts`) and checks the bearer (`mcp.identify`, then `mcp.begin` on every call, which also counts it). Each tool call then runs in one Node action, `mcpTools.call` (`src/lib/server/mcp/tools.ts`), which calls Convex's own functions directly: `convex/mcp.ts` for file and team data (`convex/lib/mcpOps.ts`), `docOps` ops for node, page and token tools on the file's live docs, one page at a time (`src/lib/server/paged-mcp.ts`, `src/lib/server/paged-host.ts`; changes are appended as `agent:<keyId>`, so open editors see them live), `assets.ts` for images and exports, and the renderer. Images an agent passes as data: URLs are stored with the file first and the call carries their asset URLs.
+- Limits: a call times out after 60 s (an export answers with what it made and lists the rest to export again). Its arguments go to the Node action as text, at most 15 MB (Convex allows 16 MB per call); larger calls are refused with a message saying to split them. An HTTP action answers at most 20 MB; screenshots are capped at 4.5 MB of base64, and export files are links, not bytes.
+- The editor reports each person's open file, page and selection to Convex (`mcp.focus`), which is "the file the user is looking at" for tools called without a `fileId`, and what `get_selection` returns. File URLs in results point at the app (`SITE_URL`).
+- `scripts/mcp-call.ts` calls tools from a real MCP client for testing: `bun scripts/mcp-call.ts <key> '[["list_files",{}]]'` (`MCP_URL` defaults to `<VITE_CONVEX_SITE_URL>/mcp` from `.env.local`).
+
+### Rendering
+
+`get_screenshot`, `export` (PNG, JPG, WebP, PDF, video), `export_combined_pdf`, `get_fill_image`, social images (`set_page_seo` with a frame) and server-drawn thumbnails go through one renderer (`src/lib/server/render`), picked by env:
+
+- self-hosted: `CHROMIUM_URL`, a Chromium with remote debugging (`google-chrome --headless=new --remote-debugging-port=9222 --remote-debugging-address=0.0.0.0`, or a `chromedp/headless-shell` container), reached with puppeteer-core from Node actions. A host name is resolved to an IP first, since Chromium answers `/json/version` only for an IP or localhost.
+- hosted: `CF_ACCOUNT_ID` and `CF_BROWSER_RENDERING_TOKEN`, Cloudflare Browser Rendering's REST API (`POST https://api.cloudflare.com/client/v4/accounts/<id>/browser-rendering/{content,screenshot,pdf}`). There is no tab to keep, so every call sends the page's HTML with one `addScriptTag` script that replays what was done to the page so far, waits for fonts and images and marks the page done (`waitForSelector`); reads come back through `content`. Each call goes through `@convex-dev/action-retrier` (`convex/render.ts`, up to four tries with backoff, after the `Retry-After` the API asks for), so 429s and 5xx are retried; request and answer pass through file storage, since the retrier keeps arguments and results as documents. Video export needs a live tab and says so on this backend.
+- neither: the tools that draw answer "Screenshots and exports need a renderer…", naming the env vars; thumbnails are skipped.
+
+The page is the render page (`docOps` `renderHtml`, drawn from the live doc with the team's fonts) handed over as HTML, never a URL, so there is no render route or render token; its relative URLs resolve on the Convex site and uploads are absolute already. JPEG caps, the PDF print sheets and the picture-PDF fallback (`src/lib/server/mcp/pdf.ts`) work as before, in the page and the Node action.
 
 ### Sign in with your Straye account (OAuth)
 
-MCP clients can connect without a key, per the MCP authorization spec. The authorization server is Better Auth's OAuth provider plugin (`@better-auth/oauth-provider`) inside the Convex Better Auth component, configured in `convex/auth.ts`. Its endpoints are `/api/auth/oauth2/*` (register, authorize, token, revoke, introspect, consent), reached through the app's `/api/auth` proxy like the rest of Better Auth, so the issuer is `<SITE_URL>/api/auth`.
+MCP clients can connect without a key, per the MCP authorization spec. The authorization server is Better Auth's OAuth provider plugin (`@better-auth/oauth-provider`) inside the Convex Better Auth component, configured in `convex/auth.ts`. Its endpoints are `/api/auth/oauth2/*` (register, authorize, token, revoke, introspect, consent), reached on the Convex site like the rest of Better Auth. Its `baseURL` becomes the Convex site (`CONVEX_SITE_URL`, which Convex sets), so the issuer is `<CONVEX_SITE_URL>/api/auth`, on the same origin as the MCP server; until that lands, the issuer is `<SITE_URL>/api/auth` and strict clients (the MCP SDK) refuse the mismatch.
 
-- Discovery: a request to `/mcp` without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="canvas offline_access"` (plus `error="invalid_token"` when a token was sent, which is what makes a client refresh). The Worker serves the protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp` and at the root path, and relays the authorization server metadata (RFC 8414) from Convex at `/.well-known/oauth-authorization-server/api/auth` and the root path (`src/lib/server/mcp/oauth.ts`).
-- Registration is dynamic and open (RFC 7591, public clients, no secret), PKCE with S256 is required, scopes are `canvas` and `offline_access` (refresh tokens), and the only valid `resource` (RFC 8707) is `<SITE_URL>/mcp`. Access tokens last an hour, refresh tokens 30 days and rotate on every use.
+- Discovery: a request to `/mcp` without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="canvas offline_access"` (plus `error="invalid_token"` when a token was sent, which is what makes a client refresh). The Convex site serves the protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp` and at the root path, naming `<CONVEX_SITE_URL>/mcp` as the resource and `<CONVEX_SITE_URL>/api/auth` as the authorization server, and serves Better Auth's authorization server metadata (RFC 8414) at `/.well-known/oauth-authorization-server/api/auth` and the root path (`src/lib/server/mcp/oauth.ts`, `convex/lib/mcpHttp.ts`).
+- Registration is dynamic and open (RFC 7591, public clients, no secret), PKCE with S256 is required, scopes are `canvas` and `offline_access` (refresh tokens), and the valid `resource`s (RFC 8707) are `<CONVEX_SITE_URL>/mcp` and, for clients connected before the move, `<SITE_URL>/mcp`. Access tokens last an hour, refresh tokens 30 days and rotate on every use.
 - The authorize request lands on `/sign-in` when signed out and then on the consent screen, `/oauth/consent`, which shows the app, the team, the person's role, what the agent will be able to do, the name it will show up under, and where it sends the browser back to. `src/lib/oauth-query.ts` carries the signed request through both pages.
-- Tokens are opaque (`pc_at_` and `pc_rt_` prefixes) and stored in the component's `oauthAccessToken` and `oauthRefreshToken` tables as SHA-256 of the whole token, the same hash access keys use, so the Worker hashes whatever bearer it gets and `convex/lib/keys.ts` finds it in either table. A consent (`oauthConsent`) records the team the person was on when they approved it as its `referenceId`; someone on no team can't approve anything.
+- Tokens are opaque (`pc_at_` and `pc_rt_` prefixes) and stored in the component's `oauthAccessToken` and `oauthRefreshToken` tables as SHA-256 of the whole token, the same hash access keys use, so the MCP server hashes whatever bearer it gets and `convex/lib/keys.ts` finds it in either table. A consent (`oauthConsent`) records the team the person was on when they approved it as its `referenceId`; someone on no team can't approve anything.
 - Each connection becomes an `agentGrants` row on its first MCP request: the agent's name ("Claude Code for Tamsin": the client's registered name without a trailing bracketed server name, then the person's first name), its tool call count and last use. It edits, resolves comments and shows up in presence as `agent:<agentGrantId>`, and its calls count in `mcpUsage` and "Tool calls this week".
 - It acts with the person's role as it is at each call: demote them to viewer and it lists and runs only the read tools from the next request. (An access key, by contrast, never exceeds the role it was made with.)
 - Revocation: Disconnect on the Agents page (your own, or anyone's for an admin), removing the member, or deleting the team deletes the tokens and the consent in the component and marks the grant revoked, so the next call gets `401`, the refresh fails, and reconnecting means approving again. Clients can also revoke their own tokens at `/api/auth/oauth2/revoke`.
-- OAuth works on SITE_URL's origin only (the token audience and the issuer are built from it); on another hostname for the same Worker, use an access key.
 - No new env vars. New tables: `agentGrants` (app), and `oauthClient`, `oauthAccessToken`, `oauthRefreshToken`, `oauthConsent` in the Better Auth component. `mcpUsage` rows now carry either `keyId` or `grantId`.
-- Testing: `bun scripts/mcp-oauth.ts connect` signs in with the MCP SDK's own OAuth client (as `MCP_EMAIL` with `MCP_PASSWORD`, or with `--browser` to approve in a real browser), then `call '[["list_files",{}]]'` and `refresh` use the saved session. Set `MCP_URL` and `MCP_OAUTH_STORE`.
+- Testing: `bun scripts/mcp-oauth.ts connect` signs in with the MCP SDK's own OAuth client (as `MCP_EMAIL` with `MCP_PASSWORD`, or with `--browser` to approve in a real browser), then `call '[["list_files",{}]]'` and `refresh` use the saved session. Set `MCP_URL` (default `<VITE_CONVEX_SITE_URL>/mcp`, read from `.env.local`) and `MCP_OAUTH_STORE`.
 
 ## Live files
 
@@ -158,7 +169,10 @@ Server-side changes (MCP tools, restore, detach, clones) load the docs in a Node
 change them with the same code the editor uses, and append exactly what changed, credited to the person or agent;
 the server's own changes (publishing, catching up renames, clones) are marked `system` and quiet, so they count as
 nobody's edit. Duplicating a file, Copy to organisation and MCP `create_file` with a clone schedule
-`docClone.cloneFile`, which copies every doc of the original.
+`docClone.cloneFile`, which copies every doc of the original. A copy owns its images: every upload the docs point at
+(`assets/<originalId>/...`, whatever base the URL has) is copied to `assets/<copyId>/` under the same name and the
+copied docs point there (`convex/lib/cloneAssets.ts`), and the card picture it starts out sharing is copied to
+`thumbnails/<copyId>/` (`rooms.adoptThumbnail`), so deleting the original for good leaves the copy whole.
 
 ## Presence, versions and sharing (milestones 3 and 5)
 
@@ -184,8 +198,12 @@ nobody's edit. Duplicating a file, Copy to organisation and MCP `create_file` wi
   `assets/`, `thumbnails/`, `exports/` and `libraries/<fileId>/` (Files and email). `bunx convex run purge:replay`
   reruns purges that gave up.
 - Thumbnails are drawn by editors' browsers after their edits and uploaded straight to storage
-  (`assets.finishUpload`). Files only agents edit keep a stale card until someone opens them: drawing thumbnails on
-  the server waits for rendering in Convex (`rooms.staleThumbnails` lists them).
+  (`assets.finishUpload`). After agents' edits the server draws them: the sweep sees `agent:` updates and books the
+  file in `thumbnailWork` (`convex/thumbnailWork.ts`), due 8 s after the edits stop, at most a minute after the first
+  and at least a minute after the last drawing; `render.drawThumbnail` (Node, in the doc work pool) draws the first
+  page with the renderer when the edits touched it, stores the picture like an upload and points the card at it
+  (`assets.storeThumbnail`, `rooms.setThumbnail`). A failed drawing is booked again a minute on, three times at most;
+  with no renderer it is skipped. Saves never read anything for this.
 - @mentions email the mentioned member through the same delivery path, batched per person over 60 seconds, with a link to `/file/<id>#comment-<threadId>`. With no email provider set (dev) the link prints to `bunx convex logs`.
 - Share links are `/f/<slug>`. A file's own access (team, or anyone with the link) overrides the team default; Scratchpads default to team. Link visitors get a viewer room pass for an `anon:` id from `sharing.publicToken`. Turning a link off cuts them off at once: every sync and presence call re-checks the link.
 - No new env vars or secrets.

@@ -1,11 +1,12 @@
-import { Workpool } from "@convex-dev/workpool";
 import { v } from "convex/values";
-import { components, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { takeWithin } from "./docStore";
+import { pool } from "./lib/docPool";
 import { SHELL } from "./lib/syncAccess";
 import { OVERLAP_MS } from "./lib/syncWire";
+import { bookThumbnail, startThumbnails } from "./thumbnailWork";
 import { countUsage } from "./usage";
 
 // The sweep: every couple of seconds it reads the updates appended since last time (docUpdates, in creation
@@ -14,11 +15,10 @@ import { countUsage } from "./usage";
 //   - pages to publish into the shell (their meta, mains and search rows), once quiet for PUBLISH_QUIET_MS or
 //     PUBLISH_MAX_MS after the first change;
 //   - each file's edits per person, its last edit (on the file row, at most every EDIT_REPORT_MS, for Recents) and
-//     its autosave, AUTOSAVE_MS after the first edit since the last version.
+//     its autosave, AUTOSAVE_MS after the first edit since the last version;
+//   - a server-drawn dashboard thumbnail for files agents edited (thumbnailWork.ts).
 // Every job is idempotent, so the overlap the sweep re-reads (OVERLAP_MS) can only repeat work, never lose it.
 // The sweep and the jobs are the only writers of docActivity, fileActivity and docHeads.
-
-export const pool = new Workpool(components.docWork, { maxParallelism: 8 });
 
 export const COMPACT_UPDATES = 200;
 export const COMPACT_BYTES = 2_000_000;
@@ -111,8 +111,16 @@ export const sweep = internalMutation({
     }
 
     for (const [fileId, edits] of files) await noteEdits(ctx, fileId, edits, rows, now);
+    // Agents edit with no browser to draw the dashboard card, so their edits book a server-drawn one.
+    const agentDocs = new Map<Id<"files">, Set<string>>();
+    for (const group of groups.values()) {
+      if (![...group.edits.keys()].some((by) => by.startsWith("agent:"))) continue;
+      agentDocs.set(group.fileId, (agentDocs.get(group.fileId) ?? new Set()).add(group.doc));
+    }
+    for (const [fileId, docs] of agentDocs) await bookThumbnail(ctx, fileId, docs, now);
     await startPublishes(ctx, now);
     await startAutosaves(ctx, now);
+    await startThumbnails(ctx, now);
 
     await countUsage(ctx, { updates: fresh.length, bytes: fresh.reduce((sum, row) => sum + row.data.byteLength, 0) });
 

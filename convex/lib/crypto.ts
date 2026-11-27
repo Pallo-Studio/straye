@@ -34,8 +34,3 @@ export function safeEqual(a: string, b: string): boolean {
   for (let i = 0; i < length; i++) diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
   return diff === 0;
 }
-
-/** True when `header` is exactly `Bearer <secret>`. */
-export function bearerMatches(header: string | null, secret: string): boolean {
-  return !!secret && safeEqual(header ?? "", `Bearer ${secret}`);
-}

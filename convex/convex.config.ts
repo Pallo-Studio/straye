@@ -1,3 +1,4 @@
+import actionRetrier from "@convex-dev/action-retrier/convex.config.js";
 import batchedReplay from "@convex-dev/batched-replay/convex.config.js";
 import presence from "@convex-dev/presence/convex.config.js";
 import r2 from "@convex-dev/r2/convex.config.js";
@@ -14,5 +15,7 @@ app.use(batchedReplay);
 app.use(workpool, { name: "docWork" });
 // Stored blobs go to an R2 bucket when R2_* is set (lib/blobStore.ts); unused otherwise.
 app.use(r2);
+// Cloudflare Browser Rendering REST calls, retried on rate limits and transient failures (render.ts).
+app.use(actionRetrier);
 
 export default app;
