@@ -1,6 +1,6 @@
 // The dashboard card's picture comes in formats. Bump THUMBNAIL_FORMAT whenever the picture changes shape, so every
-// older one counts as stale: the editor redraws it when the file next opens (src/editor/thumbnails.ts) and
-// `rooms:backfillThumbnails` redraws the rest on the server.
+// older one counts as stale: the editor redraws it when the file next opens (src/editor/thumbnails.ts). Drawing
+// them on the server, for files only agents touch, waits for server-side rendering in Convex.
 //   1, or absent: the first artboard of the first page on its own
 //   2: the whole first page, every visible top-level node in its place, fit to the card (src/lib/page-thumbnail.ts)
 

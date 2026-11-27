@@ -1,4 +1,4 @@
-import { docFromSnapshot, isManifest } from "@straye/doc";
+import { docFromSnapshot, isManifest, type LibraryCopy } from "@straye/doc";
 import { useToast } from "@straye/ui";
 import { useConvex, useMutation } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
@@ -36,6 +36,7 @@ import { useShortcuts } from "./shortcuts";
 import { type Camera, EditorContext, EditorStore, useEditor as useEditorStore, useTokens, useView } from "./store";
 import { TeamFonts } from "./team-fonts";
 import { useThumbnails } from "./thumbnails";
+import { readable, uploadAsset } from "./uploads";
 import { VersionPages } from "./version-pages";
 
 // The editor: left panel, tool rail, canvas and inspector around one EditorStore bound to the file's live doc.
@@ -177,19 +178,9 @@ export function Editor({
     return () => store.detach();
   }, [store]);
 
-  // Uploads (images, thumbnails) carry the room pass the socket uses.
+  // Uploads (images, thumbnails) go straight to storage with the room pass the sync uses (uploads.ts).
   useEffect(() => {
-    store.upload = async (file: Blob) => {
-      const pass = await room.pass();
-      const response = await fetch(`/api/rooms/${fileId}/assets`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${pass.token}`, "Content-Type": file.type || "application/octet-stream" },
-        body: file,
-      });
-      const body = (await response.json().catch(() => null)) as { url?: string; error?: string } | null;
-      if (!response.ok || !body?.url) throw new Error(body?.error ?? "The upload didn't go through.");
-      return body.url;
-    };
+    store.upload = (file: Blob) => uploadAsset(convex, async () => (await room.pass()).token, file);
     store.onError = (error) =>
       toast(error instanceof Error ? error.message : "Something went wrong.", { tone: "error" });
     store.notify = (message) => toast(message);
@@ -199,6 +190,28 @@ export function Editor({
       token,
       detach: async (pageIds, refs) => {
         await convex.action(api.docOps.detach, { pass: await token(), pageIds, refs });
+      },
+      publishLibrary: async (library, note) => {
+        try {
+          return await convex.action(api.libraries.publish, {
+            pass: await token(),
+            library: JSON.stringify(library),
+            ...(note ? { note } : {}),
+          });
+        } catch (error) {
+          throw readable(error, "Publishing didn't go through. Try again.");
+        }
+      },
+      latestLibrary: async (libraryFileId) => {
+        try {
+          const copy = await convex.action(api.libraries.latest, {
+            pass: await token(),
+            ...(libraryFileId ? { libraryFileId } : {}),
+          });
+          return JSON.parse(copy) as LibraryCopy;
+        } catch (error) {
+          throw readable(error, "The library didn't load. Try again.");
+        }
       },
     };
     return () => {
@@ -215,19 +228,9 @@ export function Editor({
 
   const uploadThumbnail = useCallback(
     async (blob: Blob) => {
-      const pass = await room.pass();
-      const response = await fetch(`/api/rooms/${fileId}/thumbnail`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${pass.token}`,
-          "Content-Type": blob.type,
-          "X-Thumbnail-Format": String(THUMBNAIL_FORMAT),
-        },
-        body: blob,
-      });
-      if (!response.ok) throw new Error(`Thumbnail ${response.status}`);
+      await uploadAsset(convex, async () => (await room.pass()).token, blob, "thumbnail", THUMBNAIL_FORMAT);
     },
-    [room, fileId],
+    [room, convex],
   );
   const flushThumbnail = useThumbnails(store, uploadThumbnail, staleThumbnail, thumbnailUrl);
 

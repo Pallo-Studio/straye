@@ -26,7 +26,6 @@ import {
 } from "@straye/doc";
 import { cn, useToast } from "@straye/ui";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { absoluteAssetUrls } from "../code-urls";
 import { download, renderNode } from "../export";
 import { describeError } from "../panels/export-section";
 import { variantName } from "../prototype/panel";
@@ -478,13 +477,12 @@ function codeFor(
     return `${vars ? `${vars}\n\n` : ""}${scoped}`;
   }
   // As copy does: a frame with breakpoints is one component with media queries.
-  const code =
-    tab === "tailwind"
-      ? (responsiveCode(store.doc, ids, "tailwind") ??
+  // Uploaded images already have absolute URLs (convex/lib/assets.ts), so the code works in any project.
+  return tab === "tailwind"
+    ? (responsiveCode(store.doc, ids, "tailwind") ??
         componentCode(store.doc, ids, "tailwind") ??
         toTailwindJsx(store.doc, ids))
-      : (responsiveCode(store.doc, ids, "react") ?? componentCode(store.doc, ids, "inline") ?? toJsx(store.doc, ids));
-  return absoluteAssetUrls(code, window.location.origin);
+    : (responsiveCode(store.doc, ids, "react") ?? componentCode(store.doc, ids, "inline") ?? toJsx(store.doc, ids));
 }
 
 function CodeSection({ store, ids, name }: { store: EditorStore; ids: string[]; name: string }) {

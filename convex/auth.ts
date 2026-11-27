@@ -85,7 +85,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        await deliverLink("password reset", { to: user.email, ...resetPasswordEmail({ url }) }, url);
+        await deliverLink(ctx, "password reset", { to: user.email, ...resetPasswordEmail({ url }) }, url);
       },
     },
     hooks: {

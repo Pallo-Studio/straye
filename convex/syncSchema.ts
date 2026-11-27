@@ -153,11 +153,17 @@ export const syncTables = {
     .index("by_key", ["fileId", "keyId"])
     .index("by_expiry", ["expiresAt"]),
 
-  /** Stored blobs by key, in Convex file storage (blobs.ts, lib/blobStore.ts). */
+  /**
+   * Every stored blob by key (blobs.ts, lib/blobStore.ts): versions and page snapshots, uploads, thumbnails, fonts,
+   * exports and library versions. The bytes are in Convex file storage (`storageId`) or, with `backend: "r2"`, in the
+   * R2 bucket under the same key; this row is the index either way, so prefix deletes and lookups never list a bucket.
+   */
   blobs: defineTable({
     key: v.string(),
-    storageId: v.id("_storage"),
+    backend: v.optional(v.literal("r2")),
+    storageId: v.optional(v.id("_storage")),
     size: v.number(),
+    contentType: v.optional(v.string()),
     meta: v.record(v.string(), v.string()),
   }).index("by_key", ["key"]),
 

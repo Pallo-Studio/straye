@@ -853,7 +853,7 @@ function elementToSpecs(element: HtmlElement): NodeSpec[] {
   return withVideoFill(element, withShaderFill(element, elementSpecs(element)));
 }
 
-/** A box written with `data-video='{"src":"/api/assets/..."}'` keeps its video fill (video.ts), like data-shader. */
+/** A box written with `data-video='{"src":"https://..."}'` keeps its video fill (video.ts), like data-shader. */
 function withVideoFill(element: HtmlElement, specs: NodeSpec[]): NodeSpec[] {
   const raw = element.attrs["data-video"];
   if (raw === undefined) return specs;
@@ -861,7 +861,7 @@ function withVideoFill(element: HtmlElement, specs: NodeSpec[]): NodeSpec[] {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error('data-video must be JSON, like {"src":"/api/assets/...","fit":"cover","loop":true}.');
+    throw new Error('data-video must be JSON, like {"src":"https://...","fit":"cover","loop":true}.');
   }
   const video = normalizeVideoFill(parsed);
   for (const spec of specs) if (spec.type === "frame" || spec.type === "rectangle") spec.video = video;

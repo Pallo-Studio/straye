@@ -12,9 +12,13 @@ const geist = readFileSync(
   new URL("../../../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2", import.meta.url),
 );
 const sources: FontSources = {
-  teamFonts: [{ family: "Geist", weight: 400, style: "normal", url: "/api/assets/fonts/team/geist.woff2" }],
+  teamFonts: [
+    { family: "Geist", weight: 400, style: "normal", url: "/assets/fonts/team/aaaaaaaaaaaaaaaaaaaaaaaa.woff2" },
+  ],
   readAsset: async (key) =>
-    key === "fonts/team/geist.woff2" ? geist.buffer.slice(geist.byteOffset, geist.byteOffset + geist.byteLength) : null,
+    key === "fonts/team/aaaaaaaaaaaaaaaaaaaaaaaa.woff2"
+      ? geist.buffer.slice(geist.byteOffset, geist.byteOffset + geist.byteLength)
+      : null,
   fetch: (async () => {
     throw new Error("no network in tests");
   }) as unknown as typeof fetch,

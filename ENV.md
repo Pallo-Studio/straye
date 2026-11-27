@@ -7,7 +7,8 @@
 | Dev | your dev deployment (`bunx convex dev`) | `bun run dev` on http://localhost:5174 |
 | Prod | your prod deployment | the static app and API on your domain |
 
-`.env.local` points the app at the dev deployment (`VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`). Vite bakes the Convex
+`.env.local` points the app at the dev deployment (`VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`, and `VITE_ASSET_ORIGIN`
+when uploads are served from a public R2 domain; see Files and email). Vite bakes the Convex
 URLs into the client bundle, so a production build must be given the prod URLs explicitly:
 
 ```bash
@@ -24,27 +25,79 @@ Set with `bunx convex env set NAME value` (add `--prod` for production).
 | `BETTER_AUTH_SECRET` | random | random, different | Session signing |
 | `ADMIN_EMAILS` | `you@example.com,teammate@example.com` | same | Who `/setup` can bootstrap as admin |
 | `SITE_URL` | `http://localhost:5174` | `https://app.straye.dev` | Passkey origin, links in emails |
-| `GATEWAY_URL` | unset on purpose | `https://app.straye.dev` | Where Convex sends email through the Worker. Unset on dev, so sign-in, invite and reset links print to `bunx convex logs` instead of landing in a real inbox. Point it at a deployed Worker to test real delivery from dev. |
-| `INTERNAL_API_SECRET` | shared | shared | Bearer secret between Convex and the Worker |
-| `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room passes (`rooms.token`) and font passes (`fonts.pass`, a separate HMAC domain so neither passes as the other). Convex checks a pass on every sync, presence, version and search call; the Worker checks it before taking an upload |
+| `INTERNAL_API_SECRET` | shared | shared | Bearer secret between Convex and the Worker's MCP server |
+| `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room passes (`rooms.token`), render tokens and export download links (separate HMAC labels, so none passes as another). Convex checks a pass on every sync, presence, version, search, upload and library call |
+| `R2_BUCKET`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | unset (Convex storage) | the R2 bucket, its S3 endpoint (`https://<account>.r2.cloudflarestorage.com`) and an Object Read & Write token | Where stored blobs go. All four set: R2 (any S3-compatible store; MinIO for local testing). Unset: Convex file storage, the self-hosted default. See Files and email |
+| `ASSET_ORIGIN` | unset | `https://assets.straye.dev` (the bucket's public custom domain) | Asset URLs become `<ASSET_ORIGIN>/<key>` instead of `<CONVEX_SITE_URL>/assets/<key>`. Only with R2 |
+| `SMTP_URL` | unset (links print to `bunx convex logs`) | `smtp://user:pass@host:587` or `smtps://user:pass@host:465` | Sends email over SMTP (a Node action, nodemailer), when Cloudflare's API isn't configured |
+| `CLOUDFLARE_EMAIL_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN` | unset | the account id and an API token allowed to send email | Sends email through Cloudflare Email Service's REST API; wins over `SMTP_URL` when both are set |
+| `EMAIL_FROM` | unset | `Straye <hello@straye.dev>` | The sender, `Name <address>` or a bare address; `Straye <hello@straye.dev>` when unset. Must be a sender the provider accepts (a verified domain on Cloudflare) |
 
 ## Worker
 
+The Worker still serves the app (SSR) and the MCP server until those move too; files and email no longer go
+through it.
+
 - `INTERNAL_API_SECRET`: `.dev.vars` locally (gitignored), `wrangler secret put INTERNAL_API_SECRET` in production. It must match both Convex deployments. Pipe it from Bash with `printf '%s'`: Windows PowerShell 5.1 adds a BOM when piping, and the Worker then rejects every call with 401.
-- `EMAIL`: Cloudflare Email Sending, sender `hello@straye.dev`.
 - `ROOM_TOKEN_SECRET`: `.dev.vars` locally, `wrangler secret put ROOM_TOKEN_SECRET` in production. Must equal the Convex deployment's value (dev with dev, prod with prod), or every file opens offline. Pipe it from Bash with `printf '%s'` for the same BOM reason.
-- `CONVEX_SITE_URL`: where the Worker runs doc operations for the MCP server (`/docs/op`), reports thumbnails (`/rooms/thumbnail`) and records libraries (`/rooms/library`). A plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
-- `FILES`: R2 bucket `straye`. Uploaded images live under `assets/<fileId>/`, thumbnails under `thumbnails/<fileId>/`, files the MCP `export` tools make under `exports/<fileId>/` (served as downloads), team fonts under `fonts/<teamId>/`, all served by `/api/assets/<key>`. Versions are not in R2: they live in Convex (Presence, versions and sharing below). Published library versions (components and tokens, plain JSON) live under `libraries/<fileId>/`, written once by `POST /api/rooms/<fileId>/library` and read through `GET /api/rooms/<usingFileId>/libraries/<fileId>` (see Components below).
-- Export download links are signed and last an hour: the `filePath` an `export` or `export_combined_pdf` call returns is `/api/assets/exports/<fileId>/<key>?expires=<ms>&sig=<hmac>`, signed with `ROOM_TOKEN_SECRET` under an "export" label (`src/lib/server/export-links.ts`). Without a valid, unexpired signature the route answers 403, so an export is not public to whoever learns its key; export again for a fresh link. Uploaded images, thumbnails and fonts stay plain capability URLs, because the canvas and dashboard load them in `<img>` and `@font-face`.
-- Exports are one-off downloads, so an R2 lifecycle rule deletes everything under `exports/` 7 days after it was written. It is bucket configuration, not code, so set it once per bucket (not yet applied to production):
-
-  ```sh
-  bunx wrangler r2 bucket lifecycle add straye expire-exports exports/ --expire-days 7 -y
-  bunx wrangler r2 bucket lifecycle list straye
-  ```
-
-  The local emulator keeps no lifecycle rules, so exports made in dev stay in `.wrangler/state` until you clear it.
+- `CONVEX_SITE_URL`: where the Worker's MCP server runs doc operations (`/docs/op`) and its other calls (`/mcp/op`). A plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
+- `FILES`: R2 bucket `straye`, now only for the MCP server's own writes (images agents pass as data: URLs, export downloads) until it calls `assets.storeDataUrl` and `assets.storeExport` in Convex instead.
 - `BROWSER`: Cloudflare Browser Rendering (`"browser": { "binding": "BROWSER" }`). Draws nodes for the MCP tools `get_screenshot`, `export`, `export_combined_pdf` and `get_fill_image`. Needs Browser Rendering on the Cloudflare account (Workers Paid). Locally, `bun run dev` launches a Chromium on this machine for the same binding (downloaded on first use), so it can load localhost URLs. Chromium's printToPDF never answers under the local emulator, so local PDFs come out as pictures of the nodes (the tool result says so); production prints vector PDFs.
+
+## Files and email
+
+Everything people upload and every email goes through Convex; nothing reaches the Worker.
+
+- **One blob store** (`convex/lib/blobStore.ts`): `put`, `get` (with byte ranges), `exists`, `delete` and `url`, over
+  Convex file storage, or an R2 bucket through `@convex-dev/r2` when all four `R2_*` variables are set. The `blobs`
+  table indexes every blob by key with its backend, so each is read and deleted from where it was written even after
+  the configuration changes. Keys: `assets/<fileId>/` (images and clips), `thumbnails/<fileId>/`, `exports/<fileId>/`,
+  `libraries/<fileId>/` (published library versions), `fonts/<teamId>/` and `snapshots/<fileId>/` (versions).
+- **Asset URLs are absolute**, built and read by `convex/lib/assets.ts` (`assetUrl`, `assetKeyFromUrl`, shared by
+  Convex, the browser and the Worker): `<ASSET_ORIGIN>/<key>` when set (R2 behind a public custom domain, CDN cached;
+  the browser reads `VITE_ASSET_ORIGIN`), else `<CONVEX_SITE_URL>/assets/<key>` (the browser reads
+  `VITE_CONVEX_SITE_URL`). Set `ASSET_ORIGIN` and `VITE_ASSET_ORIGIN` together. The bucket's domain needs a CORS
+  policy allowing GET from any origin (exports, thumbnails and `@font-face` fetch them), and should block `exports/`
+  (a WAF rule), which are only meant to be read through signed links.
+- **`GET <CONVEX_SITE_URL>/assets/<key>`** (`convex/http.ts`) serves uploads, thumbnails, fonts and signed exports:
+  the type from the key's extension with `nosniff`, a sandbox CSP (an SVG opened on its own can't run script),
+  `Access-Control-Allow-Origin: *`, a year's immutable cache and an ETag. Clips answer byte ranges (206, at most 8 MB
+  per answer, since an HTTP action answers at most 20 MB); anything over 16 MB asked for whole redirects to the
+  storage URL.
+- **Uploads go straight from the browser** (`src/editor/uploads.ts`): `assets.uploadUrl` (room pass, editors only)
+  returns a target, a Convex storage upload URL (POST) or a presigned R2 PUT under its final key; the browser sends
+  the bytes there and calls `assets.finishUpload`, which checks the type the bytes were sent with (PNG, JPG, WebP,
+  GIF, AVIF, SVG, MP4, WebM), the size (25 MB per image, 50 MB per clip) and a clip's container from its first bytes,
+  and records it, or deletes it with the reason. Thumbnails are the same with `kind: "thumbnail"` (WebP, PNG or JPEG
+  up to 2 MB): the file's `thumbnailKey` moves to the new picture and the old one is deleted (`rooms.setThumbnail`).
+  The bucket needs a CORS policy allowing PUT with `Content-Type` from the app's origin.
+- **Exports** (`assets.storeExport`, internal, for the MCP server): stores a file under `exports/<fileId>/` and returns
+  a download link that lasts an hour: a presigned R2 GET with R2, else `<CONVEX_SITE_URL>/assets/<key>?expires&sig`,
+  signed with `ROOM_TOKEN_SECRET` under its "export" label (`convex/lib/exportLinks.ts`) and refused with 403 once
+  expired or tampered with. Downloads come with `Content-Disposition: attachment`. With R2, a lifecycle rule should
+  delete `exports/` after 7 days: `bunx wrangler r2 bucket lifecycle add straye expire-exports exports/ --expire-days 7 -y`.
+  Arguments to a Convex function are at most 16 MB, so bigger exports need the MCP server to move into Convex first.
+- **Images agents pass as data: URLs** (`assets.storeDataUrl(fileId, agentKeyId, dataUrl)`, internal) are stored like
+  an upload (images only, 25 MB) and come back as their asset URL; `assets.storeAsset` does the same for bytes.
+- **Team libraries**: `libraries.publish` and `libraries.latest` (room pass), JSON blobs under `libraries/<fileId>/`.
+- **Team fonts**: `fonts.uploadUrl`, `fonts.finishUpload` and `fonts.remove` (editors and admins, with the
+  workspace's font uploads feature). Fonts are capability URLs like images; no font pass any more.
+- **Project icons**: `GET <CONVEX_SITE_URL>/project-icon?domain=<domain>[&candidate=1|2]` redirects to the icon a
+  project's website declares (`convex/lib/projectIcons.ts`): HTTPS only, every host (redirects and icon URLs too)
+  checked to resolve to public addresses over DNS-over-HTTPS before it is fetched, only `text/html` read, and only up
+  to `</head>` (128 KB). It never proxies the icon's bytes.
+- **Email** (`convex/lib/delivery.ts`; templates in `convex/emails/`): Cloudflare Email Service's REST API
+  (`POST /client/v4/accounts/<id>/email/sending/send`) when `CLOUDFLARE_EMAIL_ACCOUNT_ID` and
+  `CLOUDFLARE_EMAIL_API_TOKEN` are set; else SMTP through nodemailer in a Node action (`convex/emailSmtp.ts`) when
+  `SMTP_URL` is; else nothing is sent and, on a localhost `SITE_URL`, the invite, reset or mention link is written to
+  `bunx convex logs`. Throttling, 5xx and SMTP 4xx replies count as worth retrying; everything else is recorded as
+  failed with the provider's reason. For local testing, run Mailpit (`docker run -d -p 1025:1025 -p 8025:8025
+  axllent/mailpit`) and `bunx convex env set SMTP_URL smtp://127.0.0.1:1025`; messages show at http://127.0.0.1:8025.
+- **Local R2**: any S3-compatible store works. MinIO: run it on port 9000, make a bucket, then set `R2_ENDPOINT
+  http://127.0.0.1:9000` (an IP address, so requests use path-style URLs), `R2_BUCKET`, `R2_ACCESS_KEY_ID` and
+  `R2_SECRET_ACCESS_KEY` with `bunx convex env set`. Remove them to go back to Convex storage.
+- **Purge**: deleting a file (or a team) deletes its blobs under every prefix above from whichever backend holds each
+  (`convex/purge.ts`), a batch at a time, with retries; `bunx convex run purge:replay` reruns any that gave up.
 
 ## MCP server
 
@@ -58,7 +111,7 @@ claude mcp add --transport http straye https://app.straye.dev/mcp --header "Auth
 ```
 
 - A key acts as the person who made it, with the role they had then, narrowed to their current role: a viewer's key lists and runs only the read tools. Keys are stored as SHA-256 and checked on every request and every tool call, so revoking one stops it at its next call.
-- The Worker reaches Convex through `POST <CONVEX_SITE_URL>/mcp/op` with `INTERNAL_API_SECRET` (file and team data, key checks, usage counts). Node, page and token tools run on the file's docs in Convex, one page at a time (`src/lib/server/paged-mcp.ts`, `src/lib/server/paged-host.ts`): each step is one `POST <CONVEX_SITE_URL>/docs/op` (`INTERNAL_API_SECRET`), a Node action (`convex/docOps.ts`) that loads the docs, runs the tool and appends what changed as `agent:<keyId>`, so open editors see changes live. Images an agent passes as data: URLs are stored in R2 by the Worker first, and the call carries their `/api/assets` URLs.
+- The Worker reaches Convex through `POST <CONVEX_SITE_URL>/mcp/op` with `INTERNAL_API_SECRET` (file and team data, key checks, usage counts). Node, page and token tools run on the file's docs in Convex, one page at a time (`src/lib/server/paged-mcp.ts`, `src/lib/server/paged-host.ts`): each step is one `POST <CONVEX_SITE_URL>/docs/op` (`INTERNAL_API_SECRET`), a Node action (`convex/docOps.ts`) that loads the docs, runs the tool and appends what changed as `agent:<keyId>`, so open editors see changes live. Images an agent passes as data: URLs are stored in R2 by the Worker first (until it calls `assets.storeDataUrl` in Convex; see Files and email), and the call carries their URLs.
 - Screenshots and exports load `GET /api/render/<fileId>?token=...`, a page drawn from the live doc (its HTML made in Convex, `docOps` `renderHtml`). The token is signed with `ROOM_TOKEN_SECRET` (under its own "render" label), names one file and lasts a minute.
 - The editor reports each person's open file, page and selection to Convex (`mcp.focus`), which is "the file the user is looking at" for tools called without a `fileId`, and what `get_selection` returns.
 - No new env vars or secrets: the MCP server uses `INTERNAL_API_SECRET`, `ROOM_TOKEN_SECRET` and `CONVEX_SITE_URL` as they are. `scripts/mcp-call.ts` calls tools from a real MCP client for testing: `bun scripts/mcp-call.ts <key> '[["list_files",{}]]'`.
@@ -127,14 +180,13 @@ nobody's edit. Duplicating a file, Copy to organisation and MCP `create_file` wi
 - Search in file is `docOpsData.search` over `nodeIndex`'s search index, with the room pass; libraries applied or
   removed detach instances on pages the browser hasn't loaded through `docOps.detach` (editors).
 - Permanent delete (`files.remove`, and deleting a team) removes the file's Convex rows at once, its docs, sync state
-  and version blobs a batch at a time, and queues a row in `purges`; an action calls the Worker's
-  `POST /api/internal/files/purge` through the gateway, which deletes `assets/`, `thumbnails/`, `exports/` and
-  `libraries/<fileId>/` from R2. With GATEWAY_URL unset (dev), purges wait with status `waiting`;
-  `bunx convex run purge:replay` runs them once the gateway is reachable.
-- Thumbnails are drawn by editors' browsers after their edits. `rooms:backfillThumbnails` redraws stale ones on the
-  server through the Worker (`POST /api/internal/files/thumbnail`, Browser Rendering on the render page); thumbnails
-  after agents' edits wait for Browser Rendering in Convex (PLAN.md, milestone 2).
-- @mentions email the mentioned member through the same delivery path, batched per person over 60 seconds, with a link to `/file/<id>#comment-<threadId>`. On dev (GATEWAY_URL unset) the link prints to `bunx convex logs`.
+  and version blobs a batch at a time, and queues a row in `purges`, whose action deletes the file's blobs under
+  `assets/`, `thumbnails/`, `exports/` and `libraries/<fileId>/` (Files and email). `bunx convex run purge:replay`
+  reruns purges that gave up.
+- Thumbnails are drawn by editors' browsers after their edits and uploaded straight to storage
+  (`assets.finishUpload`). Files only agents edit keep a stale card until someone opens them: drawing thumbnails on
+  the server waits for rendering in Convex (`rooms.staleThumbnails` lists them).
+- @mentions email the mentioned member through the same delivery path, batched per person over 60 seconds, with a link to `/file/<id>#comment-<threadId>`. With no email provider set (dev) the link prints to `bunx convex logs`.
 - Share links are `/f/<slug>`. A file's own access (team, or anyone with the link) overrides the team default; Scratchpads default to team. Link visitors get a viewer room pass for an `anon:` id from `sharing.publicToken`. Turning a link off cuts them off at once: every sync and presence call re-checks the link.
 - No new env vars or secrets.
 
@@ -168,12 +220,12 @@ controller admins get **Move to organisation** and **Copy to organisation** in a
 (`convex/transfers.ts`), between the controller's own workspace and any client organisation not being deleted.
 
 - **Move** changes the file's workspace and the rows that name it: versions, comment threads, library rows and the
-  site. Its doc, rooms and R2 objects are keyed by the file, so nothing on Cloudflare moves. It lands at the top of
+  site. Its docs and stored blobs are keyed by the file, so nothing in storage moves. It lands at the top of
   Files. Guest grants on it, shares of it as a Straye library, and Recents and favorites of people not on the new
   workspace are dropped. People on the old workspace keep an open socket until their room pass renews, at most ten
   minutes. Comment and history authors who aren't on the new workspace keep their names (`lib/people.ts`).
-- **Copy** makes new files in the other workspace and fills them from the originals through the Worker's clone
-  route, images included, without comments or history. A controller admin not yet on either workspace is placed there
+- **Copy** makes new files in the other workspace and fills them from the originals' docs (`docClone.cloneFile`),
+  without comments or history; images keep pointing at the originals' uploads. A controller admin not yet on either workspace is placed there
   as controller staff first, without switching their workspace.
 - Room passes (`rooms.token`) now follow membership of the file's own workspace rather than the one the person is
   working in (`lib/access.ts accessForFile`), which is what lets a copy read one workspace and write another.
@@ -188,12 +240,12 @@ From an organisation's "Settings and sharing" (`organisations.settings`, `setFea
   font uploads (default on). Controllers have everything. Pinned controller staff publish and upload fonts in a client
   workspace whatever its settings; agents follow the workspace for everyone. `auth.me` returns `team.can`, which
   the app uses to hide Publish, the Agents tab and font uploads. The server refuses regardless: site saves and the
-  Worker's site operations, access keys, MCP calls (`lib/keys.ts`), OAuth consent and font passes.
+  Worker's site operations, access keys, MCP calls (`lib/keys.ts`), OAuth consent and font uploads.
 - **Seats** (`teams.seatLimit`): members plus live member invites, not guests or pinned staff. Checked when inviting,
   joining and making a guest a member. Absent means no limit.
 - **Shared libraries and fonts** (`teamShares`): a controller library or font family shared into a client workspace
   shows in its Libraries panel and font picker, read only. `libraries.readable` lets the client's files read a
-  shared library through the Worker. Deleting the library, the family's last face or either team drops the share.
+  shared library (`libraries.latest`). Deleting the library, the family's last face or either team drops the share.
 
 ### Guests
 
@@ -225,14 +277,15 @@ Slots are frames in a main marked `slot`: an instance fills one with its own rea
 children with `slotOf` set to the slot's key, so they survive main edits; reads show them under the slot's virtual id.
 
 - Team libraries: an editor publishes from the file menu (Publish library…). The editor builds the version from its
-  doc, `POST /api/rooms/<fileId>/library` (room pass, editors only) stores it in R2 under `libraries/<fileId>/` and
-  records it in Convex through `POST <CONVEX_SITE_URL>/rooms/library` (`INTERNAL_API_SECRET`). Files add a library
-  from Libraries (file menu or the Assets tab); `GET /api/rooms/<fileId>/libraries/<libraryFileId>` serves its latest
-  version after Convex (`/rooms/library-read`) confirms both files are on one team. Publish reads the file's own last version through `GET /api/rooms/<fileId>/library` (editors) to name the components the new one removes. The using file keeps a copy of
+  doc and hands it to `libraries.publish` (room pass, editors only), which stores it as a blob under
+  `libraries/<fileId>/` and records it. Files add a library from Libraries (file menu or the Assets tab);
+  `libraries.latest` (room pass) serves its latest version once `libraries.readable` confirms both files are on one
+  team. Publish reads the file's own last version through `libraries.latest` without a library id (editors) to name
+  the components the new one removes. The using file keeps a copy of
   that version in its doc (the `libraries` Y.Map), so instances render offline and only change when someone accepts
   an update from the banner; overrides are kept because a library's node ids are stable between versions.
 - New Convex tables: `libraries` (a file's latest published version) and `libraryVersions` (every version), both
-  deleted with the file (`purge.ts`); R2's `libraries/<fileId>/` goes in the file's purge. Query: `libraries.list`.
+  deleted with the file (`purge.ts`); its blobs under `libraries/<fileId>/` go in the file's purge. Query: `libraries.list`.
 - MCP tools beyond the 35 core tools: `list_components`, `create_component`, `create_instance`,
   `set_instance_overrides`, `set_slots`, `detach_instance` (`src/lib/server/mcp/component-tool-definitions.ts`). The
   core tools handle instances: get_tree_summary and get_children list their layers, update_styles and set_text_content
@@ -283,7 +336,7 @@ archive; `decode.ts` unpacks it (fflate, fzstd) and reads the kiwi Message with 
 `fig.kiwi` (open-pencil's, MIT) when the copy has none. `convert.ts` maps nodes to specs: auto layout to flex, text,
 fills, strokes, effects, radius, vectors to svg from Figma's own geometry, copied mains to mains and sets, and their
 instances to linked instances with overrides; an instance whose main only came along on Figma's internal canvas lands
-detached. Image bytes Figma includes are uploaded to R2 through the normal upload route; the rest show as their
+detached. Image bytes Figma includes are uploaded through the normal upload path; the rest show as their
 thumbhash colour, and the paste says so. Without a Figma payload, paste falls back to the clipboard's image, then HTML.
 The decoder loads only on a Figma paste (a 47 KB chunk, plus 113 KB of schema when a copy has none).
 
@@ -294,19 +347,17 @@ The decoder loads only on a Figma paste (a 47 KB chunk, plus 113 KB of schema wh
 ## Team fonts
 
 Editors and admins upload WOFF2, WOFF, TTF or OTF from the font picker (up to 10 MB each). The browser reads the
-family, weight and style out of the file, asks Convex for a five-minute font pass (`fonts.pass`), and posts the
-file to the Worker:
+family, weight and style out of the file and uploads it straight to storage, as images are:
 
-- `POST /api/fonts` with `Authorization: Bearer <font pass>`, the file as the body, and `X-Font-Family`,
-  `X-Font-Weight`, `X-Font-Style` and `X-Font-File` headers (URI-encoded). The Worker checks the first bytes are a
-  font, stores it at `fonts/<teamId>/<random>.<ext>`, and registers it with Convex over `POST /fonts/register`
-  (`INTERNAL_API_SECRET`). A new upload of the same family, weight and style replaces the old file.
-- `DELETE /api/fonts?family=<name>` (or `?fontId=`) removes a family through `POST /fonts/unregister`, and the
-  Worker deletes the files, only ever under the pass's own team.
+- `fonts.uploadUrl` gives an upload target (Convex storage, or a presigned R2 PUT under `fonts/<teamId>/`); the
+  browser sends the file there, then `fonts.finishUpload` checks the first bytes are a font and the size, stores it
+  at `fonts/<teamId>/<random>.<ext>` and registers it. A new upload of the same family, weight and style replaces
+  the old file. Everything is scoped to the caller's own team.
+- `fonts.remove` (`family`, or `fontId` for one face) deletes the rows and their files.
 
 Convex keeps one row per file in the `fonts` table (`teamId`, `family`, `weight`, `style`, `key`, `format`,
 `fileName`, `size`, `uploadedBy`); `fonts.list` gives every member the list, which the editor turns into
-@font-face rules, so the canvas, exports and thumbnails all draw them. No new environment variables.
+@font-face rules, so the canvas, exports and thumbnails all draw them. Each font's URL is its asset URL.
 
 ## Google Fonts catalogue
 
@@ -352,11 +403,10 @@ wording. The width preview (Preview in the Breakpoints section) is local to the 
   names) and effects, red spacing lines to the parent or the hovered layer, code as CSS, Tailwind or React, and the
   selection's pictures, SVGs, icons and video fills to download (the original file, or redrawn at 1x, 2x or 3x).
   Everything runs in the browser, signed out included; nothing new on the server.
-- **Video fills.** A node's `video` field (`packages/doc/src/video.ts`): an MP4 or WebM in R2 drawn behind the
-  node's content, with fit, loop, muted, autoplay, speed, start time and a poster. `POST /api/rooms/<fileId>/assets`
-  takes `video/mp4` and `video/webm` up to 50 MB (`MAX_VIDEO_BYTES`; the Worker reads the body into memory, well under
-  its 128 MB) and checks the first bytes are the container claimed. `GET /api/assets/<key>` answers byte ranges (206)
-  for clips, which video players need to seek and loop. The editor reads the clip with Mediabunny on upload and
+- **Video fills.** A node's `video` field (`packages/doc/src/video.ts`): an uploaded MP4 or WebM drawn behind the
+  node's content, with fit, loop, muted, autoplay, speed, start time and a poster. Uploads take `video/mp4` and
+  `video/webm` up to 50 MB (`MAX_VIDEO_BYTES`) and check the first bytes are the container claimed; the asset route
+  answers byte ranges (206) for clips, which video players need to seek and loop (Files and email). The editor reads the clip with Mediabunny on upload and
   stores a poster still next to it. Image exports, SVG and PDF exports, thumbnails and the MCP render page draw the
   poster; video export decodes the clip frame by frame. The canvas keeps clips muted and pauses those off screen.
   Over MCP, `update_styles` takes a `video` key (JSON, `""` removes it), `get_computed_styles` reports it, `get_jsx`

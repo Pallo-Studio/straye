@@ -216,7 +216,7 @@ export function fontFamilies(doc: CanvasDoc, ids: string[], mode: ThemeMode = "l
 /**
  * A standalone HTML page that draws top-level nodes the way the canvas does: tokens as CSS variables, the world's
  * base type, Google Fonts for the families used, and each node at the top left of the page unless `keepPlace`.
- * `origin` makes /api/assets image URLs load from the app.
+ * `origin` makes relative URLs load from the app (uploads have absolute URLs already).
  */
 export function renderDocumentHtml(
   doc: CanvasDoc,

@@ -1,16 +1,26 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { action, internalMutation, internalQuery, type QueryCtx, query } from "./_generated/server";
+import {
+  action,
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./_generated/server";
+import { deleteBlob } from "./blobs";
 import { guestQuery, publicFunction, requireRole } from "./lib/access";
+import { assetUrl, newAssetKey } from "./lib/assets";
+import { receiveUpload, type Upload, uploadTarget } from "./lib/blobStore";
 import { requireFeature } from "./lib/features";
-import { clampWeight, cleanFamily } from "./lib/fontMeta";
-import { FONT_TOKEN_TTL_MS, type FontClaims, signFontToken } from "./lib/fontToken";
+import { clampWeight, cleanFamily, FONT_TYPES, MAX_FONT_BYTES, sniffFontFormat } from "./lib/fontMeta";
 import { linkSharedFile } from "./sharing";
 
-// Team fonts. Files go to R2 through the Worker (src/lib/server/fonts.ts) with a short font pass; the Worker then
-// registers them here over the internal route. Anyone on the team sees and uses them; editors and admins upload
-// and remove them.
+// Team fonts. The editor asks `uploadUrl` for a target, sends the file there itself, then `finishUpload` checks it
+// is a font (by its first bytes) within 10 MB and registers it, as a blob under fonts/<teamId>/ served at its asset
+// URL like images. Anyone on the team sees and uses them; editors and admins upload and remove them (`remove`).
 
 const style = v.union(v.literal("normal"), v.literal("italic"));
 const format = v.union(v.literal("woff2"), v.literal("woff"), v.literal("ttf"), v.literal("otf"));
@@ -66,7 +76,7 @@ export async function teamFontList(ctx: QueryCtx, teamId: Id<"teams">) {
       weight: row.weight,
       style: row.style,
       format: row.format,
-      url: `/api/assets/${row.key}`,
+      url: assetUrl(row.key),
       fileName: row.fileName,
       size: row.size,
       shared: sharedIds.has(row._id),
@@ -95,43 +105,119 @@ export const shared = publicFunction(
   }),
 );
 
-/** A five-minute pass for the Worker's font routes. Editors and admins only. */
-export const pass = publicFunction(
-  action({
-    args: {},
-    returns: v.object({ token: v.string(), expiresAt: v.number() }),
-    handler: async (ctx): Promise<{ token: string; expiresAt: number }> => {
-      const claims: Omit<FontClaims, "exp"> = await ctx.runQuery(internal.fonts.claims, {});
-      const secret = process.env.ROOM_TOKEN_SECRET?.trim();
-      if (!secret)
-        throw new ConvexError({ code: "misconfigured", message: "Uploads aren't set up on this deployment." });
-      const expiresAt = Date.now() + FONT_TOKEN_TTL_MS;
-      return { token: await signFontToken({ ...claims, exp: expiresAt }, secret), expiresAt };
+const fontFormat = v.union(v.literal("woff2"), v.literal("woff"), v.literal("ttf"), v.literal("otf"));
+
+/** Where the editor sends a font file's bytes. Editors and admins, on a team with font uploads. */
+export const uploadUrl = publicFunction(
+  mutation({
+    args: { format: fontFormat },
+    returns: v.object({
+      url: v.string(),
+      method: v.union(v.literal("POST"), v.literal("PUT")),
+      key: v.union(v.null(), v.string()),
+    }),
+    handler: async (ctx, { format }) => {
+      const access = await requireRole(ctx, "editor");
+      requireFeature(access.team, access.member, "fontUploads");
+      return uploadTarget(ctx, newAssetKey("fonts", access.team._id, format));
     },
   }),
 );
 
+/**
+ * Registers a font file the editor uploaded: it must be a WOFF2, WOFF, TTF or OTF by its first bytes and within
+ * 10 MB. A second upload of the same family, weight and style replaces the first. Anything refused is deleted.
+ */
+export const finishUpload = publicFunction(
+  action({
+    args: {
+      storageId: v.optional(v.id("_storage")),
+      key: v.optional(v.string()),
+      family: v.string(),
+      weight: v.number(),
+      style,
+      fileName: v.string(),
+    },
+    returns: v.object({ id: v.id("fonts"), url: v.string() }),
+    handler: async (ctx, args): Promise<{ id: Id<"fonts">; url: string }> => {
+      const upload: Upload | null = args.storageId
+        ? { storageId: args.storageId }
+        : args.key
+          ? { key: args.key }
+          : null;
+      if (!upload) throw new ConvexError({ code: "invalid", message: "Nothing was uploaded." });
+      const received = await receiveUpload(ctx, upload);
+      if (!received) throw new ConvexError({ code: "invalid", message: "The upload didn't arrive. Try again." });
+      const fail = async (message: string): Promise<never> => {
+        await received.discard();
+        throw new ConvexError({ code: "invalid", message });
+      };
+      let claims: { teamId: string; userId: string };
+      try {
+        claims = await ctx.runQuery(internal.fonts.claims, {});
+      } catch (error) {
+        await received.discard();
+        throw error;
+      }
+      if (received.size > MAX_FONT_BYTES) return fail("Fonts can be up to 10 MB.");
+      const format = sniffFontFormat(received.head);
+      if (!format) return fail("That isn't a font Straye can use (WOFF2, WOFF, TTF or OTF).");
+      const family = args.family.trim();
+      if (!family) return fail("The font needs a family name.");
+      let key: string;
+      if ("key" in upload) {
+        if (!upload.key.startsWith(`fonts/${claims.teamId}/`) || !upload.key.endsWith(`.${format}`))
+          return fail("That upload isn't for this team.");
+        key = upload.key;
+      } else {
+        key = newAssetKey("fonts", claims.teamId, format);
+      }
+      await received.keep(key, { teamId: claims.teamId, uploadedBy: claims.userId, type: FONT_TYPES[format] });
+      const result = await ctx.runMutation(internal.fonts.register, {
+        teamId: claims.teamId,
+        userId: claims.userId,
+        family,
+        weight: Number.isFinite(args.weight) ? args.weight : 400,
+        style: args.style,
+        key,
+        format,
+        fileName: args.fileName || `font.${format}`,
+        size: received.size,
+      });
+      if (!result.id) throw new ConvexError({ code: "not_allowed", message: "That font doesn't belong to your team." });
+      return { id: result.id, url: assetUrl(key) };
+    },
+  }),
+);
+
+/** Removes a team font: every face of `family`, or one face by `fontId`. Editors and admins. */
+export const remove = publicFunction(
+  mutation({
+    args: { family: v.optional(v.string()), fontId: v.optional(v.string()) },
+    returns: v.number(),
+    handler: async (ctx, { family, fontId }) => {
+      const access = await requireRole(ctx, "editor");
+      requireFeature(access.team, access.member, "fontUploads");
+      if (!family && !fontId) throw new ConvexError({ code: "invalid", message: "Say which font to remove." });
+      return (await unregisterFonts(ctx, access.team._id, { family, fontId })).length;
+    },
+  }),
+);
+
+/** Who is uploading: an editor or admin on a team with font uploads. */
 export const claims = internalQuery({
   args: {},
-  returns: v.object({
-    kind: v.literal("fonts"),
-    teamId: v.string(),
-    userId: v.string(),
-    role: v.union(v.literal("admin"), v.literal("editor")),
-  }),
+  returns: v.object({ teamId: v.string(), userId: v.string() }),
   handler: async (ctx) => {
     const access = await requireRole(ctx, "editor");
     requireFeature(access.team, access.member, "fontUploads");
-    const role: "admin" | "editor" = access.member.role === "admin" ? "admin" : "editor";
-    return { kind: "fonts" as const, teamId: access.team._id, userId: access.userId, role };
+    return { teamId: access.team._id, userId: access.userId };
   },
 });
 
-// ---- Called by the Worker (http.ts), which has already checked INTERNAL_API_SECRET ----
-
 /**
- * Records an uploaded file. A second upload of the same family, weight and style replaces the first, and the old
- * key comes back so the Worker can delete that file from R2.
+ * Records an uploaded file (stored by finishUpload). A second upload of the same family, weight and style replaces
+ * the first, whose file is deleted; its key comes back as `previous`.
  */
 export const register = internalMutation({
   args: {
@@ -149,8 +235,11 @@ export const register = internalMutation({
   handler: async (ctx, args) => {
     const teamId = ctx.db.normalizeId("teams", args.teamId);
     const team = teamId ? await ctx.db.get(teamId) : null;
-    // The team is gone, or the key isn't this team's: nothing to keep, so the Worker drops the file.
-    if (!team || !args.key.startsWith(`fonts/${team._id}/`)) return { id: null, previous: args.key };
+    // The team is gone, or the key isn't this team's: nothing to keep, so the file goes.
+    if (!team || !args.key.startsWith(`fonts/${team._id}/`)) {
+      await deleteBlob(ctx, args.key);
+      return { id: null, previous: args.key };
+    }
     const family = cleanFamily(args.family) || "Untitled font";
     const weight = clampWeight(args.weight);
     const existing = await ctx.db
@@ -172,33 +261,45 @@ export const register = internalMutation({
     };
     if (existing) {
       await ctx.db.replace(existing._id, row);
-      return { id: existing._id, previous: existing.key === args.key ? null : existing.key };
+      if (existing.key === args.key) return { id: existing._id, previous: null };
+      await deleteBlob(ctx, existing.key);
+      return { id: existing._id, previous: existing.key };
     }
     return { id: await ctx.db.insert("fonts", row), previous: null };
   },
 });
 
-/** Removes a team font (every row of `family`, or just one row) and hands back the R2 keys to delete. */
+/** Removes a team's fonts (every face of `family`, or one face) and their files. Hands back the keys it freed. */
+async function unregisterFonts(
+  ctx: MutationCtx,
+  team: Id<"teams">,
+  { family, fontId }: { family?: string; fontId?: string },
+): Promise<string[]> {
+  const rows = await ctx.db
+    .query("fonts")
+    .withIndex("by_team", (q) => q.eq("teamId", team))
+    .collect();
+  const doomed = rows.filter((row) => (fontId ? row._id === fontId : row.family === family));
+  for (const row of doomed) {
+    await ctx.db.delete(row._id);
+    await deleteBlob(ctx, row.key);
+  }
+  // A family with no faces left stops being shared into client workspaces.
+  const left = new Set(rows.filter((row) => !doomed.includes(row)).map((row) => row.family));
+  for (const share of await ctx.db
+    .query("teamShares")
+    .withIndex("by_from", (q) => q.eq("fromTeamId", team))
+    .collect()) {
+    if (share.fontFamily && !left.has(share.fontFamily)) await ctx.db.delete(share._id);
+  }
+  return doomed.map((row) => row.key);
+}
+
 export const unregister = internalMutation({
   args: { teamId: v.string(), family: v.optional(v.string()), fontId: v.optional(v.string()) },
   returns: v.array(v.string()),
   handler: async (ctx, { teamId, family, fontId }) => {
     const team = ctx.db.normalizeId("teams", teamId);
-    if (!team) return [];
-    const rows = await ctx.db
-      .query("fonts")
-      .withIndex("by_team", (q) => q.eq("teamId", team))
-      .collect();
-    const doomed = rows.filter((row) => (fontId ? row._id === fontId : row.family === family));
-    for (const row of doomed) await ctx.db.delete(row._id);
-    // A family with no faces left stops being shared into client workspaces.
-    const left = new Set(rows.filter((row) => !doomed.includes(row)).map((row) => row.family));
-    for (const share of await ctx.db
-      .query("teamShares")
-      .withIndex("by_from", (q) => q.eq("fromTeamId", team))
-      .collect()) {
-      if (share.fontFamily && !left.has(share.fontFamily)) await ctx.db.delete(share._id);
-    }
-    return doomed.map((row) => row.key);
+    return team ? unregisterFonts(ctx, team, { family, fontId }) : [];
   },
 });

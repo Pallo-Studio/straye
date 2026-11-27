@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { type Access, editorMutation, guestMutation, guestQuery, memberQuery, refuse } from "./lib/access";
+import { assetUrl } from "./lib/assets";
 import { assertNotScratchpad, cleanFileName, requireFile, requireFolder, visibleFile } from "./lib/files";
 import { peopleAmong, personKind } from "./lib/people";
 import { seedShell } from "./lib/seed";
@@ -99,7 +100,7 @@ async function viewsAmong(
     archivedByName: file.archivedBy ? nameOf(file.archivedBy) : null,
     isScratchpad: file.isScratchpad,
     isFavorite: favorite.has(file._id),
-    thumbnailUrl: file.thumbnailKey ? `/api/assets/${file.thumbnailKey}` : null,
+    thumbnailUrl: file.thumbnailKey ? assetUrl(file.thumbnailKey) : null,
     thumbnailAt: file.thumbnailAt ?? null,
     thumbnailFormat: file.thumbnailFormat ?? 1,
     lastEditor: (file.lastEditedBy && editors.get(file.lastEditedBy)) || null,

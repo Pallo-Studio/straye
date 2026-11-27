@@ -1,0 +1,167 @@
+// Stored files people and agents see by URL: uploaded images and clips (assets/<fileId>/), dashboard thumbnails
+// (thumbnails/<fileId>/), team fonts (fonts/<teamId>/) and MCP exports (exports/<fileId>/). Pure, with no Convex
+// imports, so Convex, the browser and the Worker build and recognise their URLs the same way.
+//
+// An asset URL is absolute and one of:
+//   ${ASSET_ORIGIN}/<key>               hosted, R2 behind a public custom domain (CDN cached)
+//   ${CONVEX_SITE_URL}/assets/<key>     everywhere else, answered by the Convex HTTP action in http.ts
+// Keys carry 24 random hex digits, so an asset URL is a capability, like a CDN link: whoever has the file can see its
+// images. Exports are the exception: they are signed and expire (see exportLinks.ts).
+
+/** A stored file's key: its kind, the file or team it belongs to, a random part and an extension. */
+export const ASSET_KEY = /^(assets|thumbnails|exports|fonts)\/[\w-]+\/[a-f0-9]{24}\.[a-z0-9]+$/;
+
+export type AssetKind = "assets" | "thumbnails" | "exports" | "fonts";
+
+/** A 25 MB per-image limit. */
+export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
+/** Video fills (packages/doc video.ts MAX_VIDEO_BYTES). */
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+export const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
+
+export const IMAGE_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "image/svg+xml": "svg",
+};
+
+/** Video fills (packages/doc video.ts): MP4 or WebM. */
+export const VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
+
+export const THUMBNAIL_TYPES: Record<string, string> = {
+  "image/webp": "webp",
+  "image/png": "png",
+  "image/jpeg": "jpg",
+};
+
+/** The Content-Type an asset is served with, from its extension (what the upload was checked to be). */
+export const CONTENT_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  pdf: "application/pdf",
+  zip: "application/zip",
+  json: "application/json",
+  html: "text/html",
+  txt: "text/plain",
+};
+
+/** A type without its parameters, lower case: "image/PNG; q=1" is "image/png". */
+export function bareType(type: string | null | undefined): string {
+  return (type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+/** Whether the first bytes are the container the type claims: an ISO BMFF ftyp box, or WebM's EBML header. */
+export function sniffVideo(type: string, body: Uint8Array): boolean {
+  if (type === "video/webm") return body[0] === 0x1a && body[1] === 0x45 && body[2] === 0xdf && body[3] === 0xa3;
+  return String.fromCharCode(...body.subarray(4, 8)) === "ftyp";
+}
+
+/** 24 random hex digits: the unguessable part of a key. */
+export function randomPart(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function newAssetKey(kind: AssetKind, owner: string, extension: string): string {
+  return `${kind}/${owner}/${randomPart()}.${extension}`;
+}
+
+/**
+ * A single byte range from a Range header ("bytes=0-", "bytes=100-199", "bytes=-500") for an object of `size`
+ * bytes, or null to send it whole. Several ranges aren't asked for by video players, so they get the whole object.
+ */
+export function byteRange(
+  header: string | null,
+  size: number,
+): { offset: number; length: number } | "unsatisfiable" | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? "");
+  if (!match || (match[1] === "" && match[2] === "")) return null;
+  let start: number;
+  let end: number;
+  if (match[1] === "") {
+    start = Math.max(0, size - Number(match[2]));
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] === "" ? size - 1 : Math.min(Number(match[2]), size - 1);
+  }
+  if (start >= size || end < start) return "unsatisfiable";
+  return { offset: start, length: end - start + 1 };
+}
+
+type Env = Record<string, string | undefined>;
+
+/** Convex and the Worker have process.env; the browser has what Vite baked in. */
+function readEnv(): { server: Env; browser: Env } {
+  const server = typeof process !== "undefined" && process.env ? (process.env as Env) : {};
+  let browser: Env = {};
+  try {
+    browser = (import.meta as unknown as { env?: Env }).env ?? {};
+  } catch {
+    browser = {};
+  }
+  return { server, browser };
+}
+
+const trimSlash = (value: string | undefined) => value?.trim().replace(/\/+$/, "") || "";
+
+/** Where asset URLs point: the public asset origin when there is one, else the Convex site's /assets route. */
+export function assetBase(): string {
+  const { server, browser } = readEnv();
+  const origin = trimSlash(server.ASSET_ORIGIN) || trimSlash(browser.VITE_ASSET_ORIGIN);
+  if (origin) return origin;
+  const site = trimSlash(server.CONVEX_SITE_URL) || trimSlash(browser.VITE_CONVEX_SITE_URL);
+  return `${site}/assets`;
+}
+
+/** Every base an asset URL of this deployment can start with (the public origin, and the Convex route). */
+export function assetBases(): string[] {
+  const { server, browser } = readEnv();
+  const bases = [trimSlash(server.ASSET_ORIGIN), trimSlash(browser.VITE_ASSET_ORIGIN)];
+  for (const site of [trimSlash(server.CONVEX_SITE_URL), trimSlash(browser.VITE_CONVEX_SITE_URL)])
+    if (site) bases.push(`${site}/assets`);
+  return [...new Set(bases.filter(Boolean))];
+}
+
+/** The absolute URL a stored key is served at. */
+export function assetUrl(key: string, base = assetBase()): string {
+  return `${base.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/**
+ * The key behind one of this deployment's asset URLs (from any of `bases`), or null for anything else: a third-party
+ * link, a data: URL, a key of the wrong shape. A path on its own (`/assets/<key>`) counts too.
+ */
+export function assetKeyFromUrl(url: string, bases = assetBases()): string | null {
+  const value = url.trim();
+  let rest: string | null = null;
+  for (const base of bases) {
+    if (value.startsWith(`${base}/`)) {
+      rest = value.slice(base.length + 1);
+      break;
+    }
+  }
+  if (rest === null && value.startsWith("/assets/")) rest = value.slice("/assets/".length);
+  if (rest === null) return null;
+  const path = rest.split(/[?#]/)[0] ?? "";
+  let key: string;
+  try {
+    key = decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+  return ASSET_KEY.test(key) ? key : null;
+}

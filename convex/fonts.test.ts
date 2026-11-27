@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { cleanFamily, fontMeta, metaFromFileName, sniffFontFormat, weightFromName } from "./lib/fontMeta";
-import { signFontToken, verifyFontToken } from "./lib/fontToken";
-import { signRoomToken, verifyRoomToken } from "./lib/roomToken";
-import { envForTests, setup, team } from "./test.setup";
+import { blobKeys, envForTests, setup, storeBlob, team, uploaded } from "./test.setup";
 
 const SECRET = "room-token-secret-for-tests";
 
@@ -12,6 +10,7 @@ beforeEach(() => {
     ...envForTests,
     ROOM_TOKEN_SECRET: SECRET,
     INTERNAL_API_SECRET: "internal",
+    CONVEX_SITE_URL: "https://convex.test",
   })) {
     vi.stubEnv(name, value);
   }
@@ -84,30 +83,75 @@ describe("font metadata", () => {
   });
 });
 
-describe("font passes", () => {
-  it("never pass as room tokens, or the other way round", async () => {
-    const font = await signFontToken(
-      { kind: "fonts", teamId: "t", userId: "u", role: "editor", exp: Date.now() + 60_000 },
-      SECRET,
-    );
-    expect(await verifyFontToken(font, SECRET)).toMatchObject({ teamId: "t", role: "editor" });
-    expect(await verifyRoomToken(font, SECRET)).toBeNull();
-    const room = await signRoomToken(
-      { fileId: "f", userId: "u", name: "U", role: "editor", exp: Date.now() + 60_000 },
-      SECRET,
-    );
-    expect(await verifyFontToken(room, SECRET)).toBeNull();
-    expect(await verifyFontToken(font, "other")).toBeNull();
-  });
+const WOFF2 = "wOF2 and the rest of a font file";
 
-  it("go to editors and admins of the team, not viewers or outsiders", async () => {
+describe("font uploads", () => {
+  const face = { family: "Satoshi", weight: 700, style: "normal" as const, fileName: "Satoshi-Bold.woff2" };
+
+  it("go from editors and admins straight to storage, and are registered under the team's fonts/", async () => {
     const t = setup();
     const { teamId, users } = await team(t, people);
-    const pass = await users["soren@straye.dev"].as.action(api.fonts.pass, {});
-    expect(await verifyFontToken(pass.token, SECRET)).toMatchObject({ teamId, role: "editor" });
-    await expect(users["tamsin@straye.dev"].as.action(api.fonts.pass, {})).resolves.toMatchObject({});
-    await expect(users["maya@fieldnote.app"].as.action(api.fonts.pass, {})).rejects.toThrow(/Viewers can open files/);
-    await expect(t.action(api.fonts.pass, {})).rejects.toThrow(/forbidden/);
+    const editor = users["soren@straye.dev"].as;
+    const target = await editor.mutation(api.fonts.uploadUrl, { format: "woff2" });
+    expect(target).toMatchObject({ method: "POST", key: null });
+    const storageId = await uploaded(t, WOFF2, "font/woff2");
+    const { url } = await editor.action(api.fonts.finishUpload, { storageId, ...face });
+    expect(url).toMatch(new RegExp(`^https://convex\\.test/assets/fonts/${teamId}/[a-f0-9]{24}\\.woff2$`));
+    const [font] = await users["maya@fieldnote.app"].as.query(api.fonts.list, {});
+    expect(font).toMatchObject({ family: "Satoshi", weight: 700, url });
+    // Served at its URL, as a font any origin may load in @font-face.
+    const served = await t.fetch(new URL(url).pathname);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("Content-Type")).toBe("font/woff2");
+    expect(served.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await served.text()).toBe(WOFF2);
+
+    // The same face again replaces the file.
+    const again = await uploaded(t, WOFF2, "font/woff2");
+    await users["tamsin@straye.dev"].as.action(api.fonts.finishUpload, { storageId: again, ...face });
+    expect(await blobKeys(t)).toHaveLength(1);
+    expect(await blobKeys(t)).not.toContain(new URL(url).pathname.slice("/assets/".length));
+  });
+
+  it("refuse viewers, outsiders, files that aren't fonts and fonts over 10 MB, deleting what was sent", async () => {
+    const t = setup();
+    const { users } = await team(t, people);
+    await expect(users["maya@fieldnote.app"].as.mutation(api.fonts.uploadUrl, { format: "woff2" })).rejects.toThrow(
+      /Viewers can open files/,
+    );
+    await expect(t.mutation(api.fonts.uploadUrl, { format: "woff2" })).rejects.toThrow(/forbidden/);
+    const refused = async (
+      as: (typeof users)[keyof typeof users]["as"],
+      body: Uint8Array | string,
+      message: RegExp,
+    ) => {
+      const storageId = await uploaded(t, body, "font/woff2");
+      await expect(as.action(api.fonts.finishUpload, { storageId, ...face })).rejects.toThrow(message);
+      expect(await t.run((ctx) => ctx.db.system.get(storageId))).toBeNull();
+    };
+    await refused(users["maya@fieldnote.app"].as, WOFF2, /Viewers can open files/);
+    await refused(users["soren@straye.dev"].as, "<svg onload=alert(1)>", /isn't a font/);
+    const big = new Uint8Array(10 * 1024 * 1024 + 1);
+    big.set(new TextEncoder().encode("wOF2"));
+    await refused(users["soren@straye.dev"].as, big, /up to 10 MB/);
+    expect(await blobKeys(t)).toEqual([]);
+  });
+
+  it("are removed by family with their files, by editors only", async () => {
+    const t = setup();
+    const { users } = await team(t, people);
+    const editor = users["soren@straye.dev"].as;
+    for (const weight of [400, 700]) {
+      const storageId = await uploaded(t, WOFF2, "font/woff2");
+      await editor.action(api.fonts.finishUpload, { storageId, ...face, weight });
+    }
+    expect(await blobKeys(t)).toHaveLength(2);
+    await expect(users["maya@fieldnote.app"].as.mutation(api.fonts.remove, { family: "Satoshi" })).rejects.toThrow(
+      /Viewers can open files/,
+    );
+    expect(await editor.mutation(api.fonts.remove, { family: "Satoshi" })).toBe(2);
+    expect(await editor.query(api.fonts.list, {})).toEqual([]);
+    expect(await blobKeys(t)).toEqual([]);
   });
 });
 
@@ -129,13 +173,13 @@ describe("team fonts", () => {
       });
     expect(await register(`fonts/${teamId}/aaa.woff2`)).toMatchObject({ previous: null });
     await register(`fonts/${teamId}/ccc.woff2`, 400);
-    // The same family, weight and style again: the row stays, the old file is handed back for deletion.
+    // The same family, weight and style again: the row stays, the old file is deleted and its key handed back.
     expect(await register(`fonts/${teamId}/bbb.woff2`)).toMatchObject({ previous: `fonts/${teamId}/aaa.woff2` });
 
     const list = await users["maya@fieldnote.app"].as.query(api.fonts.list, {});
     expect(list.map((font) => [font.family, font.weight, font.url])).toEqual([
-      ["Satoshi", 400, `/api/assets/fonts/${teamId}/ccc.woff2`],
-      ["Satoshi", 700, `/api/assets/fonts/${teamId}/bbb.woff2`],
+      ["Satoshi", 400, `https://convex.test/assets/fonts/${teamId}/ccc.woff2`],
+      ["Satoshi", 700, `https://convex.test/assets/fonts/${teamId}/bbb.woff2`],
     ]);
     await expect(t.query(api.fonts.list, {})).rejects.toThrow(/forbidden/);
   });
@@ -163,7 +207,7 @@ describe("team fonts", () => {
     expect(font?.family).toBe("Bad");
   });
 
-  it("are removed by family, returning every file to delete", async () => {
+  it("are removed by family, with their files", async () => {
     const t = setup();
     const { teamId, users } = await team(t, people);
     for (const [weight, key] of [
@@ -182,25 +226,11 @@ describe("team fonts", () => {
         size: 1,
       });
     }
+    await storeBlob(t, `fonts/${teamId}/b.woff2`, WOFF2);
     const keys = await t.mutation(internal.fonts.unregister, { teamId, family: "Satoshi" });
     expect(keys.sort()).toEqual([`fonts/${teamId}/b.woff2`, `fonts/${teamId}/r.woff2`]);
+    expect(await blobKeys(t)).toEqual([]);
     expect(await users["soren@straye.dev"].as.query(api.fonts.list, {})).toEqual([]);
-  });
-
-  it("answer the Worker only with the internal secret", async () => {
-    const t = setup();
-    const body = JSON.stringify({ teamId: "x", family: "Satoshi" });
-    expect(
-      (await t.fetch("/fonts/unregister", { method: "POST", headers: { Authorization: "Bearer no" }, body })).status,
-    ).toBe(401);
-    expect(
-      (await t.fetch("/fonts/unregister", { method: "POST", headers: { Authorization: "Bearer internal" }, body }))
-        .status,
-    ).toBe(200);
-    expect(
-      (await t.fetch("/fonts/register", { method: "POST", headers: { Authorization: "Bearer internal" }, body }))
-        .status,
-    ).toBe(400);
   });
 });
 
@@ -241,28 +271,29 @@ describe("team fonts beyond the team", () => {
       return { hash: await sha256Hex(secret) };
     })();
     const expected = [
-      { family: "Satoshi", weight: 700, style: "normal", url: expect.stringMatching(/^\/api\/assets\/fonts\//) },
+      {
+        family: "Satoshi",
+        weight: 700,
+        style: "normal",
+        url: expect.stringMatching(/^https:\/\/convex\.test\/assets\/fonts\//),
+      },
     ];
     expect(await t.query(internal.mcp.teamFonts, { hash })).toEqual(expected);
     expect(await t.query(internal.mcp.fileFonts, { fileId })).toEqual(expected);
     expect(await t.query(internal.mcp.fileFonts, { fileId: "not-a-file" })).toEqual([]);
   });
 
-  it("go with the team: rows at once, R2 files through a purge", async () => {
+  it("go with the team: rows at once, files through a purge", async () => {
     const { t, teamId, users } = await withFont();
-    const calls: { path: string; body: unknown }[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      calls.push({ path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body ?? "null")) });
-      return Response.json({ ok: true, objects: 1, room: false });
-    });
-    vi.stubEnv("GATEWAY_URL", "https://gateway.test");
+    await storeBlob(t, `fonts/${teamId}/aaa.woff2`, WOFF2);
+    await storeBlob(t, "fonts/other-team/bbb.woff2", WOFF2);
     vi.useFakeTimers();
     await users["tamsin@straye.dev"].as.mutation(api.teams.remove, { confirmName: "Straye team" });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     vi.useRealTimers();
     expect(await t.run((ctx) => ctx.db.query("fonts").collect())).toEqual([]);
-    expect(calls.filter((call) => call.path === "/api/internal/teams/purge-fonts")).toEqual([
-      { path: "/api/internal/teams/purge-fonts", body: { teamId } },
-    ]);
+    expect(await blobKeys(t)).toEqual(["fonts/other-team/bbb.woff2"]);
+    const purge = (await t.run((ctx) => ctx.db.query("purges").collect())).find((row) => row.kind === "teamFonts");
+    expect(purge).toMatchObject({ fileId: teamId, kind: "teamFonts", status: "done", removed: { objects: 1 } });
   });
 });

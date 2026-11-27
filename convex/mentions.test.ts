@@ -7,8 +7,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   for (const [name, value] of Object.entries({
     ...envForTests,
-    INTERNAL_API_SECRET: "internal",
-    GATEWAY_URL: "https://gateway.test",
+    CLOUDFLARE_EMAIL_ACCOUNT_ID: "acct",
+    CLOUDFLARE_EMAIL_API_TOKEN: "token",
   })) {
     vi.stubEnv(name, value);
   }
@@ -28,8 +28,9 @@ const people = {
 function emails() {
   const sent: { to: string; subject: string; text: string }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    if (new URL(String(input)).pathname === "/api/internal/email") sent.push(JSON.parse(String(init?.body)));
-    return Response.json({ ok: true });
+    if (new URL(String(input)).pathname === "/client/v4/accounts/acct/email/sending/send")
+      sent.push(JSON.parse(String(init?.body)));
+    return Response.json({ success: true, result: { message_id: "m" } });
   });
   return sent;
 }

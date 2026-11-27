@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { declaredIcons, discoverProjectIcon, handleProjectIcon, publicAddress } from "./project-icons";
+import { declaredIcons, discoverProjectIcon, handleProjectIcon, publicAddress } from "./projectIcons";
 
 const rendifyIcon =
   "https://cdn.prod.website-files.com/68375db910b9a797ab8ff5c3/6845f612d0535f5827e8134d_Rendify%20-%20Favicon.svg";
@@ -42,7 +42,7 @@ describe("icon discovery requests", () => {
     const fetcher = network(() => html('<link rel="icon" href="/broken.svg"><link rel="icon" href="/valid.png">'));
     expect(await discoverProjectIcon("acme.com", fetcher, 1)).toBe("https://acme.com/valid.png");
     const result = await handleProjectIcon(
-      new Request("https://studio.test/api/project-icon?domain=acme.com&candidate=1"),
+      new Request("https://studio.test/project-icon?domain=acme.com&candidate=1"),
       { fetcher },
     );
     expect(result.headers.get("Location")).toContain("/valid.png");
@@ -91,7 +91,7 @@ describe("icon discovery requests", () => {
         network(() => html("<head></head>")),
       ),
     ).toBeNull();
-    const response = await handleProjectIcon(new Request("https://studio.test/api/project-icon?domain=acme.com"), {
+    const response = await handleProjectIcon(new Request("https://studio.test/project-icon?domain=acme.com"), {
       fetcher: vi.fn().mockRejectedValue(new DOMException("Timed out", "TimeoutError")),
     });
     expect(response.status).toBe(404);
@@ -107,7 +107,7 @@ describe("icon discovery requests", () => {
       },
     } as unknown as Cache;
     const request = (revision: number) =>
-      new Request(`https://studio.test/api/project-icon?domain=acme.com&refresh=${revision}`);
+      new Request(`https://studio.test/project-icon?domain=acme.com&refresh=${revision}`);
     const first = await handleProjectIcon(request(1), { fetcher, cache });
     expect(first.status).toBe(302);
     expect(first.headers.get("Location")).toContain("https://acme.com/first.svg");
@@ -128,7 +128,7 @@ describe("icon discovery requests", () => {
       expect(
         (
           await handleProjectIcon(
-            new Request(`https://studio.test/api/project-icon?domain=${encodeURIComponent(domain)}`),
+            new Request(`https://studio.test/project-icon?domain=${encodeURIComponent(domain)}`),
             { fetcher },
           )
         ).status,

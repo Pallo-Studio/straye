@@ -229,7 +229,7 @@ export default defineSchema({
     isScratchpad: v.boolean(),
     /** The person a Scratchpad belongs to. Only set on Scratchpads. */
     ownerId: v.optional(v.string()),
-    /** R2 key of the dashboard card's picture of the first page, served from /api/assets. */
+    /** Blob key of the dashboard card's picture of the first page (thumbnails/<fileId>/), served at assetUrl(key). */
     thumbnailKey: v.optional(v.string()),
     /** When that picture was drawn. Absent on files whose thumbnail predates it. */
     thumbnailAt: v.optional(v.number()),
@@ -357,20 +357,20 @@ export default defineSchema({
     status: v.union(v.literal("pending"), v.literal("done"), v.literal("waiting"), v.literal("failed")),
     attempts: v.number(),
     lastError: v.optional(v.string()),
-    /** What the Worker removed: R2 objects (`room` is always false since the docs moved into Convex). */
+    /** What the purge removed: stored blobs (`room` is always false since the docs moved into Convex). */
     removed: v.optional(v.object({ objects: v.number(), room: v.boolean() })),
     doneAt: v.optional(v.number()),
   })
     .index("by_file", ["fileId"])
     .index("by_status", ["status"]),
 
-  /** Team font uploads: one row per weight and style of a family, the file itself in R2 under `key`. */
+  /** Team font uploads: one row per weight and style of a family, the file itself a blob under `key`. */
   fonts: defineTable({
     teamId: v.id("teams"),
     family: v.string(),
     weight: v.number(),
     style: v.union(v.literal("normal"), v.literal("italic")),
-    /** R2 key, fonts/<teamId>/<random>.<ext>, served from /api/assets. */
+    /** Blob key, fonts/<teamId>/<random>.<ext>, served at assetUrl(key) (lib/assets.ts). */
     key: v.string(),
     format: v.union(v.literal("woff2"), v.literal("woff"), v.literal("ttf"), v.literal("otf")),
     fileName: v.string(),
@@ -462,7 +462,7 @@ export default defineSchema({
     fileId: v.id("files"),
     teamId: v.id("teams"),
     version: v.number(),
-    /** R2 key of the latest version's JSON (libraries/<fileId>/...), read through the Worker. */
+    /** Blob key of the latest version's JSON (libraries/<fileId>/...), read through libraries.latest. */
     key: v.string(),
     publishedAt: v.number(),
     publishedBy: v.string(),

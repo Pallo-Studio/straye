@@ -1,6 +1,6 @@
 import type { NodeData } from "@straye/doc";
 import { describe, expect, it } from "vitest";
-import { countComponents } from "./libraries";
+import { countComponents } from "./libraryData";
 
 const node = (id: string, extra: Partial<NodeData> = {}) =>
   ({ id, type: "frame", name: id, styles: {}, parentId: null, ...extra }) as NodeData;

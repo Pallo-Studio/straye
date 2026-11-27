@@ -98,10 +98,11 @@ async function onPage<T>(
 /** Who a call's changes are credited to. */
 const byOf = (agent: Agent | undefined) => (agent ? agentUserId(agent.keyId) : "system");
 
-/** A team font upload, read through the Worker that serves them (fonts/<teamId>/...), for outlining text. */
-async function readAsset(origin: string, key: string): Promise<ArrayBuffer | null> {
-  const response = await fetch(`${origin.replace(/\/+$/, "")}/api/assets/${key}`).catch(() => null);
-  return response?.ok ? response.arrayBuffer() : null;
+/** A team font upload (fonts/<teamId>/...), read from blob storage, for outlining text. */
+async function readAsset(ctx: ActionCtx, key: string): Promise<ArrayBuffer | null> {
+  if (!key.startsWith("fonts/")) return null;
+  const stored = await blobStore(ctx).get(key);
+  return stored ? ((await stored.bytes()).slice().buffer as ArrayBuffer) : null;
 }
 
 type OpArgs = Record<string, unknown>;
@@ -164,7 +165,7 @@ const OPS: Record<string, Op> = {
         outlineText: async (doc, id) =>
           outlineTextInWorker(doc, id, {
             teamFonts: await ctx.runQuery(internal.mcp.fileFonts, { fileId }),
-            readAsset: (key) => readAsset(call.origin, key),
+            readAsset: (key) => readAsset(ctx, key),
           }),
       }),
     );

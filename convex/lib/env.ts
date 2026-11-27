@@ -5,19 +5,11 @@ export function siteUrl(): string {
 }
 
 /**
- * The deployed app Worker that holds the EMAIL binding. Separate from SITE_URL on purpose: the dev deployment's
- * SITE_URL is localhost (the browser origin for passkeys), which Convex cloud can't reach.
- */
-export function gatewayUrl(): string | null {
-  return process.env.GATEWAY_URL?.trim().replace(/\/+$/, "") || null;
-}
-
-/**
- * Where email images load from. Mail clients fetch them from the reader's device, so a localhost SITE_URL shows
- * broken images; the deployed Worker serves the same public files, so it wins whenever it is set.
+ * Where email images load from (public/email/ on the app). Mail clients fetch them from the reader's device, so on a
+ * localhost SITE_URL they show broken, which dev accepts.
  */
 export function assetOrigin(): string {
-  return gatewayUrl() ?? siteUrl();
+  return siteUrl();
 }
 
 export function isLocalSite(site = siteUrl()): boolean {

@@ -1,14 +1,15 @@
-import { useAction } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { useCallback, useEffect, useMemo } from "react";
 import { useQuery } from "~/lib/live";
 import { api } from "../../convex/_generated/api";
-import { type FontMeta, fontMeta, MAX_FONT_BYTES, sniffFontFormat } from "../../convex/lib/fontMeta";
+import { FONT_TYPES, type FontMeta, fontMeta, MAX_FONT_BYTES, sniffFontFormat } from "../../convex/lib/fontMeta";
 import { fontFaceCss, setTeamFonts, type TeamFont } from "./fonts";
 import { useEditor } from "./store";
+import { readable, sendUpload } from "./uploads";
 
 // Team fonts in the editor: the list from Convex becomes @font-face rules in the document (so the canvas, image
-// exports and thumbnails, which read the document's stylesheets, all draw them), and uploads and removals go to the
-// Worker with a font pass.
+// exports and thumbnails, which read the document's stylesheets, all draw them), and uploads go straight to storage
+// and are registered in Convex (convex/fonts.ts), like images.
 
 const STYLE_ID = "straye-team-fonts";
 
@@ -81,10 +82,11 @@ export async function readFontMeta(file: File, bytes: Uint8Array): Promise<FontM
 
 /** Upload and remove, for editors and admins. Throws with a message for the person. */
 export function useTeamFontActions() {
-  const mint = useAction(api.fonts.pass);
+  const target = useMutation(api.fonts.uploadUrl);
+  const finish = useAction(api.fonts.finishUpload);
+  const removeFamily = useMutation(api.fonts.remove);
   const upload = useCallback(
     async (files: File[]): Promise<FontMeta[]> => {
-      const { token } = await mint({});
       const done: FontMeta[] = [];
       for (const file of files) {
         if (file.size > MAX_FONT_BYTES) throw new Error(`${file.name} is over 10 MB.`);
@@ -92,39 +94,31 @@ export function useTeamFontActions() {
         const format = sniffFontFormat(bytes);
         if (!format) throw new Error(`${file.name} isn't a WOFF2, WOFF, TTF or OTF font.`);
         const meta = await readFontMeta(file, bytes);
-        const response = await fetch("/api/fonts", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/octet-stream",
-            "X-Font-Family": encodeURIComponent(meta.family),
-            "X-Font-Weight": String(meta.weight),
-            "X-Font-Style": meta.style,
-            "X-Font-File": encodeURIComponent(file.name),
-          },
-          body: new Blob([bytes as BlobPart]),
-        });
-        const body = (await response.json().catch(() => null)) as { error?: string } | null;
-        if (!response.ok) throw new Error(body?.error ?? `Uploading ${file.name} didn't work.`);
+        try {
+          const sent = await sendUpload(
+            await target({ format }),
+            new Blob([bytes as BlobPart], { type: FONT_TYPES[format] }),
+            FONT_TYPES[format],
+          );
+          await finish({ ...sent, family: meta.family, weight: meta.weight, style: meta.style, fileName: file.name });
+        } catch (error) {
+          throw readable(error, `Uploading ${file.name} didn't work.`);
+        }
         done.push(meta);
       }
       return done;
     },
-    [mint],
+    [target, finish],
   );
   const remove = useCallback(
     async (family: string) => {
-      const { token } = await mint({});
-      const response = await fetch(`/api/fonts?family=${encodeURIComponent(family)}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error ?? "Removing the font didn't work.");
+      try {
+        await removeFamily({ family });
+      } catch (error) {
+        throw readable(error, "Removing the font didn't work.");
       }
     },
-    [mint],
+    [removeFamily],
   );
   return { upload, remove };
 }

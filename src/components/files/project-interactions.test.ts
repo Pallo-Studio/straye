@@ -156,7 +156,7 @@ describe("project icons", () => {
     await act(() => vi.advanceTimersByTime(300_000));
     expect(host.querySelector("img")?.src).toBe("https://images.example.com/custom.png");
     await act(() => root.render(createElement(ProjectIcon, { name: "Acme", domain: "acme.com" })));
-    expect(host.querySelector("img")?.src).toContain("/api/project-icon?domain=acme.com");
+    expect(host.querySelector("img")?.src).toContain("/project-icon?domain=acme.com");
   });
   it("updates on a domain change, each refresh window, and on focus in a new window", async () => {
     vi.useFakeTimers();
@@ -165,7 +165,7 @@ describe("project icons", () => {
     await act(() => vi.advanceTimersByTime(300_000));
     expect(host.querySelector("img")?.src).not.toBe(first);
     await act(() => root.render(createElement(ProjectIcon, { name: "Acme", domain: "new-acme.com" })));
-    expect(host.querySelector("img")?.src).toContain("/api/project-icon?domain=new-acme.com");
+    expect(host.querySelector("img")?.src).toContain("/project-icon?domain=new-acme.com");
     const changed = host.querySelector("img")?.src;
     // Focus inside the same refresh window keeps the URL, so the browser's cached icon answers.
     vi.advanceTimersByTime(1000);
@@ -187,7 +187,7 @@ describe("project icons", () => {
   it("tries the resolver for nonstandard favicons, falls back to initials, then retries on refresh", async () => {
     vi.useFakeTimers();
     await act(() => root.render(createElement(ProjectIcon, { name: "Acme", domain: "acme.com" })));
-    expect(host.querySelector("img")?.src).toContain("/api/project-icon?domain=acme.com");
+    expect(host.querySelector("img")?.src).toContain("/project-icon?domain=acme.com");
     for (const candidate of [1, 2]) {
       await act(() => {
         host.querySelector("img")?.dispatchEvent(new Event("error"));
@@ -216,6 +216,6 @@ describe("project icons", () => {
     expect(host.querySelector("img")).toBeNull();
     expect(host.textContent).toBe("A");
     await act(() => vi.advanceTimersByTime(300_000));
-    expect(host.querySelector("img")?.src).toContain("/api/project-icon?domain=acme.com");
+    expect(host.querySelector("img")?.src).toContain("/project-icon?domain=acme.com");
   });
 });

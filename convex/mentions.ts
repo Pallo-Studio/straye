@@ -97,7 +97,7 @@ export const send = internalAction({
     const batch = await ctx.runMutation(internal.mentions.take, { userId });
     if (!batch) return null;
     const email = mentionEmail(batch.items);
-    await deliverLink("mention", { to: batch.to, ...email }, batch.items.map((item) => item.url).join(" "));
+    await deliverLink(ctx, "mention", { to: batch.to, ...email }, batch.items.map((item) => item.url).join(" "));
     return null;
   },
 });

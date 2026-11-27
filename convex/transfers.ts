@@ -11,7 +11,7 @@ import { deleteFileForGood } from "./purge";
 // Moving and copying files between workspaces, for controller admins (the controller). A move hands the file itself
 // to the other workspace: its doc, images and rooms are keyed by the file, not the workspace, so they stay put,
 // and only the rows that name a workspace change. A copy is a new file in the other workspace, filled from the
-// original room to room as Duplicate does (src/lib/server/rooms.ts cloneFrom), which also copies its images.
+// original's docs as Duplicate does (docClone.cloneFile); its images stay where they are and keep their URLs.
 
 const MAX_BATCH = 50;
 

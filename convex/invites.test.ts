@@ -15,17 +15,23 @@ afterEach(() => {
 
 const people = { "tamsin@straye.dev": "admin" } as const;
 
-/** Points Convex at a gateway that answers every email with `response`, and records what it was asked to send. */
+/**
+ * Points Convex at Cloudflare's email API, answering every email with `response`, and records what it was asked to
+ * send.
+ */
 function gateway(response: () => Response) {
-  vi.stubEnv("GATEWAY_URL", "https://gateway.test");
-  vi.stubEnv("INTERNAL_API_SECRET", "internal");
+  vi.stubEnv("CLOUDFLARE_EMAIL_ACCOUNT_ID", "acct");
+  vi.stubEnv("CLOUDFLARE_EMAIL_API_TOKEN", "token");
   const sent: { to: string; text: string }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    if (new URL(String(input)).pathname === "/api/internal/email") sent.push(JSON.parse(String(init?.body)));
+    if (new URL(String(input)).pathname === "/client/v4/accounts/acct/email/sending/send")
+      sent.push(JSON.parse(String(init?.body)));
     return response();
   });
   return sent;
 }
+
+const accepted = (messageId: string) => Response.json({ success: true, errors: [], result: { message_id: messageId } });
 
 async function admin() {
   const t = setup();
@@ -36,9 +42,9 @@ async function admin() {
 const tokenOf = (link: string) => link.split("/join/")[1] ?? "";
 
 describe("invite delivery", () => {
-  it("records a sent email with the gateway's message id", async () => {
+  it("records a sent email with the provider's message id", async () => {
     const { as } = await admin();
-    const sent = gateway(() => Response.json({ ok: true, messageId: "msg-123" }));
+    const sent = gateway(() => accepted("msg-123"));
     const [outcome] = await as.action(api.invites.create, { emails: ["dan@linewise.io"], role: "editor" });
     expect(outcome).toEqual({ email: "dan@linewise.io", result: "sent" });
     expect(sent.map((email) => email.to)).toEqual(["dan@linewise.io"]);
@@ -47,33 +53,38 @@ describe("invite delivery", () => {
     expect(invite?.delivery?.at).toBeGreaterThan(Date.now() - 60_000);
   });
 
-  it("records a failed send with the gateway's reason, and hands back the link", async () => {
+  it("records a failed send with the provider's reason, and hands back the link", async () => {
     const { as } = await admin();
-    gateway(() => Response.json({ ok: false, error: "E_RECIPIENT_REJECTED: mailbox unavailable" }, { status: 422 }));
+    gateway(() =>
+      Response.json(
+        { success: false, errors: [{ code: 10203, message: "email.sending.error.email.sending_disabled" }] },
+        { status: 403 },
+      ),
+    );
     const [outcome] = await as.action(api.invites.create, { emails: ["dan@linewise.io"], role: "editor" });
     expect(outcome).toMatchObject({ result: "not_sent", why: "failed" });
     expect(outcome?.link).toMatch(/\/join\//);
     const [invite] = await as.query(api.invites.list, {});
     expect(invite?.delivery).toMatchObject({
       status: "failed",
-      reason: "E_RECIPIENT_REJECTED: mailbox unavailable (422)",
+      reason: "email.sending.error.email.sending_disabled [10203] (403)",
     });
     expect(invite?.delivery?.messageId).toBeUndefined();
   });
 
-  it("records not configured when the gateway isn't set up, and says so on resend too", async () => {
+  it("records not configured when no email provider is set up, and says so on resend too", async () => {
     const { as } = await admin();
     const [outcome] = await as.action(api.invites.create, { emails: ["dan@linewise.io"], role: "editor" });
     expect(outcome).toMatchObject({ result: "not_sent", why: "not_configured" });
     const [invite] = await as.query(api.invites.list, {});
     expect(invite?.delivery).toMatchObject({
       status: "not_configured",
-      reason: "GATEWAY_URL and INTERNAL_API_SECRET not set.",
+      reason: "No email provider is set (SMTP_URL).",
     });
     if (!invite) throw new Error("expected an invite");
 
     // Once email works, a resend replaces the record with the new send.
-    gateway(() => Response.json({ ok: true, messageId: "msg-456" }));
+    gateway(() => accepted("msg-456"));
     expect(await as.action(api.invites.resend, { inviteId: invite._id })).toEqual({
       email: "dan@linewise.io",
       result: "sent",
@@ -83,7 +94,7 @@ describe("invite delivery", () => {
 
   it("copies a fresh link without emailing, and the old link stops working", async () => {
     const { as } = await admin();
-    const sent = gateway(() => Response.json({ ok: true, messageId: "msg-1" }));
+    const sent = gateway(() => accepted("msg-1"));
     await as.action(api.invites.create, { emails: ["dan@linewise.io"], role: "viewer" });
     const emailed = sent[0]?.text.match(/\/join\/([\w-]+)/)?.[1];
     if (!emailed) throw new Error("expected a join link in the email");
@@ -122,11 +133,11 @@ describe("invite delivery", () => {
 });
 
 describe("failureReason", () => {
-  it("reads the gateway's error out of its JSON body", () => {
-    expect(failureReason('/api/internal/email 422: {"ok":false,"error":"E_SENDER: not verified"}')).toBe(
-      "E_SENDER: not verified (422)",
+  it("reads a provider's error out of its JSON body", () => {
+    expect(failureReason('cloudflare 403: {"error":"email.sending.error.authentication.forbidden"}')).toBe(
+      "email.sending.error.authentication.forbidden (403)",
     );
-    expect(failureReason("/api/internal/email 502: Bad gateway")).toBe("Bad gateway (502)");
+    expect(failureReason("smtp 550: Mailbox unavailable")).toBe("Mailbox unavailable (550)");
     expect(failureReason("network: fetch failed")).toBe("network: fetch failed");
   });
 });

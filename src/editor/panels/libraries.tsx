@@ -46,13 +46,13 @@ function useTeamLibraries(): TeamLibrary[] | undefined {
   return useQuery(api.libraries.list, collab.member ? {} : "skip") as TeamLibrary[] | undefined;
 }
 
-async function roomFetch(store: EditorStore, path: string, init: RequestInit = {}): Promise<Response> {
-  const room = store.room;
-  if (!room) throw new Error("This file isn't connected. Reload and try again.");
-  const token = await room.token();
-  const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${token}`);
-  return fetch(`/api/rooms/${room.fileId}${path}`, { ...init, headers });
+type Room = NonNullable<EditorStore["room"]>;
+
+/** This file's library calls to Convex, with its room pass (set by the editor), or an error to show. */
+function libraryRoom(store: EditorStore): Required<Pick<Room, "latestLibrary" | "publishLibrary">> {
+  const { latestLibrary, publishLibrary } = store.room ?? {};
+  if (!latestLibrary || !publishLibrary) throw new Error("This file isn't connected. Reload and try again.");
+  return { latestLibrary, publishLibrary };
 }
 
 /** Detaches a library's instances on a paged file's pages this browser hasn't loaded, on the server. */
@@ -66,12 +66,9 @@ function detacher(store: EditorStore) {
   };
 }
 
-/** A library's latest published version, read through this file's room (this file's own with `/library`). */
+/** A library's latest published version, read with this file's room pass (this file's own with `own`). */
 async function fetchLatestLibrary(store: EditorStore, fileId: string, own = false): Promise<LibraryCopy> {
-  const response = await roomFetch(store, own ? "/library" : `/libraries/${encodeURIComponent(fileId)}`);
-  const body = (await response.json().catch(() => null)) as { library?: LibraryCopy; error?: string } | null;
-  if (!response.ok || !body?.library) throw new Error(body?.error ?? "The library didn't load. Try again.");
-  return body.library;
+  return libraryRoom(store).latestLibrary(own ? null : fileId);
 }
 
 /**
@@ -419,14 +416,8 @@ export function PublishDialog() {
     setBusy(true);
     try {
       const copy = buildLibrary(store.doc, { fileId, name: "", version: 0, publishedAt: 0 });
-      const response = await roomFetch(store, "/library", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ library: { nodes: copy.nodes, tokens: copy.tokens }, note }),
-      });
-      const body = (await response.json().catch(() => null)) as { version?: number; error?: string } | null;
-      if (!response.ok || !body?.version) throw new Error(body?.error ?? "Publishing didn't go through. Try again.");
-      store.notify?.(`Published version ${body.version}. The team can use it from Libraries.`);
+      const { version } = await libraryRoom(store).publishLibrary({ nodes: copy.nodes, tokens: copy.tokens }, note);
+      store.notify?.(`Published version ${version}. The team can use it from Libraries.`);
       close();
     } catch (error) {
       store.onError?.(error);

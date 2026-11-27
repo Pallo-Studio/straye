@@ -1,5 +1,9 @@
+// A project's icon from its website: GET <CONVEX_SITE_URL>/project-icon?domain=acme.com[&candidate=1] (http.ts)
+// reads the site's homepage head for its declared icons and redirects to one. Only public HTTPS names, checked
+// through DNS over HTTPS before every fetch (each redirect and each icon too), and only text/html pages, read up to
+// their </head>, so it can't be pointed at private addresses or made to download much.
 import { Parser } from "htmlparser2";
-import { projectDomain } from "../../../convex/lib/projectIdentity";
+import { projectDomain } from "./projectIdentity";
 
 const MAX_HTML = 128 * 1024;
 const MAX_REDIRECTS = 4;
@@ -169,7 +173,7 @@ export async function handleProjectIcon(
   }
   const cache =
     options.cache ?? (typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined);
-  const key = new URL(`/api/project-icon?domain=${encodeURIComponent(domain)}&candidate=${candidateIndex}`, request.url)
+  const key = new URL(`/project-icon?domain=${encodeURIComponent(domain)}&candidate=${candidateIndex}`, request.url)
     .href;
   let icon = await cache
     ?.match(key)
