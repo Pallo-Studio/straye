@@ -1,0 +1,140 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { PresenceState } from "~/lib/sync/presence-wire";
+import { type Peer, usePresence, usePresenceValue } from "../presence";
+import { type Rect, useEditor, useView } from "../store";
+
+// Everyone else on the canvas, in screen space like the rest of the overlay: their selections outlined in their
+// colour, agents' working frames with "is working" tags, and live cursors with name labels. Also reports this
+// person's pointer to the others.
+
+type Outline = { key: string; rect: Rect; color: string; label?: string };
+
+const EMPTY_PEERS: Peer[] = [];
+
+export function PeersLayer() {
+  const store = useEditor();
+  const presence = usePresence();
+  const peers = usePresenceValue((value) => value.peers, EMPTY_PEERS);
+  const camera = useView((view) => view.camera);
+  const pageId = useView((view) => view.pageId);
+  const tick = useView((view) => view.layoutTick);
+  const showCursors = useView((view) => view.settings.cursors);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [outlines, setOutlines] = useState<Outline[]>([]);
+
+  // This person's pointer, in world coordinates, for everyone else.
+  useEffect(() => {
+    const canvas = ref.current?.parentElement;
+    if (!canvas || !presence) return;
+    const move = (event: PointerEvent) => presence.setCursor(store.toWorld(event.clientX, event.clientY));
+    const leave = () => presence.setCursor(null);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerleave", leave);
+    return () => {
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerleave", leave);
+    };
+  }, [store, presence]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measures when the layout or camera moves.
+  useLayoutEffect(() => {
+    const next: Outline[] = [];
+    for (const peer of peers) {
+      const { state } = peer;
+      // Agents work across pages: the page their presence names is the one they touched last (in a paged file), and
+      // their nodes only measure on the page that shows them, so an agent's outlines are looked for on every page.
+      if (state.user.kind !== "agent" && state.page !== undefined && state.page !== pageId) continue;
+      const color = state.user.color;
+      const working = new Set(state.working?.nodeIds ?? []);
+      for (const id of working) {
+        const rect = store.rect(id);
+        if (rect) next.push({ key: `${peer.clientId}w${id}`, rect, color, label: `${state.user.name} is working` });
+      }
+      for (const id of state.selection ?? []) {
+        if (working.has(id)) continue;
+        const rect = store.rect(id);
+        if (rect) next.push({ key: `${peer.clientId}s${id}`, rect, color });
+      }
+    }
+    setOutlines((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
+  }, [peers, pageId, tick, store]);
+
+  const toScreen = (rect: Rect): Rect => ({
+    x: rect.x * camera.zoom + camera.x,
+    y: rect.y * camera.zoom + camera.y,
+    width: rect.width * camera.zoom,
+    height: rect.height * camera.zoom,
+  });
+
+  // A previewed version isn't where anyone else is.
+  if (presence && presence.store !== store) return <div ref={ref} hidden />;
+
+  return (
+    <div ref={ref} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+      {outlines.map((outline) => {
+        const rect = toScreen(outline.rect);
+        return (
+          <div
+            key={outline.key}
+            className="absolute"
+            style={{
+              left: rect.x - 0.75,
+              top: rect.y - 0.75,
+              width: rect.width + 1.5,
+              height: rect.height + 1.5,
+              boxShadow: `inset 0 0 0 1.5px ${outline.color}`,
+            }}
+          >
+            {outline.label && <WorkingTag label={outline.label} color={outline.color} />}
+          </div>
+        );
+      })}
+      {showCursors &&
+        peers.map((peer) =>
+          peer.state.page === pageId && peer.state.cursor ? (
+            <Cursor
+              key={peer.clientId}
+              state={peer.state}
+              x={peer.state.cursor.x * camera.zoom + camera.x}
+              y={peer.state.cursor.y * camera.zoom + camera.y}
+            />
+          ) : null,
+        )}
+    </div>
+  );
+}
+
+/** Board 5KS-0: a tag on the top right of the frame an agent is working on. */
+function WorkingTag({ label, color }: { label: string; color: string }) {
+  return (
+    <div
+      className="absolute -top-6 -right-px flex items-center gap-[5px] rounded-[5px] px-[7px] py-[3px] whitespace-nowrap"
+      style={{ background: color }}
+    >
+      <span className="size-1.5 shrink-0 animate-spin rounded-full border-[1.5px] border-white/90 border-t-transparent" />
+      <span className="text-[11px] leading-[14px] font-semibold text-white">{label}</span>
+    </div>
+  );
+}
+
+/** Board 5KY-0: an arrow in the person's colour and their name on a matching tag. */
+function Cursor({ state, x, y }: { state: PresenceState; x: number; y: number }) {
+  const color = state.user.color;
+  return (
+    <div
+      className="absolute top-0 left-0 flex flex-col gap-0.5 transition-transform duration-75 ease-linear will-change-transform"
+      style={{ transform: `translate(${x - 1.75}px, ${y - 1.2}px)` }}
+      data-peer-cursor={state.user.name}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" className="shrink-0" aria-hidden>
+        <path d="M3 2l18 8-8 2.5L10 21z" fill={color} stroke="#FFFFFF" strokeWidth="1.5" strokeLinejoin="round" />
+      </svg>
+      <div className="w-max translate-x-[10px] rounded-[5px] px-[7px] py-[2px]" style={{ background: color }}>
+        <span className="text-[11px] leading-[14px] font-semibold whitespace-nowrap text-white">
+          {state.user.name}
+          {state.user.guest && <span className="ml-1 font-normal opacity-80">Guest</span>}
+        </span>
+      </div>
+    </div>
+  );
+}

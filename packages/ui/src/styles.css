@@ -1,0 +1,227 @@
+/*
+ * Straye design tokens and base styles. Import after Tailwind in the app stylesheet:
+ *   @import "tailwindcss";
+ *   @import "@straye/ui/styles.css";
+ * Values come from the design system board (00 Design system): --color-* is light, the [data-theme="dark"] block
+ * below holds each token's dark twin. Names follow Tailwind v4 namespaces, so every token is also a utility.
+ */
+
+/* The components in this package use utilities too, so Tailwind has to scan them. */
+@source "./";
+
+/* `dark:` follows the resolved theme on <html>, not the device, so a person's choice wins. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --color-page: #ffffff;
+  --color-inset: #fafafa;
+  --color-tray: #f5f5f5;
+  --color-card: #ffffff;
+  --color-border: #ececec;
+  --color-border-strong: #e2e2e2;
+  --color-text: #1d1d1d;
+  --color-text-2: #6b6b6b;
+  --color-text-fade: #8a8a8a;
+  --color-text-3: #a1a1a1;
+  --color-body: #444444;
+  --color-accent: #296ff0;
+  --color-accent-hover: #1f5fd6;
+  --color-accent-light: #5e9beb;
+  --color-accent-tint: #eaf1fe;
+  --color-accent-text: #2159c0;
+  --color-accent-line: #d3e1fc;
+  --color-violet: #6d5bd0;
+  --color-line: rgb(35 35 35 / 0.14);
+  --color-line-strong: rgb(35 35 35 / 0.22);
+  --color-line-soft: rgb(35 35 35 / 0.08);
+  --color-control-top: #ffffff;
+  --color-control-bottom: #f7f7f7;
+  --color-control-highlight: #ffffff;
+  --color-shade-1: rgb(14 18 27 / 0.06);
+  --color-shade-2: rgb(14 18 27 / 0.16);
+  --color-canvas: #f4f4f5;
+  --color-canvas-dot: #d4d4d8;
+  --color-skeleton: #dcdcdf;
+  --color-skeleton-soft: #e4e4e7;
+  --color-hover: #f1f1f1;
+  --color-selected: #f5f8fe;
+  --color-selected-line: #ebeff7;
+  --color-dashed: #d4d4d8;
+  /* The auth screens' outer tray sits a step darker than --color-tray, with its own ring. */
+  --color-well: #f2f2f3;
+  --color-well-line: #e8e8ea;
+  --color-danger: #e5484d;
+  --color-danger-bg: #fdecec;
+  --color-danger-text: #b42318;
+  --color-alert: #c93a2e;
+  --color-alert-top: #e0574a;
+  --color-alert-deep: #b8332a;
+  --color-warn-bg: #fff8e6;
+  --color-warn-text: #7a5b00;
+  --color-warn-line: #f3e3b5;
+  /* Toasts, the batch bar and the command block are a dark chip on either theme. */
+  --color-toast: #1d1d1d;
+  --color-toast-text: #ededef;
+
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 40px;
+  --text-4xl: 56px;
+  --text-hero: 72px;
+
+  --tracking-ui: -0.02em;
+  --tracking-title: -0.03em;
+  --tracking-page: -0.035em;
+  --tracking-display: -0.045em;
+
+  --leading-tight: 1.02;
+  --leading-body: 1.45;
+
+  --radius-sm: 8px;
+  --radius-control: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+  --radius-pill: 999px;
+
+  --container-wrap: 1200px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Elevation: rings and low shadows, never blur-heavy. On dark the drop shadows give way to a real line. */
+  --shadow-ring: 0 0 0 1px var(--color-line-soft);
+  --shadow-field: 0 0 0 1px var(--color-line);
+  --shadow-focus: 0 0 0 1px var(--color-accent), 0 0 0 4px var(--color-accent-tint);
+  --shadow-error: 0 0 0 1px var(--color-danger), 0 0 0 4px var(--color-danger-bg);
+  /* A raised white plate: the active nav item, the active segment, cards inside trays. */
+  --shadow-plate: 0 0 0 1px var(--color-line-soft), 0 1px 2px var(--color-shade-1);
+  --shadow-inner: 0 0 0 1px var(--color-line-soft), 0 1px 2px var(--color-shade-1);
+  --shadow-popup:
+    0 0 0 1px var(--color-line-soft), 0 1px 2px var(--color-shade-1), 0 12px 32px -10px rgb(14 18 27 / 0.22);
+  --shadow-dialog: 0 0 0 1px var(--color-border), 0 24px 48px -12px rgb(14 18 27 / 0.24);
+  --shadow-chip: 0 12px 32px -10px rgb(14 18 27 / 0.4);
+  --shadow-secondary:
+    inset 0 1px 0 var(--color-control-highlight), 0 0 0 1px var(--color-line), 0 1px 2px var(--color-shade-1);
+  --shadow-secondary-hover:
+    inset 0 1px 0 var(--color-control-highlight), 0 0 0 1px var(--color-line-strong),
+    0 2px 6px -2px var(--color-shade-2);
+  --shadow-primary: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 0 0 1px var(--color-accent), 0 1px 2px rgb(14 18 27 / 0.24);
+  --shadow-danger:
+    inset 0 1px 0 rgb(255 255 255 / 0.2), 0 0 0 1px var(--color-alert-deep), 0 1px 2px rgb(14 18 27 / 0.24);
+  --shadow-auth-card: 0 0 0 1px rgb(35 35 35 / 0.08), 0 1px 2px rgb(35 35 35 / 0.04), 0 2px 4px rgb(35 35 35 / 0.03);
+  --shadow-logo-tile:
+    0 0 0 1px rgb(35 35 35 / 0.14), 0 1px 2px rgb(14 18 27 / 0.08), 0 6px 14px -6px rgb(14 18 27 / 0.14);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-page: #0b0b0c;
+    --color-inset: #111113;
+    --color-tray: #151517;
+    --color-card: #19191c;
+    --color-border: #26262a;
+    --color-border-strong: #313136;
+    --color-text: #ededef;
+    --color-text-2: #a1a1a8;
+    --color-text-fade: #8c8c93;
+    --color-text-3: #6c6c73;
+    --color-body: #c9c9ce;
+    --color-accent: #2f74f2;
+    --color-accent-hover: #4a87f5;
+    --color-accent-light: #6fa0f7;
+    --color-accent-tint: #13213d;
+    --color-accent-text: #8fb6ff;
+    --color-accent-line: #223a6b;
+    --color-violet: #7d6ce2;
+    --color-line: rgb(255 255 255 / 0.11);
+    --color-line-strong: rgb(255 255 255 / 0.19);
+    --color-line-soft: rgb(255 255 255 / 0.07);
+    --color-control-top: #222226;
+    --color-control-bottom: #1b1b1e;
+    --color-control-highlight: rgb(255 255 255 / 0.06);
+    --color-shade-1: rgb(0 0 0 / 0.4);
+    --color-shade-2: rgb(0 0 0 / 0.55);
+    --color-canvas: #101012;
+    --color-canvas-dot: #2b2b30;
+    --color-skeleton: #303035;
+    --color-skeleton-soft: #28282c;
+    --color-hover: #1e1e21;
+    --color-selected: #121a2c;
+    --color-selected-line: #1d2a47;
+    --color-dashed: #3a3a40;
+    --color-well: #151517;
+    --color-well-line: #26262a;
+    --color-danger: #f0585d;
+    --color-danger-bg: #2b1316;
+    --color-danger-text: #ff8f86;
+    --color-warn-bg: #221b09;
+    --color-warn-text: #e9c867;
+    --color-warn-line: #3b2f10;
+    --color-toast: #2a2a2f;
+
+    /* Recents dark: raised plates lose their drop shadow and take a full line instead, on the lifted face. */
+    --shadow-plate: 0 0 0 1px var(--color-line);
+    --shadow-inner: 0 0 0 1px var(--color-line-soft);
+    --shadow-popup: 0 0 0 1px var(--color-line), 0 12px 32px -10px rgb(0 0 0 / 0.6);
+    --shadow-dialog: 0 0 0 1px var(--color-border), 0 24px 48px -12px rgb(0 0 0 / 0.6);
+    --shadow-auth-card: 0 0 0 1px var(--color-line-soft);
+    --shadow-logo-tile: 0 0 0 1px var(--color-line);
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-page);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 18px;
+    letter-spacing: var(--tracking-ui);
+    -webkit-font-smoothing: antialiased;
+    font-synthesis: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* The lifted face of secondary controls: white fading to near-white, or its dark twin. */
+@utility bg-control {
+  background-image: linear-gradient(180deg, var(--color-control-top), var(--color-control-bottom));
+}
+
+/* The primary blue face: a top-to-bottom oklab gradient. */
+@utility bg-primary {
+  background-image: linear-gradient(in oklab 180deg, oklab(68.3% -0.033 -0.131) 0%, oklab(57.5% -0.031 -0.204) 60%);
+}
+
+@utility bg-danger-face {
+  background-image: linear-gradient(in oklab 180deg, oklab(63.4% 0.153 0.083) 0%, oklab(56% 0.159 0.088) 60%);
+}
+
+/* Raised plate: the active nav item and segment. White on light, the lifted control face on dark. */
+@utility bg-plate {
+  background-color: var(--color-control-top);
+}
+
+/* Missing imagery: a designed placeholder, never a fake. */
+@utility hatch {
+  background-color: var(--color-inset);
+  background-image: repeating-linear-gradient(135deg, var(--color-border) 0 1px, transparent 1px 10px);
+}

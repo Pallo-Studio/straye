@@ -1,0 +1,52 @@
+Straye
+Copyright 2026 Pallo Studio
+
+Straye began as a fork of Pallo Canvas (Copyright 2026 Pallo Studio). Everything outside ee/ is licensed under the
+GNU Affero General Public License, version 3 (LICENSE). The ee/ directory is licensed separately (ee/LICENSE).
+
+This product includes third-party software:
+
+Paper Shaders (@paper-design/shaders, @paper-design/shaders-react)
+https://github.com/paper-design/shaders
+Licensed under the Apache License, Version 2.0.
+Its NOTICE reads:
+
+    Paper Shaders
+    Copyright 2026 Paper
+
+    Powered by Paper Shaders:
+    https://shaders.paper.design
+
+Straye draws the library's fragment and vertex shaders with its own WebGL2 renderer. The mesh gradient's
+fragment shader is used with one change: each colour spot's position is read from a uniform (u_points), so spots can
+be placed by hand (packages/doc/src/shader.ts).
+
+Mediabunny (mediabunny)
+https://github.com/Vanilagy/mediabunny
+Licensed under the Mozilla Public License, Version 2.0, used unmodified. Its source is available at the address above.
+
+Lucide (lucide-static, icon data in src/lib/icons/data/lucide.json)
+https://github.com/lucide-icons/lucide
+Licensed under the ISC License: Copyright (c) 2026 Lucide Icons and Contributors. Permission to use, copy, modify,
+and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies. The icons derived from Feather are also under the
+MIT License, Copyright (c) 2013-present Cole Bemis. The icon geometry is used unmodified; scripts/icon-data.ts only
+repacks it.
+
+Hugeicons free set (@hugeicons/core-free-icons, icon data in src/lib/icons/data/hugeicons.json)
+https://github.com/hugeicons/hugeicons-react
+Licensed under the MIT License, Copyright (c) 2025 Hugeicons. Coordinates are rounded to three decimals and each
+element's stroke colour moves to the root SVG (scripts/icon-data.ts); the shapes are otherwise unmodified.
+
+open-pencil (Figma kiwi schema in src/editor/figma/fig.kiwi)
+https://github.com/open-pencil/open-pencil
+Licensed under the MIT License, Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors. Permission is hereby
+granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal
+in the Software without restriction, subject to the condition that the above copyright notice and this permission
+notice are included in all copies or substantial portions of the Software. The schema is used as published, with a
+provenance comment added at its top.
+
+Geist and Geist Mono (@fontsource-variable/geist, @fontsource-variable/geist-mono)
+https://github.com/vercel/geist-font
+Copyright 2024 The Geist Project Authors. Licensed under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org). The fonts are bundled unmodified.

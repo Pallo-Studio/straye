@@ -1,0 +1,151 @@
+/* eslint-disable */
+/**
+ * Generated `api` utility.
+ *
+ * THIS CODE IS AUTOMATICALLY GENERATED.
+ *
+ * To regenerate, run `npx convex dev`.
+ * @module
+ */
+
+import type * as accessKeys from "../accessKeys.js";
+import type * as agentGrants from "../agentGrants.js";
+import type * as auth from "../auth.js";
+import type * as comments from "../comments.js";
+import type * as emails_invite from "../emails/invite.js";
+import type * as emails_layout from "../emails/layout.js";
+import type * as emails_mention from "../emails/mention.js";
+import type * as emails_resetPassword from "../emails/resetPassword.js";
+import type * as favorites from "../favorites.js";
+import type * as files from "../files.js";
+import type * as folders from "../folders.js";
+import type * as fonts from "../fonts.js";
+import type * as guests from "../guests.js";
+import type * as http from "../http.js";
+import type * as icons from "../icons.js";
+import type * as invites from "../invites.js";
+import type * as lib_access from "../lib/access.js";
+import type * as lib_crypto from "../lib/crypto.js";
+import type * as lib_delivery from "../lib/delivery.js";
+import type * as lib_emailContract from "../lib/emailContract.js";
+import type * as lib_env from "../lib/env.js";
+import type * as lib_events from "../lib/events.js";
+import type * as lib_features from "../lib/features.js";
+import type * as lib_files from "../lib/files.js";
+import type * as lib_fontMeta from "../lib/fontMeta.js";
+import type * as lib_fontToken from "../lib/fontToken.js";
+import type * as lib_gateway from "../lib/gateway.js";
+import type * as lib_grants from "../lib/grants.js";
+import type * as lib_invites from "../lib/invites.js";
+import type * as lib_keys from "../lib/keys.js";
+import type * as lib_oauth from "../lib/oauth.js";
+import type * as lib_people from "../lib/people.js";
+import type * as lib_projectIdentity from "../lib/projectIdentity.js";
+import type * as lib_roomToken from "../lib/roomToken.js";
+import type * as lib_teams from "../lib/teams.js";
+import type * as lib_text from "../lib/text.js";
+import type * as lib_thumbnails from "../lib/thumbnails.js";
+import type * as libraries from "../libraries.js";
+import type * as mcp from "../mcp.js";
+import type * as members from "../members.js";
+import type * as mentions from "../mentions.js";
+import type * as onboarding from "../onboarding.js";
+import type * as organisations from "../organisations.js";
+import type * as projectImages from "../projectImages.js";
+import type * as purge from "../purge.js";
+import type * as rooms from "../rooms.js";
+import type * as sharing from "../sharing.js";
+import type * as teams from "../teams.js";
+import type * as transfers from "../transfers.js";
+import type * as versions from "../versions.js";
+import type * as workspaces from "../workspaces.js";
+
+import type {
+  ApiFromModules,
+  FilterApi,
+  FunctionReference,
+} from "convex/server";
+
+declare const fullApi: ApiFromModules<{
+  accessKeys: typeof accessKeys;
+  agentGrants: typeof agentGrants;
+  auth: typeof auth;
+  comments: typeof comments;
+  "emails/invite": typeof emails_invite;
+  "emails/layout": typeof emails_layout;
+  "emails/mention": typeof emails_mention;
+  "emails/resetPassword": typeof emails_resetPassword;
+  favorites: typeof favorites;
+  files: typeof files;
+  folders: typeof folders;
+  fonts: typeof fonts;
+  guests: typeof guests;
+  http: typeof http;
+  icons: typeof icons;
+  invites: typeof invites;
+  "lib/access": typeof lib_access;
+  "lib/crypto": typeof lib_crypto;
+  "lib/delivery": typeof lib_delivery;
+  "lib/emailContract": typeof lib_emailContract;
+  "lib/env": typeof lib_env;
+  "lib/events": typeof lib_events;
+  "lib/features": typeof lib_features;
+  "lib/files": typeof lib_files;
+  "lib/fontMeta": typeof lib_fontMeta;
+  "lib/fontToken": typeof lib_fontToken;
+  "lib/gateway": typeof lib_gateway;
+  "lib/grants": typeof lib_grants;
+  "lib/invites": typeof lib_invites;
+  "lib/keys": typeof lib_keys;
+  "lib/oauth": typeof lib_oauth;
+  "lib/people": typeof lib_people;
+  "lib/projectIdentity": typeof lib_projectIdentity;
+  "lib/roomToken": typeof lib_roomToken;
+  "lib/teams": typeof lib_teams;
+  "lib/text": typeof lib_text;
+  "lib/thumbnails": typeof lib_thumbnails;
+  libraries: typeof libraries;
+  mcp: typeof mcp;
+  members: typeof members;
+  mentions: typeof mentions;
+  onboarding: typeof onboarding;
+  organisations: typeof organisations;
+  projectImages: typeof projectImages;
+  purge: typeof purge;
+  rooms: typeof rooms;
+  sharing: typeof sharing;
+  teams: typeof teams;
+  transfers: typeof transfers;
+  versions: typeof versions;
+  workspaces: typeof workspaces;
+}>;
+
+/**
+ * A utility for referencing Convex functions in your app's public API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = api.myModule.myFunction;
+ * ```
+ */
+export declare const api: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "public">
+>;
+
+/**
+ * A utility for referencing Convex functions in your app's internal API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = internal.myModule.myFunction;
+ * ```
+ */
+export declare const internal: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "internal">
+>;
+
+export declare const components: {
+  betterAuth: import("../betterAuth/_generated/component.js").ComponentApi<"betterAuth">;
+};

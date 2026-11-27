@@ -1,0 +1,16 @@
+node_modules
+dist
+.wrangler
+.tanstack
+.output
+.vinxi
+.env
+.env.local
+.env*.local
+.dev.vars
+*.log
+.DS_Store
+.claude/
+.convex-tmp
+.gstack
+.convex

@@ -1,0 +1,393 @@
+# Environment
+
+## Deployments
+
+| | Convex | App |
+|---|---|---|
+| Dev | your dev deployment (`bunx convex dev`) | `bun run dev` on http://localhost:5174 |
+| Prod | your prod deployment | the static app and API on your domain |
+
+`.env.local` points the app at the dev deployment (`VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`). Vite bakes the Convex
+URLs into the client bundle, so a production build must be given the prod URLs explicitly:
+
+```bash
+bunx convex deploy -y
+VITE_CONVEX_URL=https://<prod>.convex.cloud VITE_CONVEX_SITE_URL=https://<prod>.convex.site bun run deploy
+```
+
+## Convex env vars
+
+Set with `bunx convex env set NAME value` (add `--prod` for production).
+
+| Name | Dev | Prod | Powers |
+|---|---|---|---|
+| `BETTER_AUTH_SECRET` | random | random, different | Session signing |
+| `ADMIN_EMAILS` | `you@example.com,teammate@example.com` | same | Who `/setup` can bootstrap as admin |
+| `SITE_URL` | `http://localhost:5174` | `https://app.straye.dev` | Passkey origin, links in emails |
+| `GATEWAY_URL` | unset on purpose | `https://app.straye.dev` | Where Convex sends email through the Worker. Unset on dev, so sign-in, invite and reset links print to `bunx convex logs` instead of landing in a real inbox. Point it at a deployed Worker to test real delivery from dev. |
+| `INTERNAL_API_SECRET` | shared | shared | Bearer secret between Convex and the Worker |
+| `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room tokens (`rooms.token`) and font passes (`fonts.pass`, a separate HMAC domain so neither passes as the other); the Worker checks them before opening a file's sync socket or taking an upload |
+
+## Worker
+
+- `INTERNAL_API_SECRET`: `.dev.vars` locally (gitignored), `wrangler secret put INTERNAL_API_SECRET` in production. It must match both Convex deployments. Pipe it from Bash with `printf '%s'`: Windows PowerShell 5.1 adds a BOM when piping, and the Worker then rejects every call with 401.
+- `EMAIL`: Cloudflare Email Sending, sender `hello@straye.dev`.
+- `ROOM_TOKEN_SECRET`: `.dev.vars` locally, `wrangler secret put ROOM_TOKEN_SECRET` in production. Must equal the Convex deployment's value (dev with dev, prod with prod), or every file opens offline. Pipe it from Bash with `printf '%s'` for the same BOM reason.
+- `CONVEX_SITE_URL`: where file rooms report edits (`/rooms/edited`) and thumbnails (`/rooms/thumbnail`). A plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
+- `FILES`: R2 bucket `straye`. Uploaded images live under `assets/<fileId>/`, thumbnails under `thumbnails/<fileId>/`, files the MCP `export` tools make under `exports/<fileId>/` (served as downloads), team fonts under `fonts/<teamId>/`, all served by `/api/assets/<key>`. Version snapshots (plain JSON, `packages/doc/src/snapshot.ts`) live under `snapshots/<fileId>/`, read only through `/api/rooms/<fileId>/versions/<key>` with a pass for that file. Published library versions (components and tokens, plain JSON) live under `libraries/<fileId>/`, written once by `POST /api/rooms/<fileId>/library` and read through `GET /api/rooms/<usingFileId>/libraries/<fileId>` (see Components below).
+- Export download links are signed and last an hour: the `filePath` an `export` or `export_combined_pdf` call returns is `/api/assets/exports/<fileId>/<key>?expires=<ms>&sig=<hmac>`, signed with `ROOM_TOKEN_SECRET` under an "export" label (`src/lib/server/export-links.ts`). Without a valid, unexpired signature the route answers 403, so an export is not public to whoever learns its key; export again for a fresh link. Uploaded images, thumbnails and fonts stay plain capability URLs, because the canvas and dashboard load them in `<img>` and `@font-face`.
+- Exports are one-off downloads, so an R2 lifecycle rule deletes everything under `exports/` 7 days after it was written. It is bucket configuration, not code, so set it once per bucket (not yet applied to production):
+
+  ```sh
+  bunx wrangler r2 bucket lifecycle add straye expire-exports exports/ --expire-days 7 -y
+  bunx wrangler r2 bucket lifecycle list straye
+  ```
+
+  The local emulator keeps no lifecycle rules, so exports made in dev stay in `.wrangler/state` until you clear it.
+- `FILE_SHELL` and `PAGE_ROOM`: Durable Object namespaces (SQLite storage). A file's shell room holds its shell doc and presence; one page room per page holds that page's Yjs doc and sockets.
+- `BROWSER`: Cloudflare Browser Rendering (`"browser": { "binding": "BROWSER" }`). Draws nodes for the MCP tools `get_screenshot`, `export`, `export_combined_pdf` and `get_fill_image`. Needs Browser Rendering on the Cloudflare account (Workers Paid). Locally, `bun run dev` launches a Chromium on this machine for the same binding (downloaded on first use), so it can load localhost URLs. Chromium's printToPDF never answers under the local emulator, so local PDFs come out as pictures of the nodes (the tool result says so); production prints vector PDFs.
+
+## MCP server
+
+`POST /mcp` on the app (http://localhost:5174/mcp locally, https://app.straye.dev/mcp in production) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below): 54 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
+
+```sh
+# Sign in with your Straye account (then /mcp, Authenticate, in Claude Code)
+claude mcp add --transport http straye https://app.straye.dev/mcp
+# Or an access key, for CI and anything that can't open a browser
+claude mcp add --transport http straye https://app.straye.dev/mcp --header "Authorization: Bearer <key>"
+```
+
+- A key acts as the person who made it, with the role they had then, narrowed to their current role: a viewer's key lists and runs only the read tools. Keys are stored as SHA-256 and checked on every request and every tool call, so revoking one stops it at its next call.
+- The Worker reaches Convex through `POST <CONVEX_SITE_URL>/mcp/op` with `INTERNAL_API_SECRET` (file and team data, key checks, usage counts). Node, page and token tools run in the room of the page they target (`src/lib/server/paged-mcp.ts`), so open editors see changes live.
+- Screenshots and exports load `GET /api/render/<fileId>?token=...`, a page drawn from the live doc. The token is signed with `ROOM_TOKEN_SECRET` (under its own "render" label), names one file and lasts a minute.
+- The editor reports each person's open file, page and selection to Convex (`mcp.focus`), which is "the file the user is looking at" for tools called without a `fileId`, and what `get_selection` returns.
+- No new env vars or secrets: the MCP server uses `INTERNAL_API_SECRET`, `ROOM_TOKEN_SECRET` and `CONVEX_SITE_URL` as they are. `scripts/mcp-call.ts` calls tools from a real MCP client for testing: `bun scripts/mcp-call.ts <key> '[["list_files",{}]]'`.
+
+### Sign in with your Straye account (OAuth)
+
+MCP clients can connect without a key, per the MCP authorization spec. The authorization server is Better Auth's OAuth provider plugin (`@better-auth/oauth-provider`) inside the Convex Better Auth component, configured in `convex/auth.ts`. Its endpoints are `/api/auth/oauth2/*` (register, authorize, token, revoke, introspect, consent), reached through the app's `/api/auth` proxy like the rest of Better Auth, so the issuer is `<SITE_URL>/api/auth`.
+
+- Discovery: a request to `/mcp` without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="canvas offline_access"` (plus `error="invalid_token"` when a token was sent, which is what makes a client refresh). The Worker serves the protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp` and at the root path, and relays the authorization server metadata (RFC 8414) from Convex at `/.well-known/oauth-authorization-server/api/auth` and the root path (`src/lib/server/mcp/oauth.ts`).
+- Registration is dynamic and open (RFC 7591, public clients, no secret), PKCE with S256 is required, scopes are `canvas` and `offline_access` (refresh tokens), and the only valid `resource` (RFC 8707) is `<SITE_URL>/mcp`. Access tokens last an hour, refresh tokens 30 days and rotate on every use.
+- The authorize request lands on `/sign-in` when signed out and then on the consent screen, `/oauth/consent`, which shows the app, the team, the person's role, what the agent will be able to do, the name it will show up under, and where it sends the browser back to. `src/lib/oauth-query.ts` carries the signed request through both pages.
+- Tokens are opaque (`pc_at_` and `pc_rt_` prefixes) and stored in the component's `oauthAccessToken` and `oauthRefreshToken` tables as SHA-256 of the whole token, the same hash access keys use, so the Worker hashes whatever bearer it gets and `convex/lib/keys.ts` finds it in either table. A consent (`oauthConsent`) records the team the person was on when they approved it as its `referenceId`; someone on no team can't approve anything.
+- Each connection becomes an `agentGrants` row on its first MCP request: the agent's name ("Claude Code for Tamsin": the client's registered name without a trailing bracketed server name, then the person's first name), its tool call count and last use. It edits, resolves comments and shows up in presence as `agent:<agentGrantId>`, and its calls count in `mcpUsage` and "Tool calls this week".
+- It acts with the person's role as it is at each call: demote them to viewer and it lists and runs only the read tools from the next request. (An access key, by contrast, never exceeds the role it was made with.)
+- Revocation: Disconnect on the Agents page (your own, or anyone's for an admin), removing the member, or deleting the team deletes the tokens and the consent in the component and marks the grant revoked, so the next call gets `401`, the refresh fails, and reconnecting means approving again. Clients can also revoke their own tokens at `/api/auth/oauth2/revoke`.
+- OAuth works on SITE_URL's origin only (the token audience and the issuer are built from it); on another hostname for the same Worker, use an access key.
+- No new env vars. New tables: `agentGrants` (app), and `oauthClient`, `oauthAccessToken`, `oauthRefreshToken`, `oauthConsent` in the Better Auth component. `mcpUsage` rows now carry either `keyId` or `grantId`.
+- Testing: `bun scripts/mcp-oauth.ts connect` signs in with the MCP SDK's own OAuth client (as `MCP_EMAIL` with `MCP_PASSWORD`, or with `--browser` to approve in a real browser), then `call '[["list_files",{}]]'` and `refresh` use the saved session. Set `MCP_URL` and `MCP_OAUTH_STORE`.
+
+## Live files
+
+The editor opens `wss://<site>/api/rooms/<fileId>?token=...` with a token from the `rooms.token` Convex action (10 minutes, fetched again on every reconnect). An open socket sends the room a fresh token over the socket 90 seconds before its current one runs out, and at once when the person's role changes (the page follows `auth.me` live); the room takes the role from the latest token and closes a socket whose token expired (code 4401), so a demoted editor's writes stop straight away and a client that stops renewing is cut off within ten minutes. The room hands the doc to the browser, stores every update in SQLite, compacts the log into a snapshot every 200 updates, drops writes from viewers (telling the browser when one held a real change, so it throws its copy and IndexedDB away and loads the room's), and posts the latest editor and time to Convex at most every 10 seconds. The browser also keeps the doc in IndexedDB (`straye-file-<fileId>`), so a reload paints before the socket is up.
+
+## Presence, versions and sharing (milestones 3 and 5)
+
+- Browsers ping their room socket every 30 s; the room closes a socket silent for 3 minutes (4408) and doesn't count
+  it as anyone in the file meanwhile (`src/lib/server/liveness.ts`), so a sleeping laptop can't block the version
+  saved when the last person leaves, or the cleanup of unused video uploads.
+- Presence (cursors, selections, viewports, agents' working nodes) is y-protocols awareness on the same socket. The room relays it and never stores people's presence; the name and id come from the room pass, not the browser. The MCP server shows each agent through the file's shell room, named after its access key, in violet, with a working frame on every artboard it touched in the last 40 seconds (`src/lib/server/mcp/working.ts`). Its edits carry the transaction origin `{ userId: "agent:<accessKeyId>" }`, so versions and Recents credit the key.
+- Versions: the room saves a snapshot to R2 every 10 minutes while edits happen, when the last socket leaves, and when someone names a version (`POST /api/rooms/<fileId>/versions`, editors). It records each in Convex's `versions` table through `POST <CONVEX_SITE_URL>/rooms/snapshot` with `INTERNAL_API_SECRET`.
+- Permanent delete (`files.remove`, and deleting a team) removes the file's Convex rows at once and queues a row in `purges`; an action calls the Worker's `POST /api/internal/files/purge` through the gateway, which deletes `assets/`, `thumbnails/`, `snapshots/` and `exports/<fileId>/` from R2 and wipes the file's shell and page rooms (sockets closed, `deleteAll`). With GATEWAY_URL unset (dev), purges wait with status `waiting`; `bunx convex run purge:replay` runs them once the gateway is reachable.
+- @mentions email the mentioned member through the same delivery path, batched per person over 60 seconds, with a link to `/file/<id>#comment-<threadId>`. On dev (GATEWAY_URL unset) the link prints to `bunx convex logs`.
+- Share links are `/f/<slug>`. A file's own access (team, or anyone with the link) overrides the team default; Scratchpads default to team. Link visitors get a viewer room pass for an `anon:` id from `sharing.publicToken`. Turning a link off closes open anonymous sockets through `POST /api/internal/files/close-visitors` on the gateway; with GATEWAY_URL unset (dev) they last until their pass expires (10 minutes).
+- No new env vars or secrets.
+
+## Workspaces and organisations
+
+A team is a workspace. The controller team is the **controller** (`teams.kind = "controller"`; teams from before kinds
+were recorded count as controllers, and `/setup` makes the first team one). Every other team is a **client**
+workspace (`kind = "client"`, `managedBy` the controller), made by a controller admin from Team settings,
+Organisations.
+
+- An account belongs to any number of workspaces (one `members` row each) and works in one at a time, remembered in
+  `workspaceChoices`. `lib/access.ts getAccess` reads that choice, so every query follows it and URLs don't change.
+  The sidebar's workspace row switches; `/file/<id>` switches to the file's workspace itself
+  (`workspaces.switchToFile`), as does a share link for a member of that workspace.
+- Controllers (`getController`: admins of a controller team, wherever they're working) create, rename, pause and
+  delete client workspaces, enter any of them (a `pinned` admin membership, which the client's own admins can't
+  remove or demote), and manage a client's members and invites from the controller's side: `members.changeRole`,
+  `members.remove`, `invites.create|resend|copyLink|revoke|list` take an optional `teamId` (lib/access.ts
+  `orgAccess`).
+- Paused (`suspendedAt`) or waiting for deletion (`deleteAt`): the workspace's own members get `code: "paused"`
+  from every call and see the paused screen; pinned controller staff still get in. Nothing in the workspace
+  changes and its sites keep serving. Deletion runs `DELETE_GRACE_MS` (30 days) after it is scheduled, through
+  `organisations.purge`, which does nothing if the deletion was cancelled or rescheduled meanwhile.
+- `events` records what controllers and admins did (organisation created, paused, members changed, invites sent),
+  shown as Activity on the Organisations page.
+- No new env vars or secrets. Existing deployments need no data step: the one team they have reads as the controller.
+
+### Moving and copying files between workspaces
+
+controller admins get **Move to organisation** and **Copy to organisation** in a file's menu on the dashboard
+(`convex/transfers.ts`), between the controller's own workspace and any client organisation not being deleted.
+
+- **Move** changes the file's workspace and the rows that name it: versions, comment threads, library rows and the
+  site. Its doc, rooms and R2 objects are keyed by the file, so nothing on Cloudflare moves. It lands at the top of
+  Files. Guest grants on it, shares of it as a Straye library, and Recents and favorites of people not on the new
+  workspace are dropped. People on the old workspace keep an open socket until their room pass renews, at most ten
+  minutes. Comment and history authors who aren't on the new workspace keep their names (`lib/people.ts`).
+- **Copy** makes new files in the other workspace and fills them from the originals through the Worker's clone
+  route, images included, without comments or history. A controller admin not yet on either workspace is placed there
+  as controller staff first, without switching their workspace.
+- Room passes (`rooms.token`) now follow membership of the file's own workspace rather than the one the person is
+  working in (`lib/access.ts accessForFile`), which is what lets a copy read one workspace and write another.
+- Fonts uploaded to the old workspace don't come along; libraries the file used keep working from the copy in its
+  doc but stop offering updates.
+
+### What a client workspace may do
+
+From an organisation's "Settings and sharing" (`organisations.settings`, `setFeatures`, `setShare`):
+
+- **Features** (`teams.features`, read through `lib/features.ts`): publishing (default off for clients), agents and
+  font uploads (default on). Controllers have everything. Pinned controller staff publish and upload fonts in a client
+  workspace whatever its settings; agents follow the workspace for everyone. `auth.me` returns `team.can`, which
+  the app uses to hide Publish, the Agents tab and font uploads. The server refuses regardless: site saves and the
+  Worker's site operations, access keys, MCP calls (`lib/keys.ts`), OAuth consent and font passes.
+- **Seats** (`teams.seatLimit`): members plus live member invites, not guests or pinned staff. Checked when inviting,
+  joining and making a guest a member. Absent means no limit.
+- **Shared libraries and fonts** (`teamShares`): a controller library or font family shared into a client workspace
+  shows in its Libraries panel and font picker, read only. `libraries.readable` lets the client's files read a
+  shared library through the Worker. Deleting the library, the family's last face or either team drops the share.
+
+### Guests
+
+A **guest** (role `guest`, below viewer) is someone from outside a workspace who sees only what was shared with
+them: a project or folder (everything in it and below it, now and later) or a single file, recorded in `grants`
+with an optional end date (30 or 90 days). Editors and admins share from a folder's Share button or a file's share
+dialog (`guests.share`): an address already a guest gets the grant at once, a new address gets a guest invite and
+the grant when they join, a member already sees it.
+
+- `lib/files.ts visibleFile` limits guests to their live grants and never shows them archived files or Scratchpads,
+  so every function built on `requireFile` follows. Functions guests may call use `guestQuery` / `guestMutation`:
+  opening a file, its comments, version history, fonts, libraries and site status. Everything else stays
+  `memberQuery` and refuses them.
+- Guests get a viewer room pass, have no Scratchpad, never see members' addresses (`peopleOf` with `hideEmails`,
+  `members.mentionable`), can't connect agents (`lib/keys.ts`), and land on their own "Shared with you" page instead
+  of the dashboard. Their comments, cursors and avatars carry a Guest badge.
+- The Members page lists guests apart, with what each can see, and makes a guest a member (their grants go, since
+  they now see everything) or removes them.
+
+## Components and team libraries
+
+Components are built on Straye's HTML and flex nodes (`packages/doc/src/components.ts`): a main component is a frame
+with a `component` definition, an instance is a frame with `componentId` and an `overrides` Y.Map and no stored
+children. Reads expand an instance into its main's layers live, under virtual ids `<instanceId>;<layerId>` (one more
+segment per nested instance). Overrides are keyed by the main's layer ids, one Y.Map key per layer and property, so they
+survive edits to the main and two people's concurrent overrides merge. Variants are mains inside a `componentSet`
+frame; component properties (text, boolean, instance swap) are stored as overrides on the layers they drive.
+Slots are frames in a main marked `slot`: an instance fills one with its own real nodes, stored as the instance's
+children with `slotOf` set to the slot's key, so they survive main edits; reads show them under the slot's virtual id.
+
+- Team libraries: an editor publishes from the file menu (Publish library…). The editor builds the version from its
+  doc, `POST /api/rooms/<fileId>/library` (room pass, editors only) stores it in R2 under `libraries/<fileId>/` and
+  records it in Convex through `POST <CONVEX_SITE_URL>/rooms/library` (`INTERNAL_API_SECRET`). Files add a library
+  from Libraries (file menu or the Assets tab); `GET /api/rooms/<fileId>/libraries/<libraryFileId>` serves its latest
+  version after Convex (`/rooms/library-read`) confirms both files are on one team. Publish reads the file's own last version through `GET /api/rooms/<fileId>/library` (editors) to name the components the new one removes. The using file keeps a copy of
+  that version in its doc (the `libraries` Y.Map), so instances render offline and only change when someone accepts
+  an update from the banner; overrides are kept because a library's node ids are stable between versions.
+- New Convex tables: `libraries` (a file's latest published version) and `libraryVersions` (every version), both
+  deleted with the file (`purge.ts`); R2's `libraries/<fileId>/` goes in the file's purge. Query: `libraries.list`.
+- MCP tools beyond the 35 core tools: `list_components`, `create_component`, `create_instance`,
+  `set_instance_overrides`, `set_slots`, `detach_instance` (`src/lib/server/mcp/component-tool-definitions.ts`). The
+  core tools handle instances: get_tree_summary and get_children list their layers, update_styles and set_text_content
+  on those layers write overrides, get_jsx returns React function components, and write_html into an instance is
+  refused with what to do.
+- Copy as JSX and Tailwind write one function component per main (a set becomes one component picking its variant
+  from props), with props for what the instances override.
+- No new env vars or secrets.
+
+## Prototyping
+
+Figma's prototyping on Straye's nodes (`packages/doc/src/prototype-model.ts`, `prototype.ts`). Every value is a plain
+field on a node, stored whole like layout guides, so undo, sync, snapshots, versions, copy and paste carry it:
+`interactions` (trigger: click, hover, press, afterDelay, key; actions: navigate, back, openOverlay, swapOverlay,
+closeOverlay, scrollTo, openUrl, changeTo; transitions: instant, dissolve, smartAnimate, moveIn, moveOut, push,
+slideIn, slideOut, with easing and duration; overlay position, background and close on outside click) on any node,
+`scroll` (fixed or sticky while scrolling, overflow scrolling inside frames) on any node, and `flowStart` and
+`presentation` (device, backdrop) on top-level frames. Destinations are checked against the file: frames on the same
+page, scroll targets in the same frame, variants of the instance's own set. Instances inherit their main's
+interactions by trigger, which is how a hover variant on a button main works in every instance; copies retarget
+interactions that pointed inside what was copied.
+
+- Editor: the inspector's Design and Prototype tabs (Alt 8, Alt 9), the interaction popover, a States section that
+  wires hover and pressed to variants, noodles on the canvas, the link handle and the L tool, and the flow list.
+  UI state lives in `src/editor/prototype/state.ts`, one per EditorStore.
+- Present mode (Ctrl Alt Enter, or the play button in the top bar): `src/editor/prototype/player/`. It plays a fork of
+  the live Y.Doc that applies every live update but keeps its own changes (variant states) local; restart drops the
+  fork. Frames render through the canvas's NodeView, so shaders animate. Keys: R restarts, Left and Right step through
+  flows, Esc closes an overlay and then the player, C comments (members). A misclick lights up the hotspots.
+- Shared prototypes: `/proto/<slug>?page=<pageId>&frame=<frameId>` reuses the file's share slug and the same
+  `sharing.resolve` and `sharing.publicToken` as `/f/<slug>`: signed out it plays read only while link sharing is on,
+  and turning sharing off stops it; members play on their own room pass and can comment while presenting. Share
+  dialog and player bar copy the link ("Share prototype").
+- Copy as React, Tailwind and get_jsx keep what maps (`packages/doc/src/prototype-code.ts`): navigate becomes
+  `<a href="/page-name">` (Home is `/`), openUrl a link, scrollTo an anchor, back an onClick, a layer holding links an
+  onClick navigation, hover variants CSS hover styles (Tailwind `hover:` classes, or a generated stylesheet for inline
+  styles) with their transition, fixed layers `position: sticky`. A comment at the top names what was left out. Copy
+  as HTML on a whole page does the same in HTML: links, onclick handlers, hover rules in the head's stylesheet and the
+  left out list as a comment; Copy as HTML on layers stays plain, since paste reads its links back as HTML sections.
+- MCP tools beyond the 35 core tools: `set_interactions`, `get_interactions`, `list_flows`
+  (`src/lib/server/mcp/prototype-tool-definitions.ts`, handlers in `prototype-tools.ts`).
+- No new tables, env vars or secrets. New route: `/proto/$slug`.
+
+## Figma paste
+
+A copy made in Figma pastes as Straye layers (`src/editor/figma/`). Figma's clipboard HTML carries a base64 fig-kiwi
+archive; `decode.ts` unpacks it (fflate, fzstd) and reads the kiwi Message with the archive's own schema, or with
+`fig.kiwi` (open-pencil's, MIT) when the copy has none. `convert.ts` maps nodes to specs: auto layout to flex, text,
+fills, strokes, effects, radius, vectors to svg from Figma's own geometry, copied mains to mains and sets, and their
+instances to linked instances with overrides; an instance whose main only came along on Figma's internal canvas lands
+detached. Image bytes Figma includes are uploaded to R2 through the normal upload route; the rest show as their
+thumbhash colour, and the paste says so. Without a Figma payload, paste falls back to the clipboard's image, then HTML.
+The decoder loads only on a Figma paste (a 47 KB chunk, plus 113 KB of schema when a copy has none).
+
+- Fixtures in `src/editor/figma/fixtures` are built by hand from the documented format (`bun scripts/figma-fixtures.ts`),
+  not copied from Figma: there is no Figma here.
+- New dependencies: `kiwi-schema` (MIT), `fflate` (MIT), `fzstd` (MIT). No new env vars.
+
+## Team fonts
+
+Editors and admins upload WOFF2, WOFF, TTF or OTF from the font picker (up to 10 MB each). The browser reads the
+family, weight and style out of the file, asks Convex for a five-minute font pass (`fonts.pass`), and posts the
+file to the Worker:
+
+- `POST /api/fonts` with `Authorization: Bearer <font pass>`, the file as the body, and `X-Font-Family`,
+  `X-Font-Weight`, `X-Font-Style` and `X-Font-File` headers (URI-encoded). The Worker checks the first bytes are a
+  font, stores it at `fonts/<teamId>/<random>.<ext>`, and registers it with Convex over `POST /fonts/register`
+  (`INTERNAL_API_SECRET`). A new upload of the same family, weight and style replaces the old file.
+- `DELETE /api/fonts?family=<name>` (or `?fontId=`) removes a family through `POST /fonts/unregister`, and the
+  Worker deletes the files, only ever under the pass's own team.
+
+Convex keeps one row per file in the `fonts` table (`teamId`, `family`, `weight`, `style`, `key`, `format`,
+`fileName`, `size`, `uploadedBy`); `fonts.list` gives every member the list, which the editor turns into
+@font-face rules, so the canvas, exports and thumbnails all draw them. No new environment variables.
+
+## Google Fonts catalogue
+
+The picker searches `src/editor/font-catalog.json`, generated from Google's public metadata (no key needed). Run
+`bun scripts/google-fonts.ts` to refresh it.
+
+## Responsive breakpoints and grid
+
+CSS grid is a layout like flex (`packages/doc/src/grid.ts`): frames take `display: grid` with track lists (fr, px,
+auto, minmax, repeat with auto-fill and auto-fit), gaps, item alignment, auto flow and dense, and named areas;
+children take `grid-column`, `grid-row` and `grid-area`. Pasted HTML, `write_html`, Figma's grid auto layout
+(stackMode GRID) and copy as Tailwind all carry it. On the canvas a selected grid shows its tracks with handles to
+drag them, and dragging an item drops it in the cell under the pointer.
+
+Breakpoints (`packages/doc/src/breakpoints.ts`) follow Framer's model on the component machinery. A page design (a
+top-level frame, the base) can have breakpoint frames: each stores `breakpointOf` (the base's id) and an `overrides`
+Y.Map keyed by the base's layer ids, exactly like an instance's, and reads expand it into the base's layers under
+virtual ids `<breakpointId>;<layerId>`. Editing the base changes every breakpoint; editing a breakpoint's layer
+writes an override (any style, text, visibility). Each frame has a design width (its width on the canvas) and a
+range: `breakpointFrom` on the frame, the narrowest screen it applies to, running up to the next frame's from (the
+narrowest frame also covers everything below). Defaults: the base applies from 1200 up (or from its own width when
+narrower), presets set both (Laptop 1024 from 1024, Tablet 768 from 768, Phone 390 from 0), any other width starts
+at its own width. Frames made before ranges have none stored and read as: a breakpoint from its width, the base from
+1200 or its width when smaller; the base's is written down when it gets a new breakpoint. Narrower breakpoints
+inherit the overrides of the ones between them and the base (wider ones inherit upwards from a mobile-first base),
+the way the generated max-width queries (base styles unprefixed) and min-width queries cascade. The canvas labels
+each frame with its range ("Tablet 768 to 1199"), and the inspector edits the from. Copy as HTML, React and Tailwind write a frame with breakpoints as one component with media
+queries (Tailwind's `max-*` and `min-*` variants); text that differs per breakpoint becomes one element per
+wording. The width preview (Preview in the Breakpoints section) is local to the browser and never stored.
+
+- MCP tools beyond the core tools: `list_breakpoints`, `create_breakpoint` (with an optional `from`),
+  `set_breakpoint_overrides` (which also sets `from`, on a breakpoint or the base)
+  (`src/lib/server/mcp/breakpoint-tool-definitions.ts`), `list_breakpoints` reports each frame's width, from and
+  range, and `get_jsx` takes `responsive: true` for the media query component. The core tools' `update_styles`,
+  `set_text_content` and visibility on a breakpoint's layers write its overrides; `write_html` into one is refused
+  with what to do.
+- No new env vars, secrets or tables.
+
+## Inspect, video fills and the icon library
+
+- **Inspect tab.** The right panel has Design, Prototype and Inspect tabs (Alt 8, Alt 9, Alt 0; `src/editor/inspect/`).
+  Inspect is read only and is where viewers and share link visitors land: a layer's CSS grouped into layout, typography, colours (with token
+  names) and effects, red spacing lines to the parent or the hovered layer, code as CSS, Tailwind or React, and the
+  selection's pictures, SVGs, icons and video fills to download (the original file, or redrawn at 1x, 2x or 3x).
+  Everything runs in the browser, signed out included; nothing new on the server.
+- **Video fills.** A node's `video` field (`packages/doc/src/video.ts`): an MP4 or WebM in R2 drawn behind the
+  node's content, with fit, loop, muted, autoplay, speed, start time and a poster. `POST /api/rooms/<fileId>/assets`
+  takes `video/mp4` and `video/webm` up to 50 MB (`MAX_VIDEO_BYTES`; the Worker reads the body into memory, well under
+  its 128 MB) and checks the first bytes are the container claimed. `GET /api/assets/<key>` answers byte ranges (206)
+  for clips, which video players need to seek and loop. The editor reads the clip with Mediabunny on upload and
+  stores a poster still next to it. Image exports, SVG and PDF exports, thumbnails and the MCP render page draw the
+  poster; video export decodes the clip frame by frame. The canvas keeps clips muted and pauses those off screen.
+  Over MCP, `update_styles` takes a `video` key (JSON, `""` removes it), `get_computed_styles` reports it, `get_jsx`
+  writes a `<video>` element, and `write_html` reads a `data-video` attribute. A video takes a place in the fill
+  stack like a shader (its `position`), and instances override it per layer like shader fills (`video` overrides).
+- **WebM copies for MCP video exports.** Browser Rendering's Chromium has no H.264 decoder, so on upload the editor
+  also encodes an MP4 to a VP9 WebM with Mediabunny (WebCodecs, key frames every second, the source's own bitrate)
+  and stores it next to the original under `assets/<fileId>/` (the fill's `webm`). The render page marks each video
+  layer with that clip (`data-video-clip`), and MCP video exports step it to every frame; its CSP allows
+  `media-src 'self' https: blob:` for this. WebM uploads need no copy. Storage cost: each MP4 fill is stored about
+  twice (the sample 6 s 720p clip: 2.5 MB MP4 plus a 1.8 MB WebM), capped at 50 MB per file. Clips set over MCP as an
+  https MP4 have no copy, so their MCP video exports show the poster.
+- **Unused clips.** When a fill's clip is replaced or removed, the room (`src/lib/server/clips.ts`) deletes the old
+  clip, its WebM copy and its poster from R2 once no editor is in the file (so no undo can bring the fill back), provided
+  no other fill, instance or breakpoint override or library copy in the doc mentions them and no version snapshot or
+  published library version does. Uploads a version keeps stay until the file is purged, like images.
+- **Icon library.** Lucide (ISC) and the free Hugeicons set (MIT), from the Icons button on the tool rail
+  (`src/editor/icon-library/`). The data is generated, not hand edited: `bun scripts/icon-data.ts` rebuilds
+  `src/lib/icons/data/*.json` from `lucide-static` (a dev dependency) and `@hugeicons/core-free-icons`. In the
+  browser a web worker loads and searches it (built as an ES module worker, `worker.format` in `vite.config.ts`, so
+  each set stays a chunk of its own: Lucide 520 KB, about 140 KB gzipped; Hugeicons 3.9 MB, about 1.2 MB gzipped,
+  loaded only when picked). The Worker bundles the same sets for the MCP tools. Icons insert as SVG nodes with an
+  `icon` field (set, name, component, size, stroke, markup hash); while unedited they copy as `lucide-react` or
+  `HugeiconsIcon` components.
+- New Convex table `iconPreferences` (per person: recent and favourite icons), with `icons.preferences`,
+  `icons.recordUse` and `icons.toggleFavorite`.
+- MCP tools beyond the core tools: `search_icons` (no file needed; query, set, limit, offset, includeSvg) and
+  `insert_icon` (name, set, parentId, index, x, y, size, strokeWidth, color, layerName, fileId), in
+  `src/lib/server/mcp/icon-tools.ts`.
+- No new env vars or secrets.
+## SEO, semantic HTML and accessibility
+
+Layers say what they are in HTML, pages carry their head, and an audit checks both (`packages/doc` `semantics.ts`,
+`seo.ts`, `audit.ts`, `contrast.ts`; editor in `src/editor/seo/` and `panels/semantics-section.tsx`).
+
+- Semantics: any layer may store `semantics` (tag, href, target, rel, alt, decorative, loading, width and height
+  hints, aria-label, role, lang, datetime). A layer with no stored tag gets one from its name and content (a text
+  named Heading 1 is an h1, Title an h2, Card title an h3; a frame named Nav, Header, Footer, Main, Section or List
+  is that landmark; a lone image fill is an img; children of a list are li). A div inside phrasing content (a
+  button, a link, a heading) is written as a span with display: block. The canvas keeps drawing divs: tags only
+  change code. Paste and `write_html` keep tags and these attributes instead of collapsing them to div. Inside an
+  instance, semantics are overrides, one field per key (`<key>|h.<field>`), and component code passes them as props
+  (an `as` prop for the tag).
+- Page SEO lives on a top-level frame as `seo`: title, description, slug (defaults from the frame's name, Home is
+  `/`, the way prototype page paths are named), canonical, robots, follow, social title, description and image,
+  favicon, theme colour (tokens resolved), lang, site name, X handle and JSON-LD blocks from presets (Organization,
+  WebSite, Product, Article, LocalBusiness, FAQPage). The social image can be a frame rendered in the browser at
+  1200 by 630 and uploaded like any image (`assets/<fileId>/`), so the head points at a lasting URL; over MCP,
+  `set_page_seo` with `socialImage: { frameId }` and no url has Browser Rendering draw it the same way and stores it
+  there. A design with breakpoints is one page: its SEO and its layers' tags live on the base frame, breakpoints show
+  them, and setting either on a breakpoint writes the base's.
+- Code: Copy as HTML on one page is a whole document (head, tokens with dark values under prefers-color-scheme, the
+  page as classes and a stylesheet with or without breakpoints, video fills as `<video>`, and shader fills as
+  `canvas[data-straye-shader]` drawn by an inline script: the app's one-context renderer, `src/lib/shader-runtime.ts`,
+  with each fragment shader once in `#straye-fragments`). Copy as React or Tailwind on one page can carry the head as a Next.js
+  `metadata` and `viewport` export or a TanStack Start route `head` option, picked in the Export section (remembered
+  per browser in `straye-copy-metadata`) or from the layer menu's Copy as. A responsive design writes its head once:
+  its media queries go in the document's stylesheet, or its component is rendered by the framework's page module.
+  A page module renders a `pageStyles` sheet first (the file's tokens and the HTML document's reset, wrapped in
+  `:where()`) and the prototype's hover rules, so it draws like the canvas as pasted.
+  Prototype links agree with tags (`prototype-code.ts`): a layer whose tag is only inferred becomes the `a`, a chosen
+  button stays a button that navigates on click, a chosen heading or a list item holds the link, nothing links inside
+  a link or a button, and hrefs use the destination page's slug. Inspect shows each layer's tag and attributes and a
+  page's SEO. Present mode and shared prototypes set the tab's title and meta description from the playing page.
+- The editor: an HTML section in the inspector, a Page SEO section on a selected page and a Page SEO dialog with a
+  Google result and X, LinkedIn, Facebook and iMessage previews, and the left panel's SEO tab (Alt 4) with the
+  audit, run live.
+- The audit checks one h1, heading order, alt text, empty and generic links and buttons, links without href, title
+  and description length, social image, sample values left in JSON-LD presets, lang, text contrast in light and dark against the composited background
+  (WCAG AA errors, AAA notes; text over images, gradients or shaders is skipped), and tap targets (links, buttons
+  and anything a prototype click makes clickable) on a design's breakpoints whose range reaches 480 px, or on a page
+  480 px wide or less. The editor measures sizes on the canvas; MCP reads them from styles.
+- MCP tools beyond the core tools (`src/lib/server/mcp/seo-tool-definitions.ts`, `seo-tools.ts`): `get_page_seo`,
+  `set_page_seo` (merge, replace, addJsonLdPresets), `set_semantics` (batched `updates` of `{ nodeIds, semantics }`,
+  null clears a field), and `audit_page` (findings with severity, hint and nodeId; `minSeverity`). `get_jsx` takes
+  `metadata: "next" | "tanstack"` to return a page module with the head.
+- No new env vars, tables or dependencies.

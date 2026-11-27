@@ -1,0 +1,222 @@
+import { oauthProvider } from "@better-auth/oauth-provider";
+import { passkey } from "@better-auth/passkey";
+import { createClient, type GenericCtx } from "@convex-dev/better-auth";
+import { convex } from "@convex-dev/better-auth/plugins";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { type BetterAuthOptions, betterAuth } from "better-auth/minimal";
+import { v } from "convex/values";
+import { components, internal } from "./_generated/api";
+import type { DataModel } from "./_generated/dataModel";
+import { query } from "./_generated/server";
+import authConfig from "./auth.config";
+import authSchema from "./betterAuth/schema";
+import { resetPasswordEmail } from "./emails/resetPassword";
+import { controllerFor, getAccess, pausedFor, teamKind } from "./lib/access";
+import { deliverLink } from "./lib/delivery";
+import { isLocalSite, siteUrl } from "./lib/env";
+import { abilities } from "./lib/features";
+import {
+  ACCESS_TOKEN_PREFIX,
+  ACCESS_TOKEN_TTL_SECONDS,
+  OAUTH_SCOPES,
+  REFRESH_TOKEN_PREFIX,
+  REFRESH_TOKEN_TTL_SECONDS,
+  storedTokenHash,
+} from "./lib/oauth";
+import { nameFromEmail, normalizeEmail } from "./lib/text";
+import { role, teamKind as teamKindValidator } from "./schema";
+
+export const authComponent = createClient<DataModel, typeof authSchema>(components.betterAuth, {
+  local: { schema: authSchema },
+});
+
+export const MIN_PASSWORD = 8;
+
+const LOCAL_DEV_PORTS = [5174, 5175, 5176, 5177, 5178, 5179];
+
+const inviteRequired = () =>
+  new APIError("FORBIDDEN", {
+    code: "INVITE_REQUIRED",
+    message: "Straye is invite only. Open the link from your invite email.",
+  });
+
+/**
+ * The component's adapter, with one fix for the OAuth provider. It claims a refresh token exactly once with an
+ * update filtered on `revoked eq null`, and creates the row without a `revoked` field at all. SQL reads a missing
+ * column as NULL, but the Convex adapter compares the field as `undefined`, which never equals null, so every
+ * refresh failed with "invalid refresh token". Writing the null explicitly on create makes the filter match.
+ */
+function oauthSafeAdapter(ctx: GenericCtx<DataModel>): ReturnType<typeof authComponent.adapter> {
+  const factory = authComponent.adapter(ctx);
+  return (options) => {
+    const adapter = factory(options);
+    const create: typeof adapter.create = (args) =>
+      adapter.create(
+        args.model === "oauthRefreshToken"
+          ? { ...args, data: { revoked: null, ...args.data } as typeof args.data }
+          : args,
+      );
+    return { ...adapter, create };
+  };
+}
+
+// Kept free of required env access: the component also calls this, only to learn the schema and plugin shape.
+export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
+  const site = siteUrl();
+  return {
+    baseURL: site,
+    // Local only: parallel checkouts each run a dev server on their own port against the one dev deployment.
+    // Password sign-in works on all of them; passkeys stay bound to SITE_URL's exact origin. EXTRA_TRUSTED_ORIGINS
+    // (comma separated, set on the dev deployment only) adds the staging Worker (ENV.md, Staging).
+    trustedOrigins: [
+      ...(isLocalSite(site) ? LOCAL_DEV_PORTS.map((port) => `http://localhost:${port}`) : []),
+      ...(process.env.EXTRA_TRUSTED_ORIGINS ?? "")
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ],
+    secret: process.env.BETTER_AUTH_SECRET,
+    database: oauthSafeAdapter(ctx),
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: MIN_PASSWORD,
+      // The invite link already proved the address, so there is no separate verification email.
+      requireEmailVerification: false,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        await deliverLink("password reset", { to: user.email, ...resetPasswordEmail({ url }) }, url);
+      },
+    },
+    hooks: {
+      // Sign-up is invite only. The request must carry the token from a live invite for this exact address, so
+      // knowing someone's email is not enough to claim their seat before they do.
+      before: createAuthMiddleware(async (endpoint) => {
+        if (endpoint.path !== "/sign-up/email") return;
+        const body = (endpoint.body ?? {}) as { email?: unknown; inviteToken?: unknown };
+        const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
+        const token = typeof body.inviteToken === "string" ? body.inviteToken : "";
+        if (!email || !token) throw inviteRequired();
+        const allowed = await ctx.runQuery(internal.invites.signUpAllowed, { email, token });
+        if (!allowed) throw inviteRequired();
+      }),
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          // Backstop for any path that creates a user: no live invite for the address, no account.
+          before: async (user) => {
+            const email = normalizeEmail(user.email);
+            const pending = await ctx.runQuery(internal.invites.pendingFor, { email });
+            if (!pending) return false;
+            return { data: { ...user, email, name: user.name.trim() || nameFromEmail(email), emailVerified: true } };
+          },
+          // Joins the team the invite was for and creates the person's Scratchpad.
+          after: async (user) => {
+            if (!("runMutation" in ctx)) return;
+            await ctx.runMutation(internal.onboarding.acceptInvite, {
+              userId: user.id,
+              email: normalizeEmail(user.email),
+              name: user.name,
+            });
+          },
+        },
+      },
+    },
+    plugins: [
+      passkey({ rpID: new URL(site).hostname, rpName: "Straye", origin: site }),
+      convex({ authConfig }),
+      // "Sign in with your Straye account" for MCP clients (Claude Code, Claude Desktop): an OAuth 2.1 server with
+      // dynamic client registration and PKCE. Its endpoints live under /api/auth/oauth2/*, which the app proxies
+      // here like the rest of Better Auth; the Worker serves the discovery documents at the root. See ENV.md.
+      oauthProvider({
+        loginPage: "/sign-in",
+        consentPage: "/oauth/consent",
+        scopes: [...OAUTH_SCOPES],
+        clientRegistrationDefaultScopes: [...OAUTH_SCOPES],
+        grantTypes: ["authorization_code", "refresh_token"],
+        // MCP clients register themselves (RFC 7591) before anyone signs in, as the MCP spec expects.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        // The MCP endpoint is the one resource tokens are for (RFC 8707 `resource`).
+        validAudiences: [`${site}/mcp`],
+        // Opaque tokens, checked in the database on every MCP call, so revoking a connection or removing the
+        // person stops the agent at its next call. The Convex plugin's JWT is for the browser session only.
+        disableJwtPlugin: true,
+        storeTokens: { hash: storedTokenHash },
+        prefix: { opaqueAccessToken: ACCESS_TOKEN_PREFIX, refreshToken: REFRESH_TOKEN_PREFIX },
+        accessTokenExpiresIn: ACCESS_TOKEN_TTL_SECONDS,
+        refreshTokenExpiresIn: REFRESH_TOKEN_TTL_SECONDS,
+        // A grant belongs to the team the person is on when they approve it, recorded as the consent's
+        // referenceId and carried by every token. Someone on no team can't connect an agent at all.
+        postLogin: {
+          page: "/oauth/consent",
+          shouldRedirect: () => false,
+          consentReferenceId: async ({ user }) => {
+            const found = await ctx.runQuery(internal.agentGrants.teamOf, { userId: user.id });
+            if ("refused" in found)
+              throw new APIError("FORBIDDEN", { error: "access_denied", error_description: found.refused });
+            return found.teamId;
+          },
+        },
+        silenceWarnings: { oauthAuthServerConfig: true },
+      }),
+    ],
+  } satisfies BetterAuthOptions;
+};
+
+export const createAuth = (ctx: GenericCtx<DataModel>) => betterAuth(createAuthOptions(ctx));
+
+/**
+ * The signed-in person and the workspace they're working in, or null when signed out. `team` is null for an
+ * account on no workspace at all (removed, or the team was deleted): the app shows a "no access" screen for it.
+ * `team.paused` means the workspace is paused for them: the app shows the paused screen instead of the dashboard.
+ * `controller` is their standing as a controller admin, whichever workspace they're in.
+ */
+export const me = query({
+  args: {},
+  returns: v.union(
+    v.null(),
+    v.object({
+      userId: v.string(),
+      name: v.string(),
+      email: v.string(),
+      team: v.union(
+        v.null(),
+        v.object({
+          id: v.id("teams"),
+          name: v.string(),
+          role,
+          kind: teamKindValidator,
+          pinned: v.boolean(),
+          paused: v.boolean(),
+          /** What the app offers this person here, after the controller's settings (lib/features.ts). */
+          can: v.object({ agents: v.boolean(), fontUploads: v.boolean() }),
+        }),
+      ),
+      controller: v.boolean(),
+    }),
+  ),
+  handler: async (ctx) => {
+    const user = await authComponent.safeGetAuthUser(ctx);
+    if (!user) return null;
+    const access = await getAccess(ctx);
+    return {
+      userId: user._id,
+      name: user.name || nameFromEmail(user.email),
+      email: user.email,
+      team: access
+        ? {
+            id: access.team._id,
+            name: access.team.name,
+            role: access.member.role,
+            kind: teamKind(access.team),
+            pinned: access.member.pinned === true,
+            paused: pausedFor(access),
+            can: abilities(access.team, access.member),
+          }
+        : null,
+      controller: (await controllerFor(ctx, user._id)) !== null,
+    };
+  },
+});

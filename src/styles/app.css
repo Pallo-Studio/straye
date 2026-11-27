@@ -1,0 +1,136 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@straye/ui/styles.css";
+
+/* Editor: an SVG node's markup fills its box. */
+.straye-svg > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The inspector's radius slider (03 Editor): a 4 px tray track, the accent fill, a white 14 px thumb. */
+.straye-range {
+  appearance: none;
+  height: 14px;
+  background: transparent;
+}
+.straye-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-tray);
+  box-shadow: inset 0 0 0 1px var(--color-line-soft);
+}
+.straye-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--color-line-strong),
+    0 1px 3px rgb(14 18 27 / 0.16);
+}
+.straye-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-tray);
+}
+.straye-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.straye-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--color-line-strong),
+    0 1px 3px rgb(14 18 27 / 0.16);
+}
+
+/* The selection in a text being edited while focus is in the inspector or the link field (text-editor.tsx). */
+::highlight(straye-text-range) {
+  background-color: rgb(41 111 240 / 0.28);
+}
+
+/* Inline links in a text are clickable while presenting (player.tsx follows them). */
+[data-player] [data-link] {
+  cursor: pointer;
+}
+
+/* Work stays visible without motion too. Animate only the small glyph, never the page row. */
+@media (prefers-reduced-motion: no-preference) {
+  .page-working-robot-head {
+    animation: page-robot-work 1.8s ease-in-out infinite;
+    transform-origin: 12px 13px;
+  }
+
+  .page-working-robot-eyes {
+    animation: page-robot-blink 3.6s ease-in-out infinite;
+    transform-origin: 12px 12px;
+  }
+}
+
+/* The navigation bar (pending-bar.tsx): a third of the width sliding across. Without motion it simply sits there. */
+@media (prefers-reduced-motion: no-preference) {
+  .pending-bar {
+    animation: pending-bar-slide 1.1s ease-in-out infinite;
+  }
+}
+
+@keyframes pending-bar-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@keyframes page-robot-work {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes page-robot-blink {
+  0%,
+  42%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+  45% {
+    transform: scaleY(0.15);
+  }
+}
+
+/* Panel lists: a thin scrollbar that only shows while the pointer is over the list or focus is in it, and a fade at
+   whichever edge has more to scroll to (useScrollEdges in left-panel.tsx sets the data attributes). */
+.straye-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.straye-scroll:hover,
+.straye-scroll:focus-within {
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+.straye-scroll[data-more-below] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+.straye-scroll[data-more-above] {
+  mask-image: linear-gradient(to top, #000 calc(100% - 20px), transparent);
+}
+.straye-scroll[data-more-above][data-more-below] {
+  mask-image: linear-gradient(to bottom, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@straye/doc",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@paper-design/shaders": "0.0.81",
+    "@paper-design/shaders-react": "0.0.81",
+    "fractional-indexing": "^4.0.0",
+    "paper": "0.12.18",
+    "yjs": "^13.6.33"
+  }
+}

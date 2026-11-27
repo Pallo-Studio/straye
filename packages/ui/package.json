@@ -1,0 +1,17 @@
+{
+  "name": "@straye/ui",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "peerDependencies": {
+    "@base-ui/react": "^1.8.0",
+    "motion": "^13.4.4",
+    "react": "^19.3.0"
+  }
+}

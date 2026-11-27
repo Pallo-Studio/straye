@@ -1,0 +1,34 @@
+diff --git a/dist/paper-core.js b/dist/paper-core.js
+index 772342785b3576e65afefbde59fbb1dec22acbe2..ab384fd0731c6785127b61b4e6d6b6b71aa4382f 100644
+--- a/dist/paper-core.js
++++ b/dist/paper-core.js
+@@ -32,8 +32,8 @@
+ 
+ var paper = function(self, undefined) {
+ 
+-self = self || require('./node/self.js');
+-var window = self.window,
++self = self || globalThis;
++var window = self.document ? self.window : null,
+ 	document = self.document;
+ 
+ var Base = new function() {
+@@ -794,7 +794,7 @@ var PaperScope = Base.extend({
+ 			CanvasProvider.release(ctx);
+ 		}
+ 		if (!this.agent) {
+-			var user = self.navigator.userAgent.toLowerCase(),
++			var user = ((self.navigator && self.navigator.userAgent) || '').toLowerCase(),
+ 				os = (/(darwin|win|mac|linux|freebsd|sunos)/.exec(user)||[])[0],
+ 				platform = os === 'darwin' ? 'mac' : os,
+ 				agent = proto.agent = proto.browser = { platform: platform };
+@@ -15697,9 +15697,6 @@ var paper = new (PaperScope.inject(Base.exports, {
+ 	PlacedSymbol: SymbolItem
+ }))();
+ 
+-if (paper.agent.node) {
+-	require('./node/extend.js')(paper);
+-}
+ 
+ if (typeof define === 'function' && define.amd) {
+ 	define('paper', paper);
