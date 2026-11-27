@@ -1,5 +1,5 @@
 import { CanvasDoc } from "@straye/doc";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { type RoomCall, runRoomTool } from "./room-tools";
 import { TOOL_DEFINITIONS } from "./tool-definitions";
@@ -39,6 +39,8 @@ async function run(doc: CanvasDoc, tool: string, args: Record<string, unknown>, 
 }
 
 const schema = (name: string) => TOOL_DEFINITIONS.find((tool) => tool.name === name)?.inputSchema ?? {};
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("SEO tool schemas", () => {
   it("are listed with the core tools and accept real calls", () => {
@@ -119,13 +121,14 @@ describe("set_semantics", () => {
 
 describe("page SEO", () => {
   it("sets, merges and reads page SEO from any layer in the page, with the head it makes", async () => {
+    vi.stubEnv("CONVEX_SITE_URL", "https://convex.test");
     const { doc, board, title } = setup();
     const set = await run(doc, "set_page_seo", {
       nodeId: title,
       seo: {
         title: "Northwind, websites for founders in a hurry",
         description: "Short.",
-        socialImage: { url: "/api/assets/og.png", width: 1200, height: 630 },
+        socialImage: { url: "/assets/og.png", width: 1200, height: 630 },
       },
       addJsonLdPresets: ["Organization", "WebSite"],
     });
@@ -141,7 +144,7 @@ describe("page SEO", () => {
     const got = await run(doc, "get_page_seo", { nodeId: board });
     expect(got.json?.path).toBe("/");
     expect(got.json?.head).toContain("<title>Northwind, websites for founders in a hurry</title>");
-    expect(got.json?.head).toContain('<meta property="og:image" content="https://canvas.test/api/assets/og.png">');
+    expect(got.json?.head).toContain('<meta property="og:image" content="https://convex.test/assets/og.png">');
     expect(got.json?.head).toContain('"@type":"Organization"');
     await run(doc, "set_page_seo", { nodeId: board, seo: { description: null, lang: "en" } });
     expect(doc.node(board)?.seo).toMatchObject({ lang: "en" });

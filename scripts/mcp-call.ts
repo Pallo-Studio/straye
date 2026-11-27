@@ -1,11 +1,12 @@
-// A real MCP client against a Straye server (MCP_URL, default http://localhost:5174/mcp): `bun mcp-call.ts <key> '<json [[tool,args],...]>' [outdir]`.
+// A real MCP client against a Straye server (MCP_URL, default <VITE_CONVEX_SITE_URL>/mcp): `bun mcp-call.ts <key> '<json [[tool,args],...]>' [outdir]`.
 // Prints each result's text (trimmed) and saves images to outdir.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const [key = "", callsJson = "[]", outDir = process.cwd()] = process.argv.slice(2);
-const url = process.env.MCP_URL ?? "http://localhost:5174/mcp";
+// The MCP server is on the Convex site; bun reads VITE_CONVEX_SITE_URL from .env.local.
+const url = process.env.MCP_URL ?? `${process.env.VITE_CONVEX_SITE_URL ?? "http://127.0.0.1:3211"}/mcp`;
 const client = new Client({ name: process.env.MCP_CLIENT ?? "mcp-call", version: "1.0.0" });
 const transport = new StreamableHTTPClientTransport(new URL(url), {
   requestInit: { headers: { Authorization: `Bearer ${key}` } },

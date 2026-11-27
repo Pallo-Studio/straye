@@ -2,14 +2,13 @@ import { httpRouter } from "convex/server";
 import { ConvexError } from "convex/values";
 import { MANIFEST_FORMAT } from "../src/lib/server/version-manifest";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import { httpAction } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
 import { ASSET_KEY, byteRange, CONTENT_TYPES } from "./lib/assets";
 import { blobStore } from "./lib/blobStore";
-import { bearerMatches } from "./lib/crypto";
 import { isLocalSite, siteUrl } from "./lib/env";
 import { exportLinkValid } from "./lib/exportLinks";
+import { mcpPreflight, serveDiscovery, serveMcp } from "./lib/mcpHttp";
 import { handleProjectIcon } from "./lib/projectIcons";
 
 const http = httpRouter();
@@ -36,72 +35,20 @@ for (const path of ["/.well-known/oauth-authorization-server/api/auth", "/.well-
   });
 }
 
-// The Worker's MCP server runs doc operations here, with the INTERNAL_API_SECRET both sides hold.
-const internalOnly = (request: Request) =>
-  bearerMatches(request.headers.get("Authorization"), process.env.INTERNAL_API_SECRET?.trim() ?? "");
+// ---- The MCP server: <CONVEX_SITE_URL>/mcp, and its OAuth discovery documents (lib/mcpHttp.ts) ----
 
-// The MCP server on the Worker runs file and page level tools here. The body names an op from the table below and
-// carries the access key's hash; every op but fileFonts checks the key itself (convex/mcp.ts).
-const MCP_OPS = {
-  identify: { kind: "mutation", fn: internal.mcp.identify },
-  begin: { kind: "mutation", fn: internal.mcp.begin },
-  listFiles: { kind: "query", fn: internal.mcp.listFiles },
-  file: { kind: "query", fn: internal.mcp.file },
-  openFile: { kind: "mutation", fn: internal.mcp.openFile },
-  createFile: { kind: "mutation", fn: internal.mcp.createFile },
-  listCommentThreads: { kind: "query", fn: internal.mcp.listCommentThreads },
-  getCommentThread: { kind: "query", fn: internal.mcp.getCommentThread },
-  listCommentThreadAuthors: { kind: "query", fn: internal.mcp.listCommentThreadAuthors },
-  setCommentThreadStatus: { kind: "mutation", fn: internal.mcp.setCommentThreadStatus },
-  teamFonts: { kind: "query", fn: internal.mcp.teamFonts },
-  // The one op without a key: the render page asks for it after checking its own token for the file.
-  fileFonts: { kind: "query", fn: internal.mcp.fileFonts },
-} as const;
+for (const method of ["POST", "GET", "DELETE"] as const)
+  http.route({ path: "/mcp", method, handler: httpAction((ctx, request) => serveMcp(ctx, request)) });
+http.route({ path: "/mcp", method: "OPTIONS", handler: httpAction(async () => mcpPreflight()) });
 
-http.route({
-  path: "/mcp/op",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
-    if (!internalOnly(request)) return new Response("Unauthorized", { status: 401 });
-    const body = (await request.json().catch(() => null)) as { op?: unknown; args?: unknown } | null;
-    const op = typeof body?.op === "string" ? MCP_OPS[body.op as keyof typeof MCP_OPS] : undefined;
-    if (!op || typeof body?.args !== "object" || body.args === null)
-      return new Response("Bad request", { status: 400 });
-    try {
-      // biome-ignore lint/suspicious/noExplicitAny: each op validates its own args.
-      const args = body.args as any;
-      const result =
-        op.kind === "query" ? await ctx.runQuery(op.fn as never, args) : await ctx.runMutation(op.fn as never, args);
-      return Response.json({ ok: true, result });
-    } catch (error) {
-      if (error instanceof ConvexError) {
-        const data = error.data as { code?: string; message?: string };
-        return Response.json({ ok: false, code: data.code ?? "invalid", error: data.message ?? String(error.data) });
-      }
-      console.error("mcp op failed", body?.op, error);
-      return Response.json({ ok: false, code: "internal", error: "Straye couldn't finish that. Try again." });
-    }
-  }),
-});
-
-// The Worker's MCP server on a file's docs (src/lib/server/paged-host.ts): one doc operation (docOps.ts run) per
-// request, its arguments and answer as JSON text.
-http.route({
-  path: "/docs/op",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
-    if (!internalOnly(request)) return new Response("Unauthorized", { status: 401 });
-    const body = (await request.json().catch(() => null)) as { fileId?: unknown; op?: unknown; args?: unknown } | null;
-    if (typeof body?.fileId !== "string" || typeof body.op !== "string" || typeof body.args !== "object" || !body.args)
-      return new Response("Bad request", { status: 400 });
-    const answer = await ctx.runAction(internal.docOps.run, {
-      fileId: body.fileId as Id<"files">,
-      op: body.op,
-      args: JSON.stringify(body.args),
-    });
-    return new Response(answer, { headers: { "Content-Type": "application/json" } });
-  }),
-});
+for (const path of [
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-authorization-server/api/auth",
+])
+  for (const method of ["GET", "OPTIONS"] as const)
+    http.route({ path, method, handler: httpAction((ctx, request) => serveDiscovery(ctx, request)) });
 
 // ---- Stored files: GET /assets/<key> ----
 

@@ -1,4 +1,3 @@
-import type { Page } from "@cloudflare/puppeteer";
 import {
   BufferTarget,
   EncodedPacket,
@@ -8,14 +7,15 @@ import {
   type VideoCodec,
   WebMOutputFormat,
 } from "mediabunny";
-import { type BrowserEnv, load, type Rect, ratioFor, rectOf, withPage } from "./browser";
+import { nameShim, type RenderPage } from "../render/page";
+import { type BrowserEnv, base64, load, type Rect, ratioFor, rectOf, withPage } from "./browser";
 import { ToolError } from "./results";
 import { installPageShaders } from "./shaders";
 
-// MCP export with type "video": the node recorded in Browser Rendering. For every frame the render page redraws its
+// MCP export with type "video": the node recorded in a live browser tab (the self-hosted Chromium renderer). For every frame the render page redraws its
 // shader fills for that moment and Chromium screenshots the node, exactly as get_screenshot draws it (fonts and
 // all); the page then encodes the picture with its own WebCodecs and keeps the packets, which come back to the
-// Worker at the end to be muxed into MP4 or WebM by Mediabunny. WebM keeps transparency the way Mediabunny writes
+// Node action at the end to be muxed into MP4 or WebM by Mediabunny. WebM keeps transparency the way Mediabunny writes
 // it: a second VP9 stream of the alpha channel, carried as each block's alpha side data. Recording has a time
 // budget: after the first frames the whole clip's time is projected, and a clip that would run past the budget is
 // refused with the numbers, rather than left to time out. Video fills play too: the render page marks each with a clip
@@ -31,7 +31,7 @@ export type Recorded = {
   packets: { key: boolean; timestamp: number; duration: number; data: string; alpha?: string }[];
 };
 
-/** How long a recording may run in Browser Rendering before it's refused (ms). */
+/** How long a recording may run in the browser before it's refused (ms). */
 export const RECORD_BUDGET_MS = 150_000;
 const VIDEO_MAX_SIDE = 3840;
 /** Frames timed before the projection is made. */
@@ -50,7 +50,7 @@ export function videoFrameSize(scale: string, rect: { width: number; height: num
 export function budgetCheck(frames: number, msPerFrame: number, budget = RECORD_BUDGET_MS): string | null {
   const projected = frames * msPerFrame;
   if (projected <= budget) return null;
-  return `Recording this video in Browser Rendering would take about ${Math.round(projected / 1000)} s (${frames} frames at ${Math.round(msPerFrame)} ms each), over the ${Math.round(budget / 1000)} s it may run. Shorten it, lower its scale, or record it from the editor's Video section.`;
+  return `Recording this video in the browser would take about ${Math.round(projected / 1000)} s (${frames} frames at ${Math.round(msPerFrame)} ms each), over the ${Math.round(budget / 1000)} s it may run. Shorten it, lower its scale, or record it from the editor's Video section.`;
 }
 
 // ---- In the page (self-contained: their source is evaluated there) ----
@@ -306,10 +306,10 @@ async function finishEncoding(): Promise<Omit<Recorded, "width" | "height"> & { 
 
 /** A page function as an expression to evaluate (a no-op __name for bundlers that keep function names). */
 function call(fn: (...args: never[]) => unknown, ...args: unknown[]): string {
-  return `(() => { const __name = (target) => target; return (${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(", ")}); })()`;
+  return `(() => { ${nameShim(fn.toString())} return (${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(", ")}); })()`;
 }
 
-// ---- In the Worker ----
+// ---- In the Node action ----
 
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
@@ -354,7 +354,7 @@ export async function muxVideo(format: "mp4" | "webm", recorded: Recorded, fps: 
   return new Uint8Array(buffer);
 }
 
-async function record(page: Page, job: VideoJob, background: string, frames: number): Promise<Recorded> {
+async function record(page: RenderPage, job: VideoJob, background: string, frames: number): Promise<Recorded> {
   const rect: Rect = await rectOf(page, job.nodeId);
   const size = videoFrameSize(job.scale, rect);
   // The viewport holds the node at the frame's density, so each screenshot comes out at the video's size.
@@ -379,11 +379,12 @@ async function record(page: Page, job: VideoJob, background: string, frames: num
   for (let i = 0; i < frames; i++) {
     await page.evaluate(`window.__strayeDrawShaders(${size.ratio}, ${i / job.fps})`);
     if (clips) await page.evaluate(call(seekVideos as never, i / job.fps));
-    const picture = (await page.screenshot({
-      clip: rect,
-      encoding: "base64",
-      ...(job.format === "webm" ? { type: "png", omitBackground: true } : { type: "jpeg", quality: 92 }),
-    })) as string;
+    const picture = base64(
+      await page.screenshot({
+        clip: rect,
+        ...(job.format === "webm" ? { type: "png", omitBackground: true } : { type: "jpeg", quality: 92 }),
+      }),
+    );
     await page.evaluate(call(encodeFrame as never, picture, mime, i));
     if (i === SAMPLE_FRAMES - 1 && frames > SAMPLE_FRAMES) {
       const refusal = budgetCheck(frames, (Date.now() - started) / SAMPLE_FRAMES);
@@ -397,19 +398,24 @@ async function record(page: Page, job: VideoJob, background: string, frames: num
 /** Records one node of a render page to a video file. */
 export async function renderVideo(
   env: BrowserEnv,
-  url: string,
+  html: string,
   job: VideoJob,
   background: string,
 ): Promise<{ bytes: Uint8Array; contentType: string; width: number; height: number; frames: number }> {
   const frames = Math.round(Math.min(300, Math.max(1, job.durationSeconds)) * job.fps);
+  // Hundreds of evaluate and screenshot steps in one page: a REST renderer would load the page afresh for each.
+  if (env.renderer && !env.renderer.live)
+    throw new ToolError(
+      "Video export needs a live browser: set CHROMIUM_URL to a self-hosted Chromium. Cloudflare Browser Rendering's REST API draws one picture per call. Or record it from the editor's Video section.",
+    );
   const recorded = await withPage(env, async (page) => {
-    await load(page, url);
+    await load(page, html);
     try {
       return await record(page, job, background, frames);
     } catch (error) {
       if (error instanceof ToolError) throw error;
       const message = error instanceof Error ? error.message : String(error);
-      throw new ToolError(`Video export failed in Browser Rendering: ${message.replace(/^Error:\s*/, "")}`);
+      throw new ToolError(`Video export failed in the browser: ${message.replace(/^Error:\s*/, "")}`);
     }
   });
   const bytes = await muxVideo(job.format, recorded, job.fps);

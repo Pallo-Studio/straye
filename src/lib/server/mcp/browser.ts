@@ -1,90 +1,84 @@
-import puppeteer, { type Browser, type Page } from "@cloudflare/puppeteer";
 import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY } from "../../page-thumbnail";
+import { NO_RENDERER, type Renderer, type RenderPage } from "../render/page";
 import { OUT_OF_TIME, runBatch } from "./batch";
 import { imagePdf, layOutPrintSheets, type PdfPage, printSheets } from "./pdf";
 import { ToolError } from "./results";
 import { drawPageShaders } from "./shaders";
 
-// Pictures of nodes for get_screenshot, export, export_combined_pdf and get_fill_image, drawn by Cloudflare Browser
-// Rendering (the BROWSER binding) from the internal render page. Locally, wrangler and the Vite plugin launch a
-// Chromium on this machine for the same binding, so localhost render URLs load.
+// Pictures of nodes for get_screenshot, export, export_combined_pdf, get_fill_image, social images and server-drawn
+// thumbnails, drawn by the deployment's renderer (src/lib/server/render: Cloudflare Browser Rendering's REST API or a
+// self-hosted Chromium) from the render page's HTML, made from the live doc in Convex (convex/docOps.ts renderHtml).
 
-export type BrowserEnv = { BROWSER?: Fetcher };
+/** The renderer, or null when the deployment has none (the tools then say what to set up). */
+export type BrowserEnv = { renderer: Renderer | null };
 
 /** The size cap for images handed to agents, so they fit a model's image input: 2000 px long side, 4.5 MB base64. */
 const MAX_SIDE = 2000;
 const MAX_BASE64 = 4_500_000;
-const KEEP_ALIVE_MS = 60_000;
 
-async function acquire(env: BrowserEnv): Promise<Browser> {
-  if (!env.BROWSER)
-    throw new ToolError("Screenshots and exports need the BROWSER binding, which isn't set up on this deployment.");
-  const binding = env.BROWSER as unknown as Parameters<typeof puppeteer.launch>[0];
-  // Reuse a warm session when one is free: launching Chromium takes seconds, connecting takes milliseconds.
-  try {
-    const sessions = await puppeteer.sessions(binding);
-    const free = sessions.find((session) => !session.connectionId);
-    if (free) return await puppeteer.connect(binding, free.sessionId);
-  } catch {
-    // No session list locally, or the free one just went: launch a new one.
-  }
-  return puppeteer.launch(binding, { keep_alive: KEEP_ALIVE_MS });
+function rendererOf(env: BrowserEnv): Renderer {
+  if (!env.renderer) throw new ToolError(NO_RENDERER);
+  return env.renderer;
 }
 
-export async function withPage<T>(env: BrowserEnv, work: (page: Page) => Promise<T>): Promise<T> {
-  const browser = await acquire(env);
-  const page = await browser.newPage();
+export async function withPage<T>(env: BrowserEnv, work: (page: RenderPage) => Promise<T>): Promise<T> {
+  const page = await rendererOf(env).newPage();
   try {
     return await work(page);
   } finally {
     await page.close().catch(() => {});
-    // Disconnect rather than close, so the next call finds the session warm.
-    try {
-      browser.disconnect();
-    } catch {
-      await browser.close().catch(() => {});
-    }
   }
 }
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
-export async function load(page: Page, url: string): Promise<{ imagesPending: boolean }> {
-  await page.setViewport({ width: 1600, height: 1200, deviceScaleFactor: 1 });
-  await page.goto(url, { waitUntil: "networkidle0", timeout: 20_000 });
-  return page
-    .evaluate(async () => {
-      await document.fonts.ready;
-      const images = Array.from(document.images);
-      const pending = images.filter((image) => !image.complete);
-      await Promise.race([
-        Promise.all(
-          pending.map((image) => new Promise((resolve) => image.addEventListener("load", resolve, { once: true }))),
-        ),
-        new Promise((resolve) => setTimeout(resolve, 5000)),
-      ]);
-      return { imagesPending: images.some((image) => !image.complete) };
-    })
-    .then(async (state) => {
-      // Shader fills draw once the page is in (at 2x, enough for screenshots and most exports).
-      await drawPageShaders(page, 2);
-      return state;
-    });
+/** Runs in the render page: waits for its fonts, and up to 5 s for its images. */
+async function waitForAssets(): Promise<void> {
+  await document.fonts.ready;
+  const pending = Array.from(document.images).filter((image) => !image.complete);
+  await Promise.race([
+    Promise.all(
+      pending.map((image) => new Promise((resolve) => image.addEventListener("load", resolve, { once: true }))),
+    ),
+    new Promise((resolve) => setTimeout(resolve, 5000)),
+  ]);
 }
 
-export async function rectOf(page: Page, nodeId: string): Promise<Rect> {
-  const rect = await page.evaluate((id: string) => {
-    const element = document.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
-    if (!element) return null;
-    const box = element.getBoundingClientRect();
-    return { x: box.left + window.scrollX, y: box.top + window.scrollY, width: box.width, height: box.height };
-  }, nodeId);
+/** Puts a render page in the tab, waits for its fonts and images, and draws its shader fills (at 2x). */
+export async function load(page: RenderPage, html: string): Promise<void> {
+  await page.setViewport({ width: 1600, height: 1200, deviceScaleFactor: 1 });
+  await page.setContent(html);
+  await page.run(waitForAssets);
+  // Shader fills draw once the page is in (at 2x, enough for screenshots and most exports).
+  await drawPageShaders(page, 2);
+}
+
+/** Runs in the render page: a node's box in page coordinates, and whether any image is still loading. */
+function measureNode(id: string) {
+  const element = document.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
+  const imagesPending = Array.from(document.images).some((image) => !image.complete);
+  if (!element) return { rect: null, imagesPending };
+  const box = element.getBoundingClientRect();
+  return {
+    rect: { x: box.left + window.scrollX, y: box.top + window.scrollY, width: box.width, height: box.height },
+    imagesPending,
+  };
+}
+
+/** Where a node is on the page (or why it can't be pictured), and whether images were still loading. */
+export async function placeOf(page: RenderPage, nodeId: string): Promise<{ rect: Rect; imagesPending: boolean }> {
+  const found = await page.evaluate<ReturnType<typeof measureNode>>(measureNode, nodeId);
+  const rect = found.rect;
   if (!rect) throw new Error("the node isn't on the page");
   if (rect.width < 0.5 || rect.height < 0.5) throw new Error("the node has no size (it may be hidden)");
-  return rect;
+  return { rect, imagesPending: found.imagesPending };
 }
 
-async function fitViewport(page: Page, rect: Rect, scale: number) {
+export async function rectOf(page: RenderPage, nodeId: string): Promise<Rect> {
+  return (await placeOf(page, nodeId)).rect;
+}
+
+async function fitViewport(page: RenderPage, rect: Rect, scale: number) {
   await page.setViewport({
     width: Math.max(1, Math.ceil(rect.x + rect.width)),
     height: Math.max(1, Math.ceil(rect.y + rect.height)),
@@ -101,10 +95,10 @@ function base64(bytes: Uint8Array): string {
 export type Shot = { data: string; width: number; height: number; resized: boolean; imagesPending: boolean };
 
 /** get_screenshot: a JPEG of one node at 1x or 2x, capped at MAX_SIDE and MAX_BASE64. */
-export async function screenshot(env: BrowserEnv, url: string, nodeId: string, scale: 1 | 2): Promise<Shot> {
+export async function screenshot(env: BrowserEnv, html: string, nodeId: string, scale: 1 | 2): Promise<Shot> {
   return withPage(env, async (page) => {
-    const { imagesPending } = await load(page, url);
-    const rect = await rectOf(page, nodeId);
+    await load(page, html);
+    const { rect, imagesPending } = await placeOf(page, nodeId);
     let ratio = scale;
     let resized = false;
     const side = Math.max(rect.width, rect.height) * ratio;
@@ -115,7 +109,7 @@ export async function screenshot(env: BrowserEnv, url: string, nodeId: string, s
     for (let attempt = 0; attempt < 8; attempt++) {
       await fitViewport(page, rect, ratio);
       for (const quality of [92, 75, 60, 45]) {
-        const data = (await page.screenshot({ type: "jpeg", quality, clip: rect, encoding: "base64" })) as string;
+        const data = base64(await page.screenshot({ type: "jpeg", quality, clip: rect }));
         if (data.length <= MAX_BASE64) {
           return {
             data,
@@ -129,7 +123,7 @@ export async function screenshot(env: BrowserEnv, url: string, nodeId: string, s
       ratio /= 2;
       resized = true;
     }
-    const data = (await page.screenshot({ type: "jpeg", quality: 50, clip: rect, encoding: "base64" })) as string;
+    const data = base64(await page.screenshot({ type: "jpeg", quality: 50, clip: rect }));
     return {
       data,
       width: Math.round(rect.width * ratio),
@@ -147,9 +141,9 @@ export const SOCIAL_IMAGE_SIZE = { width: 1200, height: 630 } as const;
  * A frame as a page's social image, as the editor draws it (src/editor/seo/social-image.ts): 1200 by 630 PNG, the
  * frame scaled to cover it, centred across and kept to the top, where a page's hero is.
  */
-export async function socialImage(env: BrowserEnv, url: string, nodeId: string): Promise<Uint8Array> {
+export async function socialImage(env: BrowserEnv, html: string, nodeId: string): Promise<Uint8Array> {
   return withPage(env, async (page) => {
-    await load(page, url);
+    await load(page, html);
     const rect = await rectOf(page, nodeId);
     const { width, height } = SOCIAL_IMAGE_SIZE;
     const scale = Math.max(width / rect.width, height / rect.height);
@@ -160,7 +154,7 @@ export async function socialImage(env: BrowserEnv, url: string, nodeId: string):
       width: width / scale,
       height: height / scale,
     };
-    return new Uint8Array((await page.screenshot({ type: "png", clip })) as Uint8Array);
+    return page.screenshot({ type: "png", clip });
   });
 }
 
@@ -170,10 +164,10 @@ export async function socialImage(env: BrowserEnv, url: string, nodeId: string):
  * in their places; their measured boxes give the extent, the world is moved and zoomed to fit the box, and the box
  * is captured at 2x on the page's background, or on nothing when the page uses the canvas colour.
  */
-export async function thumbnailImage(env: BrowserEnv, url: string, nodeIds: string[], background: string) {
+export async function thumbnailImage(env: BrowserEnv, html: string, nodeIds: string[], background: string) {
   return withPage(env, async (page) => {
-    await load(page, url);
-    const rects = await page.evaluate((ids: string[]) => {
+    await load(page, html);
+    const rects = await page.evaluate<Rect[]>((ids: string[]) => {
       return ids.flatMap((id) => {
         const element = document.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
         if (!element) return [];
@@ -184,7 +178,7 @@ export async function thumbnailImage(env: BrowserEnv, url: string, nodeIds: stri
     const extent = pageExtent(rects);
     if (!extent) throw new Error("the first page has nothing with a size to draw");
     const fit = fitExtent(extent);
-    await page.evaluate(
+    await page.run(
       (transform: string, fill: string) => {
         const world = document.getElementById("world");
         if (!world) return;
@@ -198,13 +192,12 @@ export async function thumbnailImage(env: BrowserEnv, url: string, nodeIds: stri
       background || "transparent",
     );
     await page.setViewport({ ...THUMBNAIL_BOX, deviceScaleFactor: THUMBNAIL_DENSITY });
-    const bytes = (await page.screenshot({
+    return page.screenshot({
       type: "webp",
       quality: 85,
       clip: { x: 0, y: 0, ...THUMBNAIL_BOX },
       omitBackground: !background,
-    })) as Uint8Array;
-    return new Uint8Array(bytes);
+    });
   });
 }
 
@@ -228,7 +221,7 @@ export function ratioFor(scale: string, rect: Rect): number {
   return ratio;
 }
 
-/** Browser tabs an export draws artboards in at once, in one Browser Rendering session. */
+/** Tabs (or, with the REST API, calls) an export draws artboards in at once. */
 export const RENDER_TABS = 4;
 
 /** An export item the batch ran out of time for (batch.ts). */
@@ -238,7 +231,7 @@ export class OutOfTime extends Error {
   }
 }
 
-type ImageJob = { url: string; items: { nodeId: string; format: string; scale: string }[] };
+type ImageJob = { html: string; items: { nodeId: string; format: string; scale: string }[] };
 
 /**
  * export: PNG, JPG or WebP files of nodes, one page load per artboard, RENDER_TABS artboards at a time. Artboards
@@ -252,16 +245,16 @@ export async function renderImages(
 ): Promise<Map<string, Rendered | Error>> {
   const keyOf = (item: ImageJob["items"][number]) => `${item.nodeId}|${item.format}|${item.scale}`;
   const made = new Map<string, Rendered | Error>();
-  const browser = await acquire(env);
-  const tabs: Page[] = [];
+  const renderer = rendererOf(env);
+  const tabs: RenderPage[] = [];
   try {
     const { done, unfinished } = await runBatch(
       jobs,
       { concurrency: budget.concurrency ?? RENDER_TABS, startBy: budget.startBy, stopAt: budget.stopAt },
       async (job, slot) => {
-        tabs[slot] ??= await browser.newPage();
-        const page = tabs[slot] as Page;
-        await load(page, job.url);
+        tabs[slot] ??= await renderer.newPage();
+        const page = tabs[slot] as RenderPage;
+        await load(page, job.html);
         for (const item of job.items) {
           try {
             const rect = await rectOf(page, item.nodeId);
@@ -270,14 +263,14 @@ export async function renderImages(
             // Larger exports redraw shader fills at their own density rather than stretching the 2x drawing.
             if (ratio > 2) await drawPageShaders(page, ratio);
             const type = item.format === "jpg" ? "jpeg" : (item.format as "png" | "webp");
-            const bytes = (await page.screenshot({
+            const bytes = await page.screenshot({
               type,
               clip: rect,
               omitBackground: type !== "jpeg",
               ...(type === "png" ? {} : { quality: 92 }),
-            })) as Uint8Array;
+            });
             made.set(keyOf(item), {
-              bytes: new Uint8Array(bytes),
+              bytes,
               contentType: `image/${type}`,
               extension: item.format,
             });
@@ -297,11 +290,6 @@ export async function renderImages(
     return out;
   } finally {
     await Promise.all(tabs.map((tab) => tab.close().catch(() => {})));
-    try {
-      browser.disconnect();
-    } catch {
-      await browser.close().catch(() => {});
-    }
   }
 }
 
@@ -381,7 +369,7 @@ export type RenderedPdf = { bytes: Uint8Array; included: string[]; raster: boole
 export const SEGMENT_GAP = 400;
 
 /**
- * How far down each part of a joined render page moves (render-route.ts joinRenderHtml), given each part's vertical
+ * How far down each part of a joined render page moves (render-html.ts joinRenderHtml), given each part's vertical
  * extent: every part starts below the one before, so the reading order (pdfOrder) prints a combined PDF page of
  * the file after page of the file, each in its own order, and no part's pictures overlap another's.
  */
@@ -427,11 +415,11 @@ export function stackSegments(gap: number): number {
  * export (pdf) and export_combined_pdf: one PDF page per node, each page the node's own size. Printed as vector
  * pages when the browser can print, otherwise each page is a 2x picture of the node.
  */
-export async function renderPdf(env: BrowserEnv, url: string, nodeIds: string[]): Promise<RenderedPdf> {
+export async function renderPdf(env: BrowserEnv, html: string, nodeIds: string[]): Promise<RenderedPdf> {
   return withPage(env, async (page) => {
-    await load(page, url);
+    await load(page, html);
     // Nodes from several pages of a paged file: each page's drawing goes below the last before anything is measured.
-    await page.evaluate(stackSegments, SEGMENT_GAP);
+    await page.run(stackSegments, SEGMENT_GAP);
     const measured: { id: string; rect: Rect }[] = [];
     for (const id of nodeIds) {
       try {
@@ -451,9 +439,9 @@ export async function renderPdf(env: BrowserEnv, url: string, nodeIds: string[])
       for (const entry of ordered) {
         const ratio = Math.min(2, 4000 / Math.max(entry.rect.width, entry.rect.height));
         await fitViewport(page, entry.rect, ratio);
-        const jpeg = (await page.screenshot({ type: "jpeg", quality: 90, clip: entry.rect })) as Uint8Array;
+        const jpeg = await page.screenshot({ type: "jpeg", quality: 90, clip: entry.rect });
         out.push({
-          jpeg: new Uint8Array(jpeg),
+          jpeg,
           pixelWidth: Math.round(entry.rect.width * ratio),
           pixelHeight: Math.round(entry.rect.height * ratio),
           width: entry.rect.width,
@@ -465,28 +453,27 @@ export async function renderPdf(env: BrowserEnv, url: string, nodeIds: string[])
     if (printing === "broken") return { bytes: imagePdf(await pictures()), included, raster: true };
     const known = printing;
 
-    await page.evaluate(addPdfTextLayer, TEXT_LAYER_FIXED_IN);
+    await page.run(addPdfTextLayer, TEXT_LAYER_FIXED_IN);
     // Printed pages are clones of the drawing, and a cloned canvas is blank: shader fills become pictures first.
     await drawPageShaders(page, 2, true);
     // Each printed page shows a copy of the artboard holding its node, shifted so the node sits at the page's top
     // left. Copying the whole drawing for every page made a combined PDF of n artboards print n * n of them, which
     // ran past the print timeout for a few dozen frames.
-    await page.evaluate(layOutPrintSheets, printSheets(ordered));
+    await page.run(layOutPrintSheets, printSheets(ordered));
     try {
-      const bytes = (await page.pdf({
+      const bytes = await page.pdf({
         preferCSSPageSize: true,
         printBackground: true,
-        waitForFonts: false,
         timeout: printTimeout(ordered.length),
-      })) as Uint8Array;
+      });
       printing = "works";
-      return { bytes: new Uint8Array(bytes), included, raster: false };
+      return { bytes, included, raster: false };
     } catch (error) {
       if (known === "works") throw error;
-      console.warn("Browser Rendering couldn't print a PDF; drawing pages as pictures from now on.", error);
+      console.warn("The renderer couldn't print a PDF; drawing pages as pictures from now on.", error);
       printing = "broken";
       // The page was rebuilt for printing: load it again for the pictures.
-      await load(page, url);
+      await load(page, html);
       return { bytes: imagePdf(await pictures()), included, raster: true };
     }
   });
@@ -497,8 +484,8 @@ export async function imageToJpeg(
   dataUrl: string,
 ): Promise<{ data: string; width: number; height: number; resized: boolean }> {
   return withPage(env, async (page) => {
-    await page.setContent(`<img id="i" src="${dataUrl.replace(/"/g, "%22")}">`, { waitUntil: "load" });
-    return page.evaluate(
+    await page.setContent(`<img id="i" src="${dataUrl.replace(/"/g, "%22")}">`);
+    return page.evaluate<{ data: string; width: number; height: number; resized: boolean }>(
       async (maxSide: number, maxBase64: number) => {
         const image = document.getElementById("i") as HTMLImageElement;
         await image.decode();

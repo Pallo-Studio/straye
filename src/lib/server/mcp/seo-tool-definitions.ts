@@ -82,7 +82,7 @@ const SOCIAL_IMAGE = {
     url: {
       type: "string",
       minLength: 1,
-      description: "An https URL (or an uploaded /api/assets/ URL) of the image. Omit it to render frameId instead.",
+      description: "An https URL of the image (an uploaded asset's URL works too). Omit it to render frameId instead.",
     },
     width: { type: "number", description: "Optional. Its width in px (1200 for the usual card)." },
     height: { type: "number", description: "Optional. Its height in px (630 for the usual card)." },

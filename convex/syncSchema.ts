@@ -91,6 +91,27 @@ export const syncTables = {
     .index("by_file", ["fileId"])
     .index("by_autosave", ["autosaveAt"]),
 
+  /**
+   * A file's dashboard thumbnail drawn by the server after agents' edits (thumbnailWork.ts), as an editor's browser
+   * draws it after a person's. Booked by the sweep, never by a save.
+   */
+  thumbnailWork: defineTable({
+    fileId: v.id("files"),
+    /** The first agent edit not drawn yet, and when the drawing is due (8 s quiet, at most a minute later). */
+    queuedAt: v.optional(v.number()),
+    dueAt: v.optional(v.number()),
+    /** The docs those edits were on: only edits to the first page (or the shell) change the picture. */
+    docs: v.array(v.string()),
+    /** When the last drawing that worked started; the next is at least a minute after it. */
+    lastAt: v.optional(v.number()),
+    /** Drawings that failed in a row; after three the file waits for its next edit. */
+    failures: v.number(),
+    /** Set while a drawing runs (when it started). */
+    running: v.optional(v.number()),
+  })
+    .index("by_file", ["fileId"])
+    .index("by_due", ["running", "dueAt"]),
+
   /** The sweep's place in docUpdates, and the update ids it has seen inside the overlap window. */
   syncSweep: defineTable({
     watermark: v.number(),

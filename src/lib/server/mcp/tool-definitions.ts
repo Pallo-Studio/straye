@@ -1047,7 +1047,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "update_styles",
     description:
-      'Change CSS on existing nodes without rewriting them; several updates in one call, each applying a style object to a list of nodes. Design tokens work as CSS variables.\n- On an artboard, top and left move it on the canvas.\n- Styles that would have no effect where the node sits are not applied; their keys come back in ignoredStyles.\n- shader: a shader fill painted behind a frame\'s content, given as JSON, e.g. {"shader":"mesh-gradient","params":{"colors":["var(--color-primary)","#fff"],"speed":1}}, with params named as the @paper-design/shaders-react components take them. "" removes it. Add "overVideo":true to paint it on top of the node\'s video fill, as an overlay. In write_html, put the same JSON in a data-shader attribute.\n- video: a video fill painted behind a frame\'s or rectangle\'s content and above its other fills, given as JSON, e.g. {"src":"https://example.com/clip.mp4","poster":"https://example.com/still.jpg","fit":"cover","loop":true,"muted":true,"autoplay":true,"speed":1,"start":0}. src is an https URL or an uploaded /api/assets/ path. Screenshots and exports show the poster frame. "" removes it. In write_html, put the same JSON in a data-video attribute.',
+      'Change CSS on existing nodes without rewriting them; several updates in one call, each applying a style object to a list of nodes. Design tokens work as CSS variables.\n- On an artboard, top and left move it on the canvas.\n- Styles that would have no effect where the node sits are not applied; their keys come back in ignoredStyles.\n- shader: a shader fill painted behind a frame\'s content, given as JSON, e.g. {"shader":"mesh-gradient","params":{"colors":["var(--color-primary)","#fff"],"speed":1}}, with params named as the @paper-design/shaders-react components take them. "" removes it. Add "overVideo":true to paint it on top of the node\'s video fill, as an overlay. In write_html, put the same JSON in a data-shader attribute.\n- video: a video fill painted behind a frame\'s or rectangle\'s content and above its other fills, given as JSON, e.g. {"src":"https://example.com/clip.mp4","poster":"https://example.com/still.jpg","fit":"cover","loop":true,"muted":true,"autoplay":true,"speed":1,"start":0}. src is an https URL (uploaded clips have one too). Screenshots and exports show the poster frame. "" removes it. In write_html, put the same JSON in a data-video attribute.',
     inputSchema: {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
@@ -1464,3 +1464,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   ...ICON_TOOL_DEFINITIONS,
   ...SEO_TOOL_DEFINITIONS,
 ];
+
+/** A tool that only reads: the ones a viewer's agent may see and call. */
+export const readOnly = (tool: ToolDefinition) => tool.annotations.readOnlyHint === true;
+
+/** How long one tool call may run before it answers that it timed out. */
+export const TOOL_TIMEOUT_MS = 60_000;

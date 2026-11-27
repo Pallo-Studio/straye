@@ -13,6 +13,7 @@ import {
   toJsx,
   toTailwindJsx,
 } from "@straye/doc";
+import { assetBase } from "../../../../convex/lib/assets";
 
 // get_jsx and get_computed_styles, by these rules: styles are resolved to literal values, every element
 // is border-box, defaults are dropped, the root loses its place on the canvas, and the output is wrapped in
@@ -33,12 +34,14 @@ export function resolveTokens(value: string, tokens: Record<string, string>, dep
 }
 
 /**
- * Uploaded images live at /api/assets/... on the app, a path that only resolves inside Straye. get_jsx and
- * get_computed_styles hand styles to code outside it, so their url()s get the app's origin.
+ * Uploads are stored with absolute URLs (convex/lib/assets.ts assetUrl), but a URL written as a bare /assets/<key>
+ * path only resolves on the Convex site. get_jsx, get_computed_styles and a page's head hand styles and tags to code
+ * outside Straye, so such paths get the deployment's asset base (`base`, assetBase() by default).
  */
-export function absoluteAssetUrls(value: string, origin: string): string {
-  // In url() and as a quoted string (a shader's image prop).
-  return value.replace(/(url\(\s*["']?|["'])\/api\/assets\//g, `$1${origin.replace(/\/$/, "")}/api/assets/`);
+export function absoluteAssetUrls(value: string, base = assetBase()): string {
+  if (!base.startsWith("http")) return value;
+  // In url(), as a quoted string (a shader's image prop) and as an attribute value.
+  return value.replace(/(url\(\s*["']?|["'])\/assets\//g, `$1${base.replace(/\/$/, "")}/`);
 }
 
 /** What get_computed_styles reports: the node's styles with tokens resolved, plus what text renders with. */
