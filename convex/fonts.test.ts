@@ -92,10 +92,10 @@ describe("font uploads", () => {
     const t = setup();
     const { teamId, users } = await team(t, people);
     const editor = users["soren@straye.dev"].as;
-    const target = await editor.mutation(api.fonts.uploadUrl, { format: "woff2" });
-    expect(target).toMatchObject({ method: "POST", key: null });
+    const target = await editor.mutation(api.fonts.uploadUrl, {});
+    expect(target).toMatchObject({ method: "POST" });
     const storageId = await uploaded(t, WOFF2, "font/woff2");
-    const { url } = await editor.action(api.fonts.finishUpload, { storageId, ...face });
+    const { url } = await editor.action(api.uploadsNode.finishFont, { uploadId: target.uploadId, storageId, ...face });
     expect(url).toMatch(new RegExp(`^https://convex\\.test/assets/fonts/${teamId}/[a-f0-9]{24}\\.woff2$`));
     const [font] = await users["maya@fieldnote.app"].as.query(api.fonts.list, {});
     expect(font).toMatchObject({ family: "Satoshi", weight: 700, url });
@@ -107,33 +107,45 @@ describe("font uploads", () => {
     expect(await served.text()).toBe(WOFF2);
 
     // The same face again replaces the file.
+    const admin = users["tamsin@straye.dev"].as;
+    const next = await admin.mutation(api.fonts.uploadUrl, {});
     const again = await uploaded(t, WOFF2, "font/woff2");
-    await users["tamsin@straye.dev"].as.action(api.fonts.finishUpload, { storageId: again, ...face });
+    await admin.action(api.uploadsNode.finishFont, { uploadId: next.uploadId, storageId: again, ...face });
     expect(await blobKeys(t)).toHaveLength(1);
     expect(await blobKeys(t)).not.toContain(new URL(url).pathname.slice("/assets/".length));
   });
 
-  it("refuse viewers, outsiders, files that aren't fonts and fonts over 10 MB, deleting what was sent", async () => {
+  it("refuse viewers, outsiders, files that aren't fonts and fonts over 10 MB, deleting what was refused", async () => {
     const t = setup();
     const { users } = await team(t, people);
-    await expect(users["maya@fieldnote.app"].as.mutation(api.fonts.uploadUrl, { format: "woff2" })).rejects.toThrow(
+    await expect(users["maya@fieldnote.app"].as.mutation(api.fonts.uploadUrl, {})).rejects.toThrow(
       /Viewers can open files/,
     );
-    await expect(t.mutation(api.fonts.uploadUrl, { format: "woff2" })).rejects.toThrow(/forbidden/);
-    const refused = async (
-      as: (typeof users)[keyof typeof users]["as"],
-      body: Uint8Array | string,
-      message: RegExp,
-    ) => {
+    await expect(t.mutation(api.fonts.uploadUrl, {})).rejects.toThrow(/forbidden/);
+    const editor = users["soren@straye.dev"].as;
+    const refused = async (body: Uint8Array | string, message: RegExp) => {
+      const target = await editor.mutation(api.fonts.uploadUrl, {});
       const storageId = await uploaded(t, body, "font/woff2");
-      await expect(as.action(api.fonts.finishUpload, { storageId, ...face })).rejects.toThrow(message);
+      await expect(
+        editor.action(api.uploadsNode.finishFont, { uploadId: target.uploadId, storageId, ...face }),
+      ).rejects.toThrow(message);
       expect(await t.run((ctx) => ctx.db.system.get(storageId))).toBeNull();
     };
-    await refused(users["maya@fieldnote.app"].as, WOFF2, /Viewers can open files/);
-    await refused(users["soren@straye.dev"].as, "<svg onload=alert(1)>", /isn't a font/);
+    // A viewer can't finish an editor's upload, and nothing of it is deleted.
+    const target = await editor.mutation(api.fonts.uploadUrl, {});
+    const pending = await uploaded(t, WOFF2, "font/woff2");
+    await expect(
+      users["maya@fieldnote.app"].as.action(api.uploadsNode.finishFont, {
+        uploadId: target.uploadId,
+        storageId: pending,
+        ...face,
+      }),
+    ).rejects.toThrow(/Viewers can open files/);
+    expect(await t.run((ctx) => ctx.db.system.get(pending))).not.toBeNull();
+    await refused("<svg onload=alert(1)>", /isn't a font/);
     const big = new Uint8Array(10 * 1024 * 1024 + 1);
     big.set(new TextEncoder().encode("wOF2"));
-    await refused(users["soren@straye.dev"].as, big, /up to 10 MB/);
+    await refused(big, /up to 10 MB/);
     expect(await blobKeys(t)).toEqual([]);
   });
 
@@ -142,8 +154,9 @@ describe("font uploads", () => {
     const { users } = await team(t, people);
     const editor = users["soren@straye.dev"].as;
     for (const weight of [400, 700]) {
+      const target = await editor.mutation(api.fonts.uploadUrl, {});
       const storageId = await uploaded(t, WOFF2, "font/woff2");
-      await editor.action(api.fonts.finishUpload, { storageId, ...face, weight });
+      await editor.action(api.uploadsNode.finishFont, { uploadId: target.uploadId, storageId, ...face, weight });
     }
     expect(await blobKeys(t)).toHaveLength(2);
     await expect(users["maya@fieldnote.app"].as.mutation(api.fonts.remove, { family: "Satoshi" })).rejects.toThrow(

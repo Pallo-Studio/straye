@@ -165,7 +165,30 @@ export const syncTables = {
     size: v.number(),
     contentType: v.optional(v.string()),
     meta: v.record(v.string(), v.string()),
-  }).index("by_key", ["key"]),
+  })
+    .index("by_key", ["key"])
+    .index("by_storage", ["storageId"]),
+
+  /**
+   * An upload the browser was handed a target for (uploads.ts): who may finish it, for which file or team, and what
+   * it became. Finishing claims it once; finishing again returns the same result. Expired ones are cleared hourly.
+   */
+  pendingUploads: defineTable({
+    kind: v.union(v.literal("asset"), v.literal("thumbnail"), v.literal("font")),
+    fileId: v.optional(v.id("files")),
+    teamId: v.optional(v.id("teams")),
+    by: v.string(),
+    backend: v.union(v.literal("convex"), v.literal("r2")),
+    /** R2: where the browser puts the bytes; the server copies them under the serving key once checked. */
+    stagingKey: v.optional(v.string()),
+    /** Convex storage: the object the browser uploaded, bound to this upload when it is claimed. */
+    storageId: v.optional(v.id("_storage")),
+    claimedAt: v.optional(v.number()),
+    result: v.optional(v.object({ key: v.string(), url: v.string(), fontId: v.optional(v.id("fonts")) })),
+    expiresAt: v.number(),
+  })
+    .index("by_storage", ["storageId"])
+    .index("by_expiry", ["expiresAt"]),
 
   /** Live sync's writes per hour, and whether that hour raised the alarm (usage.ts). */
   usageHours: defineTable({

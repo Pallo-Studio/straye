@@ -7,22 +7,19 @@ import type { Id } from "../../convex/_generated/dataModel";
 // the browser sends the bytes there, and Convex checks what arrived before recording it. A target is Convex
 // storage (POST, which answers with the storage id) or a presigned R2 PUT (the key it lands under is known).
 
-export type UploadTarget = { url: string; method: "POST" | "PUT"; key: string | null };
+export type UploadTarget = { uploadId: Id<"pendingUploads">; url: string; method: "POST" | "PUT" };
 
-/** What `finishUpload` needs to find the upload again. */
-export type SentUpload = { storageId: Id<"_storage"> } | { key: string };
-
-/** Sends `body` to an upload target, with its type (Convex records it; R2 stores it with the object). */
-export async function sendUpload(target: UploadTarget, body: Blob, type: string): Promise<SentUpload> {
+/**
+ * Sends `body` to an upload target, with its type (Convex records it; R2 stores it with the staged object). Convex
+ * storage answers with the storage id the upload is finished with; an R2 upload is found by its upload id alone.
+ */
+export async function sendUpload(target: UploadTarget, body: Blob, type: string): Promise<Id<"_storage"> | undefined> {
   const response = await fetch(target.url, { method: target.method, headers: { "Content-Type": type }, body });
   if (!response.ok) throw new Error(`The upload didn't go through (${response.status}).`);
-  if (target.method === "PUT") {
-    if (!target.key) throw new Error("The upload has no key.");
-    return { key: target.key };
-  }
+  if (target.method === "PUT") return undefined;
   const answer = (await response.json().catch(() => null)) as { storageId?: string } | null;
   if (!answer?.storageId) throw new Error("The upload didn't go through.");
-  return { storageId: answer.storageId as Id<"_storage"> };
+  return answer.storageId as Id<"_storage">;
 }
 
 /** An Error with what Convex meant people to read, for toasts. */
@@ -46,11 +43,12 @@ export async function uploadAsset(
   try {
     const token = await pass();
     const target = await convex.mutation(api.assets.uploadUrl, { pass: token, kind, type });
-    const sent = await sendUpload(target, file, type);
-    const done = await convex.action(api.assets.finishUpload, {
+    const storageId = await sendUpload(target, file, type);
+    const done = await convex.action(api.uploadsNode.finishAsset, {
       pass: await pass(),
+      uploadId: target.uploadId,
       kind,
-      ...sent,
+      ...(storageId ? { storageId } : {}),
       ...(format !== undefined ? { format } : {}),
     });
     return done.url;

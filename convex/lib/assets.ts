@@ -136,6 +136,17 @@ export function assetBases(): string[] {
   return [...new Set(bases.filter(Boolean))];
 }
 
+/**
+ * The URL a blob is served at, by its backend: R2 blobs at the public asset origin when there is one, everything else
+ * at the Convex /assets route (which serves both).
+ */
+export function assetUrlFor(key: string, backend: "convex" | "r2"): string {
+  const { server, browser } = readEnv();
+  const origin = trimSlash(server.ASSET_ORIGIN) || trimSlash(browser.VITE_ASSET_ORIGIN);
+  const site = trimSlash(server.CONVEX_SITE_URL) || trimSlash(browser.VITE_CONVEX_SITE_URL);
+  return assetUrl(key, backend === "r2" && origin ? origin : `${site}/assets`);
+}
+
 /** The absolute URL a stored key is served at. */
 export function assetUrl(key: string, base = assetBase()): string {
   return `${base.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`;

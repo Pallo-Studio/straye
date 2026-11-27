@@ -1,22 +1,12 @@
 import { ConvexError, v } from "convex/values";
-import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import {
-  action,
-  internalMutation,
-  internalQuery,
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
-import { deleteBlob } from "./blobs";
+import { internalMutation, internalQuery, type MutationCtx, mutation, type QueryCtx, query } from "./_generated/server";
+import { deleteBlob, servedUrl } from "./blobs";
 import { guestQuery, publicFunction, requireRole } from "./lib/access";
-import { assetUrl, newAssetKey } from "./lib/assets";
-import { receiveUpload, type Upload, uploadTarget } from "./lib/blobStore";
 import { requireFeature } from "./lib/features";
-import { clampWeight, cleanFamily, FONT_TYPES, MAX_FONT_BYTES, sniffFontFormat } from "./lib/fontMeta";
+import { clampWeight, cleanFamily } from "./lib/fontMeta";
 import { linkSharedFile } from "./sharing";
+import { createUpload } from "./uploads";
 
 // Team fonts. The editor asks `uploadUrl` for a target, sends the file there itself, then `finishUpload` checks it
 // is a font (by its first bytes) within 10 MB and registers it, as a blob under fonts/<teamId>/ served at its asset
@@ -63,6 +53,8 @@ export async function teamFontList(ctx: QueryCtx, teamId: Id<"teams">) {
     sharedRows.push(...faces);
   }
   const sharedIds = new Set(sharedRows.map((row) => row._id));
+  const urls = new Map<string, string>();
+  for (const row of [...own, ...sharedRows]) urls.set(row.key, await servedUrl(ctx, row.key));
   return [...own, ...sharedRows]
     .sort(
       (a, b) =>
@@ -76,7 +68,7 @@ export async function teamFontList(ctx: QueryCtx, teamId: Id<"teams">) {
       weight: row.weight,
       style: row.style,
       format: row.format,
-      url: assetUrl(row.key),
+      url: urls.get(row.key) ?? "",
       fileName: row.fileName,
       size: row.size,
       shared: sharedIds.has(row._id),
@@ -105,87 +97,19 @@ export const shared = publicFunction(
   }),
 );
 
-const fontFormat = v.union(v.literal("woff2"), v.literal("woff"), v.literal("ttf"), v.literal("otf"));
-
-/** Where the editor sends a font file's bytes. Editors and admins, on a team with font uploads. */
+/** Where the editor sends a font file's bytes (finished by uploadsNode.finishFont). Editors and admins with font uploads. */
 export const uploadUrl = publicFunction(
   mutation({
-    args: { format: fontFormat },
+    args: {},
     returns: v.object({
+      uploadId: v.id("pendingUploads"),
       url: v.string(),
       method: v.union(v.literal("POST"), v.literal("PUT")),
-      key: v.union(v.null(), v.string()),
     }),
-    handler: async (ctx, { format }) => {
+    handler: async (ctx) => {
       const access = await requireRole(ctx, "editor");
       requireFeature(access.team, access.member, "fontUploads");
-      return uploadTarget(ctx, newAssetKey("fonts", access.team._id, format));
-    },
-  }),
-);
-
-/**
- * Registers a font file the editor uploaded: it must be a WOFF2, WOFF, TTF or OTF by its first bytes and within
- * 10 MB. A second upload of the same family, weight and style replaces the first. Anything refused is deleted.
- */
-export const finishUpload = publicFunction(
-  action({
-    args: {
-      storageId: v.optional(v.id("_storage")),
-      key: v.optional(v.string()),
-      family: v.string(),
-      weight: v.number(),
-      style,
-      fileName: v.string(),
-    },
-    returns: v.object({ id: v.id("fonts"), url: v.string() }),
-    handler: async (ctx, args): Promise<{ id: Id<"fonts">; url: string }> => {
-      const upload: Upload | null = args.storageId
-        ? { storageId: args.storageId }
-        : args.key
-          ? { key: args.key }
-          : null;
-      if (!upload) throw new ConvexError({ code: "invalid", message: "Nothing was uploaded." });
-      const received = await receiveUpload(ctx, upload);
-      if (!received) throw new ConvexError({ code: "invalid", message: "The upload didn't arrive. Try again." });
-      const fail = async (message: string): Promise<never> => {
-        await received.discard();
-        throw new ConvexError({ code: "invalid", message });
-      };
-      let claims: { teamId: string; userId: string };
-      try {
-        claims = await ctx.runQuery(internal.fonts.claims, {});
-      } catch (error) {
-        await received.discard();
-        throw error;
-      }
-      if (received.size > MAX_FONT_BYTES) return fail("Fonts can be up to 10 MB.");
-      const format = sniffFontFormat(received.head);
-      if (!format) return fail("That isn't a font Straye can use (WOFF2, WOFF, TTF or OTF).");
-      const family = args.family.trim();
-      if (!family) return fail("The font needs a family name.");
-      let key: string;
-      if ("key" in upload) {
-        if (!upload.key.startsWith(`fonts/${claims.teamId}/`) || !upload.key.endsWith(`.${format}`))
-          return fail("That upload isn't for this team.");
-        key = upload.key;
-      } else {
-        key = newAssetKey("fonts", claims.teamId, format);
-      }
-      await received.keep(key, { teamId: claims.teamId, uploadedBy: claims.userId, type: FONT_TYPES[format] });
-      const result = await ctx.runMutation(internal.fonts.register, {
-        teamId: claims.teamId,
-        userId: claims.userId,
-        family,
-        weight: Number.isFinite(args.weight) ? args.weight : 400,
-        style: args.style,
-        key,
-        format,
-        fileName: args.fileName || `font.${format}`,
-        size: received.size,
-      });
-      if (!result.id) throw new ConvexError({ code: "not_allowed", message: "That font doesn't belong to your team." });
-      return { id: result.id, url: assetUrl(key) };
+      return createUpload(ctx, { kind: "font", teamId: access.team._id, by: access.userId });
     },
   }),
 );
@@ -207,7 +131,7 @@ export const remove = publicFunction(
 /** Who is uploading: an editor or admin on a team with font uploads. */
 export const claims = internalQuery({
   args: {},
-  returns: v.object({ teamId: v.string(), userId: v.string() }),
+  returns: v.object({ teamId: v.id("teams"), userId: v.string() }),
   handler: async (ctx) => {
     const access = await requireRole(ctx, "editor");
     requireFeature(access.team, access.member, "fontUploads");

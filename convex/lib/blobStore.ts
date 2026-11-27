@@ -1,6 +1,5 @@
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
-import type { ActionCtx, MutationCtx } from "../_generated/server";
+import type { ActionCtx } from "../_generated/server";
 import { r2, r2Configured } from "./r2";
 
 // One interface for stored blobs, whatever holds them: Convex file storage, which every deployment has (self-hosted
@@ -108,98 +107,6 @@ export function blobStore(ctx: ActionCtx): BlobStore {
       if (!found) return null;
       if (found.backend === "r2") return r2().getUrl(key, { expiresIn: options.expiresIn ?? 900 });
       return found.storageId ? ctx.storage.getUrl(found.storageId) : null;
-    },
-  };
-}
-
-// ---- Uploads straight from the browser ----
-// The browser asks for an upload target (a mutation), sends the bytes there itself, then asks Convex to take the
-// upload in (an action), which checks what arrived before recording it under its key. Nothing reaches the Worker.
-
-export type UploadTarget = {
-  /** Where the browser sends the bytes: POST for Convex storage (it answers { storageId }), PUT for R2. */
-  url: string;
-  method: "POST" | "PUT";
-  /** For R2, the key the object lands under, to hand back when finishing; null for Convex storage. */
-  key: string | null;
-};
-
-/** An upload target for a blob that will be recorded under `key` (minted by the caller, never the browser). */
-export async function uploadTarget(ctx: MutationCtx | ActionCtx, key: string): Promise<UploadTarget> {
-  if (r2Configured()) {
-    const { url } = await r2().generateUploadUrl(key);
-    return { url, method: "PUT", key };
-  }
-  return { url: await ctx.storage.generateUploadUrl(), method: "POST", key: null };
-}
-
-/** What the browser sent: an upload it made to Convex storage, or the R2 key it put an object under. */
-export type Upload = { storageId: Id<"_storage"> } | { key: string };
-
-export type ReceivedUpload = {
-  size: number;
-  /** The Content-Type the browser sent the bytes with. */
-  contentType: string;
-  /** The first bytes, for checking the content is what the type claims. */
-  head: Uint8Array;
-  /** Records it under `key` (for R2, the key it was uploaded to). */
-  keep(key: string, meta?: Record<string, string>): Promise<void>;
-  /** Deletes it: refused, or recorded elsewhere. */
-  discard(): Promise<void>;
-};
-
-const HEAD_BYTES = 64;
-
-/** Looks at an upload the browser made, before it is recorded. Null when nothing arrived. */
-export async function receiveUpload(ctx: ActionCtx, upload: Upload): Promise<ReceivedUpload | null> {
-  if ("storageId" in upload) {
-    const { storageId } = upload;
-    const info = await ctx.runQuery(internal.blobs.storageInfo, { storageId });
-    const blob = info ? await ctx.storage.get(storageId) : null;
-    if (!info || !blob) return null;
-    const head = new Uint8Array(await blob.slice(0, HEAD_BYTES).arrayBuffer());
-    // The type the browser sent the bytes with, which Convex storage records (and the blob carries).
-    const contentType = info.contentType || blob.type || "";
-    return {
-      size: info.size,
-      contentType,
-      head,
-      async keep(key, meta = {}) {
-        await ctx.runMutation(internal.blobs.record, {
-          key,
-          storageId,
-          size: info.size,
-          ...(contentType ? { contentType } : {}),
-          meta,
-        });
-      },
-      async discard() {
-        await ctx.storage.delete(storageId);
-      },
-    };
-  }
-  const { key } = upload;
-  if (!r2Configured()) return null;
-  const url = await r2().getUrl(key, { expiresIn: 300 });
-  const response = await fetch(url, { headers: { Range: `bytes=0-${HEAD_BYTES - 1}` } });
-  if (response.status !== 200 && response.status !== 206) {
-    await response.body?.cancel();
-    return null;
-  }
-  const head = new Uint8Array(await response.arrayBuffer());
-  const total = /\/(\d+)$/.exec(response.headers.get("Content-Range") ?? "")?.[1];
-  const size = total ? Number(total) : head.byteLength;
-  const contentType = response.headers.get("Content-Type") ?? "";
-  return {
-    size,
-    contentType,
-    head,
-    async keep(_key, meta = {}) {
-      await r2().syncMetadata(ctx, key);
-      await ctx.runMutation(internal.blobs.record, { key, backend: "r2", size, contentType, meta });
-    },
-    async discard() {
-      await r2().deleteObject(ctx, key);
     },
   };
 }

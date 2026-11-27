@@ -77,6 +77,8 @@ import type * as syncSchema from "../syncSchema.js";
 import type * as syncWork from "../syncWork.js";
 import type * as teams from "../teams.js";
 import type * as transfers from "../transfers.js";
+import type * as uploads from "../uploads.js";
+import type * as uploadsNode from "../uploadsNode.js";
 import type * as usage from "../usage.js";
 import type * as versionState from "../versionState.js";
 import type * as versions from "../versions.js";
@@ -158,6 +160,8 @@ declare const fullApi: ApiFromModules<{
   syncWork: typeof syncWork;
   teams: typeof teams;
   transfers: typeof transfers;
+  uploads: typeof uploads;
+  uploadsNode: typeof uploadsNode;
   usage: typeof usage;
   versionState: typeof versionState;
   versions: typeof versions;

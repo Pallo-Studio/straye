@@ -83,7 +83,7 @@ export async function readFontMeta(file: File, bytes: Uint8Array): Promise<FontM
 /** Upload and remove, for editors and admins. Throws with a message for the person. */
 export function useTeamFontActions() {
   const target = useMutation(api.fonts.uploadUrl);
-  const finish = useAction(api.fonts.finishUpload);
+  const finish = useAction(api.uploadsNode.finishFont);
   const removeFamily = useMutation(api.fonts.remove);
   const upload = useCallback(
     async (files: File[]): Promise<FontMeta[]> => {
@@ -95,12 +95,20 @@ export function useTeamFontActions() {
         if (!format) throw new Error(`${file.name} isn't a WOFF2, WOFF, TTF or OTF font.`);
         const meta = await readFontMeta(file, bytes);
         try {
-          const sent = await sendUpload(
-            await target({ format }),
+          const upload = await target({});
+          const storageId = await sendUpload(
+            upload,
             new Blob([bytes as BlobPart], { type: FONT_TYPES[format] }),
             FONT_TYPES[format],
           );
-          await finish({ ...sent, family: meta.family, weight: meta.weight, style: meta.style, fileName: file.name });
+          await finish({
+            uploadId: upload.uploadId,
+            ...(storageId ? { storageId } : {}),
+            family: meta.family,
+            weight: meta.weight,
+            style: meta.style,
+            fileName: file.name,
+          });
         } catch (error) {
           throw readable(error, `Uploading ${file.name} didn't work.`);
         }

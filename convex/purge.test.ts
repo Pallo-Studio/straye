@@ -124,7 +124,7 @@ describe("permanent delete", () => {
     expect(await blobKeys(t)).toEqual([]);
   });
 
-  it("drops the row of a blob in R2 when R2 is no longer configured", async () => {
+  it("keeps the row of a blob in R2 while R2 isn't configured, so the purge can finish once it is", async () => {
     const t = setup();
     const { users } = await team(t, people);
     const fileId = await users["soren@straye.dev"].as.mutation(api.files.create, {});
@@ -136,9 +136,13 @@ describe("permanent delete", () => {
         meta: {},
       }),
     );
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await users["soren@straye.dev"].as.mutation(api.files.remove, { fileIds: [fileId] });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await blobKeys(t)).toEqual([]);
+    // The object can't be reached, so its row (the only record of the key) stays for the retry.
+    expect(await blobKeys(t)).toEqual([`assets/${fileId}/0123456789abcdef01234567.png`]);
+    const purge = await t.run((ctx) => ctx.db.query("purges").first());
+    expect(purge?.status).not.toBe("done");
   });
 });
 

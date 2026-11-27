@@ -9,4 +9,7 @@ crons.interval("sync sweep", { seconds: 2 }, internal.syncWork.sweep, {});
 // Agents whose working indicators ran out leave the file's presence (live.ts).
 crons.interval("expire agent presence", { minutes: 1 }, internal.live.expireAgents, {});
 
+// Uploads handed a target and never finished lose their bytes (uploads.ts).
+crons.interval("expire uploads", { hours: 1 }, internal.uploads.expire, {});
+
 export default crons;

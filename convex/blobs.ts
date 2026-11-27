@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { assetUrlFor } from "./lib/assets";
 import { r2, r2Configured } from "./lib/r2";
 
 // Stored blobs by key, behind one interface (lib/blobStore.ts): versions and page snapshots, uploads, thumbnails,
@@ -76,9 +77,9 @@ export const record = internalMutation({
 /** Deletes a stored blob from wherever it lives, and its row. For mutations; actions use blobStore().delete. */
 export async function deleteBlobRow(ctx: MutationCtx, row: Doc<"blobs">) {
   if (row.backend === "r2") {
-    // The component queues the delete with retries. Without R2 config the object can't be reached any more.
-    if (r2Configured()) await r2().deleteObject(ctx, row.key);
-    else console.warn(`[blobs] ${row.key} is in R2, which isn't configured: only its row goes.`);
+    // Without R2 config the object can't be reached: the row stays, so the delete can be retried once it is back.
+    if (!r2Configured()) throw new Error(`${row.key} is in R2, which isn't configured on this deployment.`);
+    await r2().deleteObject(ctx, row.key);
   } else if (row.storageId) {
     await ctx.storage.delete(row.storageId).catch(() => {});
   }
@@ -116,4 +117,22 @@ export const removePrefix = internalMutation({
     for (const row of rows) await deleteBlobRow(ctx, row);
     return rows.length;
   },
+});
+
+/**
+ * The URL a stored key is served at, by where its blob lives: the public asset origin only for R2 blobs (when one is
+ * set), the Convex /assets route for everything else, which serves both backends.
+ */
+export async function servedUrl(ctx: QueryCtx, key: string): Promise<string> {
+  const row = await ctx.db
+    .query("blobs")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .unique();
+  return assetUrlFor(key, row?.backend === "r2" ? "r2" : "convex");
+}
+
+export const urlOf = internalQuery({
+  args: { key: v.string() },
+  returns: v.string(),
+  handler: (ctx, { key }) => servedUrl(ctx, key),
 });

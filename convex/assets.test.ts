@@ -54,9 +54,11 @@ async function upload(
   kind: "asset" | "thumbnail" = "asset",
 ) {
   const target = await t.mutation(api.assets.uploadUrl, { pass, kind, type });
-  expect(target).toMatchObject({ method: "POST", key: null });
+  expect(target).toMatchObject({ method: "POST" });
   const storageId = await uploaded(t, body, type);
-  return { storageId, done: t.action(api.assets.finishUpload, { pass, kind, storageId, format: 2 }) };
+  const finish = () =>
+    t.action(api.uploadsNode.finishAsset, { pass, uploadId: target.uploadId, kind, storageId, format: 2 });
+  return { storageId, uploadId: target.uploadId, finish, done: finish() };
 }
 
 const pathOf = (url: string) => {
@@ -100,18 +102,47 @@ describe("uploads", () => {
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);
   });
 
-  it("refuse viewers, both for an upload target and when finishing, deleting what they sent", async () => {
-    const { t, viewer } = await scene();
+  it("refuse viewers an upload target, and a forged or viewer pass can't finish or delete someone else's upload", async () => {
+    const { t, viewer, editor } = await scene();
     await expect(t.mutation(api.assets.uploadUrl, { pass: viewer, kind: "asset", type: "image/png" })).rejects.toThrow(
       /Viewers can open files/,
     );
-    const storageId = await uploaded(t, PNG, "image/png");
-    await expect(t.action(api.assets.finishUpload, { pass: viewer, kind: "asset", storageId })).rejects.toThrow(
-      /Viewers can open files/,
-    );
-    expect(await t.run((ctx) => ctx.db.system.get(storageId))).toBeNull();
-    await expect(t.action(api.assets.finishUpload, { pass: "forged", kind: "asset", storageId })).rejects.toThrow();
-    expect(await blobKeys(t)).toEqual([]);
+    // An editor's upload, finished: its blob is recorded.
+    const mine = await upload(t, editor, PNG, "image/png");
+    const { key } = await mine.done;
+    for (const pass of [viewer, "forged"]) {
+      await expect(
+        t.action(api.uploadsNode.finishAsset, {
+          pass,
+          uploadId: mine.uploadId,
+          kind: "asset",
+          storageId: mine.storageId,
+        }),
+      ).rejects.toThrow();
+    }
+    // Nothing of the editor's was touched.
+    expect(await blobKeys(t)).toEqual([key]);
+    expect(await t.run((ctx) => ctx.db.system.get(mine.storageId))).not.toBeNull();
+  });
+
+  it("record an upload's bytes once: a second upload can't claim them, and finishing again answers the same", async () => {
+    const { t, editor } = await scene();
+    const first = await upload(t, editor, PNG, "image/png");
+    const done = await first.done;
+    // Finishing the same upload again (a retry) returns what it became, writing nothing more.
+    expect(await first.finish()).toEqual(done);
+    // Another upload pointing at the first one's bytes is refused, and doesn't delete them.
+    const other = await t.mutation(api.assets.uploadUrl, { pass: editor, kind: "asset", type: "image/png" });
+    await expect(
+      t.action(api.uploadsNode.finishAsset, {
+        pass: editor,
+        uploadId: other.uploadId,
+        kind: "asset",
+        storageId: first.storageId,
+      }),
+    ).rejects.toThrow(/already used/);
+    expect(await blobKeys(t)).toEqual([done.key]);
+    expect(await t.run((ctx) => ctx.db.system.get(first.storageId))).not.toBeNull();
   });
 
   it("refuse types Straye can't place, files over the limit, and clips that aren't the container they claim", async () => {
@@ -119,11 +150,19 @@ describe("uploads", () => {
     await expect(t.mutation(api.assets.uploadUrl, { pass: editor, kind: "asset", type: "text/html" })).rejects.toThrow(
       /isn't an image or video/,
     );
+    // The target is asked for as a PNG; what counts is the type the bytes were sent with, checked on finishing.
     const refused = async (body: Uint8Array | string, type: string, message: RegExp, kind?: "thumbnail") => {
+      const which = kind ?? "asset";
+      const target = await t.mutation(api.assets.uploadUrl, {
+        pass: editor,
+        kind: which,
+        type: which === "thumbnail" ? "image/webp" : "image/png",
+      });
       const storageId = await uploaded(t, body, type);
       await expect(
-        t.action(api.assets.finishUpload, { pass: editor, kind: kind ?? "asset", storageId }),
+        t.action(api.uploadsNode.finishAsset, { pass: editor, uploadId: target.uploadId, kind: which, storageId }),
       ).rejects.toThrow(message);
+      // A refused upload's own bytes are deleted.
       expect(await t.run((ctx) => ctx.db.system.get(storageId))).toBeNull();
     };
     // The type the bytes were sent with counts, not the one asked for.
@@ -140,11 +179,13 @@ describe("uploads", () => {
     expect((await done).key).toMatch(/\.mp4$/);
   });
 
-  it("make a thumbnail the file's card picture, deleting the one it replaces", async () => {
+  it("make a thumbnail the file's card picture, deleting the one it replaces, and a retry keeps the new one", async () => {
     const { t, users, editor, fileId } = await scene();
     const first = await (await upload(t, editor, PNG, "image/webp", "thumbnail")).done;
     expect(first.key).toMatch(new RegExp(`^thumbnails/${fileId}/[a-f0-9]{24}\\.webp$`));
-    const second = await (await upload(t, editor, PNG, "image/webp", "thumbnail")).done;
+    const latest = await upload(t, editor, PNG, "image/webp", "thumbnail");
+    const second = await latest.done;
+    expect(await latest.finish()).toEqual(second);
     expect(await blobKeys(t)).toEqual([second.key]);
     const file = await t.run((ctx) => ctx.db.get(fileId as Id<"files">));
     expect(file).toMatchObject({ thumbnailKey: second.key, thumbnailFormat: 2 });
@@ -152,6 +193,18 @@ describe("uploads", () => {
       (row) => row._id === fileId,
     );
     expect(card?.thumbnailUrl).toBe(second.url);
+  });
+});
+
+describe("asset URLs by backend", () => {
+  it("keep a Convex-stored blob on the Convex route even with a public asset origin set", async () => {
+    const { t, users, editor, fileId } = await scene();
+    const { key } = await (await upload(t, editor, PNG, "image/webp", "thumbnail")).done;
+    vi.stubEnv("ASSET_ORIGIN", "https://assets.straye.test");
+    const [card] = (await users["soren@straye.dev"].as.query(api.files.recents, {})).filter(
+      (row) => row._id === fileId,
+    );
+    expect(card?.thumbnailUrl).toBe(`${SITE}/assets/${key}`);
   });
 });
 
