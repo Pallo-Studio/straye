@@ -4,6 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, type QueryCtx, query } from "./_generated/server";
 import { authComponent } from "./auth";
 import { editorMutation, isPaused, memberOn, memberQuery, publicFunction, requireRole } from "./lib/access";
+import { assetUrl } from "./lib/assets";
 import { randomToken } from "./lib/crypto";
 import { requireFile } from "./lib/files";
 import { ROOM_TOKEN_TTL_MS, signRoomToken } from "./lib/roomToken";
@@ -129,6 +130,31 @@ export const resolve = publicFunction(
       if (mine) return { kind: "member" as const, fileId: file._id };
       if (effectiveAccess(file, team) === "link") return { kind: "public" as const, name: file.name, fileId: file._id };
       return { kind: "private" as const };
+    },
+  }),
+);
+
+/**
+ * What a link preview (Open Graph) may show for a share link: the file's name, its team and its thumbnail, only when
+ * the file is shared with anyone who has the link. Asked for by the /f/<slug> edge function (deploy/cloudflare),
+ * signed out, so a team-only file's name never leaves Convex.
+ */
+export const preview = publicFunction(
+  query({
+    args: { slug: v.string() },
+    returns: v.union(
+      v.null(),
+      v.object({ name: v.string(), teamName: v.string(), thumbnailUrl: v.union(v.null(), v.string()) }),
+    ),
+    handler: async (ctx, { slug }) => {
+      const found = await fileBySlug(ctx, slug);
+      if (!found || effectiveAccess(found.file, found.team) !== "link") return null;
+      const { file, team } = found;
+      return {
+        name: file.name,
+        teamName: team.name,
+        thumbnailUrl: file.thumbnailKey ? assetUrl(file.thumbnailKey) : null,
+      };
     },
   }),
 );
