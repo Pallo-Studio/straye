@@ -3,7 +3,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAction } from "convex/react";
 import { type FormEvent, useState } from "react";
 import { AuthFrame } from "~/components/auth-frame";
-import { useHydrated } from "~/lib/hydrated";
 import { api } from "../../convex/_generated/api";
 
 // Bootstrap: the first admin has nobody to invite them. An address in ADMIN_EMAILS gets an admin invite link by
@@ -15,7 +14,6 @@ export const Route = createFileRoute("/setup")({
 
 function Setup() {
   const requestSetup = useAction(api.invites.requestSetup);
-  const hydrated = useHydrated();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -67,7 +65,7 @@ function Setup() {
             placeholder="you@straye.dev"
           />
         </Field>
-        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy || !hydrated}>
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
           {busy ? "Sending" : "Email me a setup link"}
         </Button>
       </form>

@@ -7,7 +7,6 @@ import { type FormEvent, useState } from "react";
 import { AuthFrame, FormError } from "~/components/auth-frame";
 import { authClient } from "~/lib/auth-client";
 import { errorMessage, expiresIn, shortDate } from "~/lib/format";
-import { useHydrated } from "~/lib/hydrated";
 import { forgetSession } from "~/lib/session";
 import { api } from "../../convex/_generated/api";
 
@@ -27,7 +26,6 @@ function Join() {
   const { data: invite } = useSuspenseQuery(lookup(token));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const hydrated = useHydrated();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Whether someone is signed in already, read live over the socket (the page itself is public).
@@ -195,7 +193,7 @@ function Join() {
           </Field>
           {error && <FormError>{error}</FormError>}
         </div>
-        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy || !hydrated}>
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
           {busy ? "Creating your account" : "Create account"}
         </Button>
       </form>

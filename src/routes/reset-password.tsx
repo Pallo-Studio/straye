@@ -3,7 +3,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { AuthFrame } from "~/components/auth-frame";
 import { authClient } from "~/lib/auth-client";
-import { useHydrated } from "~/lib/hydrated";
 
 type Search = { token?: string; error?: string };
 
@@ -34,7 +33,6 @@ function ResetPassword() {
 }
 
 function RequestLink() {
-  const hydrated = useHydrated();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -81,7 +79,7 @@ function RequestLink() {
             placeholder="you@straye.dev"
           />
         </Field>
-        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy || !hydrated}>
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
           {busy ? "Sending" : "Send reset link"}
         </Button>
       </form>
@@ -92,7 +90,6 @@ function RequestLink() {
 function ChooseNew({ token }: { token: string }) {
   const navigate = useNavigate();
   const notify = useToast();
-  const hydrated = useHydrated();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -137,7 +134,7 @@ function ChooseNew({ token }: { token: string }) {
             aria-invalid={failed ? true : undefined}
           />
         </Field>
-        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy || !hydrated}>
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
           {busy ? "Saving" : "Save password"}
         </Button>
       </form>

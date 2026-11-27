@@ -27,6 +27,7 @@ export default defineConfig({
       "src/editor/icon-library/**/*.test.ts",
       "src/editor/*.test.ts",
       "packages/*/src/**/*.test.ts",
+      "deploy/**/*.test.ts",
     ],
     environment: "edge-runtime",
     // paperjs-offset is run through Vite so its "paper" import takes the alias above (Node would load the full build).

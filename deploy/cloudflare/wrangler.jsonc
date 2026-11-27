@@ -1,0 +1,32 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // The app as static files on Cloudflare (Workers Static Assets): `bun run build` writes dist/, this serves it. Every
+  // request is answered from the assets (free, no Worker invocation), with index.html for any path that isn't a file
+  // (single-page-application), except /f/<slug> share links, which run share-preview.ts first to put the file's
+  // Open Graph tags into the page. See README.md here.
+  //
+  // Set per deployment: `routes` (for example { "pattern": "app.straye.dev", "custom_domain": true }), the account
+  // (`--account-id` or CLOUDFLARE_ACCOUNT_ID) and CONVEX_URL.
+  "name": "straye-app",
+  "compatibility_date": "2026-09-01",
+  "main": "share-preview.ts",
+  "assets": {
+    "directory": "../../dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Only these reach the Worker; everything else never runs code.
+    "run_worker_first": ["/f/*"]
+  },
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    // The production Convex deployment's URL, where share-preview.ts asks sharing.preview.
+    "CONVEX_URL": "https://your-deployment.convex.cloud"
+  },
+  "env": {
+    "staging": {
+      "name": "straye-app-staging",
+      "vars": { "CONVEX_URL": "https://your-dev-deployment.convex.cloud" }
+    }
+  }
+}

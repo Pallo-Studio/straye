@@ -5,15 +5,24 @@
 | | Convex | App |
 |---|---|---|
 | Dev | your dev deployment (`bunx convex dev`) | `bun run dev` on http://localhost:5174 |
-| Prod | your prod deployment | the static app and API on your domain |
+| Prod | your prod deployment, its site on `https://api.straye.dev` | static files on `https://app.straye.dev` |
 
-`.env.local` points the app at the dev deployment (`VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`, and `VITE_ASSET_ORIGIN`
-when uploads are served from a public R2 domain; see Files and email). Vite bakes the Convex
-URLs into the client bundle, so a production build must be given the prod URLs explicitly:
+The app is a static single-page app: `bun run build` writes `dist/` (index.html, hashed assets and `public/`), with
+no server render and no Worker for pages. `bun run dev` is Vite alone. Everything dynamic is Convex: queries over its
+websocket (`VITE_CONVEX_URL`), and Better Auth, uploads and assets on its HTTP site (`VITE_CONVEX_SITE_URL`).
+Hosting: `deploy/cloudflare/README.md`.
+
+| Vite env (`.env.local`, baked into the bundle at build time) | Dev | Prod |
+|---|---|---|
+| `VITE_CONVEX_URL` | written by `bunx convex dev` | `https://<prod>.convex.cloud` |
+| `VITE_CONVEX_SITE_URL` | written by `bunx convex dev` | the prod site: `https://api.straye.dev` (a custom domain on the deployment) or `https://<prod>.convex.site`. Better Auth runs here |
+| `VITE_ASSET_ORIGIN` | unset | set with `ASSET_ORIGIN` when uploads are served from a public R2 domain (Files and email) |
+
+Since Vite bakes them in, a production build must be given the prod values explicitly:
 
 ```bash
 bunx convex deploy -y
-VITE_CONVEX_URL=https://<prod>.convex.cloud VITE_CONVEX_SITE_URL=https://<prod>.convex.site bun run deploy
+VITE_CONVEX_URL=https://<prod>.convex.cloud VITE_CONVEX_SITE_URL=https://api.straye.dev bun run deploy
 ```
 
 ## Convex env vars
@@ -24,7 +33,10 @@ Set with `bunx convex env set NAME value` (add `--prod` for production).
 |---|---|---|---|
 | `BETTER_AUTH_SECRET` | random | random, different | Session signing |
 | `ADMIN_EMAILS` | `you@example.com,teammate@example.com` | same | Who `/setup` can bootstrap as admin |
-| `SITE_URL` | `http://localhost:5174` | `https://app.straye.dev` | Passkey origin, links in emails |
+| `SITE_URL` | `http://localhost:5174` | `https://app.straye.dev` | Where the app is: the origin Better Auth trusts and answers CORS for, the passkey origin, the OAuth sign-in and consent pages, and links in emails (join, reset, mentions) |
+| `PASSKEY_RP_ID` | unset (SITE_URL's hostname, `localhost`) | `straye.dev` | The passkey relying party ID: a registrable domain SITE_URL's host belongs to, so passkeys cover `app.` and `api.` alike. Changing it orphans every passkey made under the old one |
+| `CONVEX_SITE_URL` | set by Convex | set by Convex (the deployment's site, or its custom domain) | Better Auth's `baseURL`: its endpoints are `<CONVEX_SITE_URL>/api/auth/*`, and the OAuth issuer is `<CONVEX_SITE_URL>/api/auth`. Not set by hand |
+| `EXTRA_TRUSTED_ORIGINS` | optional | unset | More origins Better Auth trusts (comma separated), e.g. a staging app pointed at the dev deployment |
 | `INTERNAL_API_SECRET` | shared | shared | Bearer secret between Convex and the Worker's MCP server |
 | `ROOM_TOKEN_SECRET` | random, shared with `.dev.vars` | random, shared with the Worker secret | Signs room passes (`rooms.token`), render tokens and export download links (separate HMAC labels, so none passes as another). Convex checks a pass on every sync, presence, version, search, upload and library call |
 | `R2_BUCKET`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | unset (Convex storage) | the R2 bucket, its S3 endpoint (`https://<account>.r2.cloudflarestorage.com`) and an Object Read & Write token | Where stored blobs go. All four set: R2 (any S3-compatible store; MinIO for local testing). Unset: Convex file storage, the self-hosted default. See Files and email |
@@ -33,16 +45,58 @@ Set with `bunx convex env set NAME value` (add `--prod` for production).
 | `CLOUDFLARE_EMAIL_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN` | unset | the account id and an API token allowed to send email | Sends email through Cloudflare Email Service's REST API; wins over `SMTP_URL` when both are set |
 | `EMAIL_FROM` | unset | `Straye <hello@straye.dev>` | The sender, `Name <address>` or a bare address; `Straye <hello@straye.dev>` when unset. Must be a sender the provider accepts (a verified domain on Cloudflare) |
 
-## Worker
+## Sign-in (Better Auth, cross-domain)
 
-The Worker still serves the app (SSR) and the MCP server until those move too; files and email no longer go
-through it.
+The app on SITE_URL and Better Auth on CONVEX_SITE_URL are different origins (`app.straye.dev` and
+`api.straye.dev`), so sessions use Better Auth's cross-domain mode (`crossDomain` in `convex/auth.ts`,
+`crossDomainClient` in `src/lib/auth-client.ts`):
+
+- The browser calls `<CONVEX_SITE_URL>/api/auth/*` directly, as CORS requests without credentials. `http.ts` registers
+  the routes with CORS for Better Auth's trusted origins: SITE_URL, any `EXTRA_TRUSTED_ORIGINS`, and the localhost dev
+  ports on a local SITE_URL.
+- Better Auth's cookies (the session, and the Convex token the convex plugin keeps beside it) are not browser cookies:
+  answers carry them in `Set-Better-Auth-Cookie`, the client keeps them in SITE_URL's localStorage
+  (`better-auth_cookie`), and sends them back in a `Better-Auth-Cookie` header. Signing out clears them.
+- Route guards run in the browser (`beforeLoad`, `src/lib/session.ts`): no stored session means signed out at once,
+  with no request; otherwise `auth.me` is asked over HTTP with the stored Convex token (or a fresh one from
+  `/api/auth/convex/token`), and the same token signs in the Convex socket (`src/router.tsx`). Routes behind sign-in
+  redirect to `/sign-in?redirect=<where you were>`.
+- Passkeys: the ceremony runs on SITE_URL's page, so `origin` is SITE_URL and the RP ID is `PASSKEY_RP_ID` (or
+  SITE_URL's hostname, `localhost` locally). Passkeys only work on SITE_URL's exact origin; password sign-in works
+  on every trusted origin.
+- Email links (join, reset, mentions) point at SITE_URL's pages; the reset link carries its token straight to
+  `/reset-password?token=...`.
+- MCP sign-in (OAuth) runs on the Convex site: see "Sign in with your Straye account (OAuth)" below.
+
+## Static hosting and the share link function
+
+`deploy/cloudflare/` (see its README) serves `dist/` with Workers Static Assets: every path that isn't a file gets
+index.html (`not_found_handling: "single-page-application"`), `public/_headers` adds `X-Robots-Tag: noindex, nofollow`
+to everything and a year's immutable cache to `/assets/*`, and no code runs for any of it. The one exception is
+`/f/<slug>` (`run_worker_first`): `deploy/cloudflare/share-preview.ts` serves the same index.html with the file's
+Open Graph tags (name, team, thumbnail) from the public query `sharing.preview`, which answers only for files shared
+with anyone who has the link, cached for a minute. Its one var is `CONVEX_URL`.
+
+```bash
+bunx convex deploy -y
+VITE_CONVEX_URL=https://<prod>.convex.cloud VITE_CONVEX_SITE_URL=https://api.straye.dev bun run deploy
+# = vite build && wrangler deploy -c deploy/cloudflare/wrangler.jsonc
+```
+
+Locally, `bunx wrangler dev -c deploy/cloudflare/wrangler.jsonc --port 5177 --var CONVEX_URL:<VITE_CONVEX_URL>`
+serves a build the way production does, share previews included.
+
+## Worker (being retired)
+
+The root `wrangler.jsonc` Worker (`src/server.ts`, `src/lib/server/`) no longer serves the app: pages are static
+files and Better Auth is reached directly on Convex, so `bun run dev` and `bun run build` no longer build or run it.
+It is kept only for the MCP server while that moves into Convex, and goes away afterwards. Until then, its settings:
 
 - `INTERNAL_API_SECRET`: `.dev.vars` locally (gitignored), `wrangler secret put INTERNAL_API_SECRET` in production. It must match both Convex deployments. Pipe it from Bash with `printf '%s'`: Windows PowerShell 5.1 adds a BOM when piping, and the Worker then rejects every call with 401.
 - `ROOM_TOKEN_SECRET`: `.dev.vars` locally, `wrangler secret put ROOM_TOKEN_SECRET` in production. Must equal the Convex deployment's value (dev with dev, prod with prod), or every file opens offline. Pipe it from Bash with `printf '%s'` for the same BOM reason.
 - `CONVEX_SITE_URL`: where the Worker's MCP server runs doc operations (`/docs/op`) and its other calls (`/mcp/op`). A plain var in `wrangler.jsonc` holding production's `https://<prod>.convex.site`; `.dev.vars` overrides it with the dev deployment's.
 - `FILES`: R2 bucket `straye`, now only for the MCP server's own writes (images agents pass as data: URLs, export downloads) until it calls `assets.storeDataUrl` and `assets.storeExport` in Convex instead.
-- `BROWSER`: Cloudflare Browser Rendering (`"browser": { "binding": "BROWSER" }`). Draws nodes for the MCP tools `get_screenshot`, `export`, `export_combined_pdf` and `get_fill_image`. Needs Browser Rendering on the Cloudflare account (Workers Paid). Locally, `bun run dev` launches a Chromium on this machine for the same binding (downloaded on first use), so it can load localhost URLs. Chromium's printToPDF never answers under the local emulator, so local PDFs come out as pictures of the nodes (the tool result says so); production prints vector PDFs.
+- `BROWSER`: Cloudflare Browser Rendering (`"browser": { "binding": "BROWSER" }`). Draws nodes for the MCP tools `get_screenshot`, `export`, `export_combined_pdf` and `get_fill_image`. Needs Browser Rendering on the Cloudflare account (Workers Paid). Locally, the Worker's dev server launched a Chromium on this machine for the same binding (downloaded on first use), so it can load localhost URLs. Chromium's printToPDF never answers under the local emulator, so local PDFs come out as pictures of the nodes (the tool result says so); production prints vector PDFs.
 
 ## Files and email
 
@@ -118,16 +172,17 @@ claude mcp add --transport http straye https://app.straye.dev/mcp --header "Auth
 
 ### Sign in with your Straye account (OAuth)
 
-MCP clients can connect without a key, per the MCP authorization spec. The authorization server is Better Auth's OAuth provider plugin (`@better-auth/oauth-provider`) inside the Convex Better Auth component, configured in `convex/auth.ts`. Its endpoints are `/api/auth/oauth2/*` (register, authorize, token, revoke, introspect, consent), reached through the app's `/api/auth` proxy like the rest of Better Auth, so the issuer is `<SITE_URL>/api/auth`.
+MCP clients can connect without a key, per the MCP authorization spec. The authorization server is Better Auth's OAuth provider plugin (`@better-auth/oauth-provider`) inside the Convex Better Auth component, configured in `convex/auth.ts`. Its endpoints are `<CONVEX_SITE_URL>/api/auth/oauth2/*` (register, authorize, token, revoke, introspect, consent, continue) on the Convex site like the rest of Better Auth, so the issuer is `<CONVEX_SITE_URL>/api/auth` (`https://api.straye.dev/api/auth` in production). Its sign-in and consent pages are the app's, on SITE_URL (`loginPage` and `consentPage` are absolute URLs).
 
-- Discovery: a request to `/mcp` without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="canvas offline_access"` (plus `error="invalid_token"` when a token was sent, which is what makes a client refresh). The Worker serves the protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp` and at the root path, and relays the authorization server metadata (RFC 8414) from Convex at `/.well-known/oauth-authorization-server/api/auth` and the root path (`src/lib/server/mcp/oauth.ts`).
+- Discovery: a request to `/mcp` without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="canvas offline_access"` (plus `error="invalid_token"` when a token was sent, which is what makes a client refresh). The protected resource metadata (RFC 9728) names `<CONVEX_SITE_URL>/api/auth` as the authorization server, whose metadata (RFC 8414) Convex serves at `<CONVEX_SITE_URL>/.well-known/oauth-authorization-server/api/auth` (and the bare root path) as well as under `/api/auth` (`convex/http.ts`). The MCP endpoint and its resource metadata are moving from the Worker (`src/lib/server/mcp/oauth.ts`, which still names `<origin>/api/auth`) into Convex.
+- The browser's visit to the authorize endpoint carries no session (it lives in SITE_URL's storage, not in cookies on the Convex site), so it always lands on `/sign-in` with the signed request. Signed out, signing in there continues the flow; already signed in (and without `prompt=login`), the page continues at once with `POST /oauth2/continue` and the session it holds. Either way the next stop is the consent screen, or straight back to the client when the person approved it before.
 - Registration is dynamic and open (RFC 7591, public clients, no secret), PKCE with S256 is required, scopes are `canvas` and `offline_access` (refresh tokens), and the only valid `resource` (RFC 8707) is `<SITE_URL>/mcp`. Access tokens last an hour, refresh tokens 30 days and rotate on every use.
-- The authorize request lands on `/sign-in` when signed out and then on the consent screen, `/oauth/consent`, which shows the app, the team, the person's role, what the agent will be able to do, the name it will show up under, and where it sends the browser back to. `src/lib/oauth-query.ts` carries the signed request through both pages.
+- The consent screen, `/oauth/consent`, shows the app, the team, the person's role, what the agent will be able to do, the name it will show up under, and where it sends the browser back to. `src/lib/oauth-query.ts` carries the signed request through both pages.
 - Tokens are opaque (`pc_at_` and `pc_rt_` prefixes) and stored in the component's `oauthAccessToken` and `oauthRefreshToken` tables as SHA-256 of the whole token, the same hash access keys use, so the Worker hashes whatever bearer it gets and `convex/lib/keys.ts` finds it in either table. A consent (`oauthConsent`) records the team the person was on when they approved it as its `referenceId`; someone on no team can't approve anything.
 - Each connection becomes an `agentGrants` row on its first MCP request: the agent's name ("Claude Code for Tamsin": the client's registered name without a trailing bracketed server name, then the person's first name), its tool call count and last use. It edits, resolves comments and shows up in presence as `agent:<agentGrantId>`, and its calls count in `mcpUsage` and "Tool calls this week".
 - It acts with the person's role as it is at each call: demote them to viewer and it lists and runs only the read tools from the next request. (An access key, by contrast, never exceeds the role it was made with.)
 - Revocation: Disconnect on the Agents page (your own, or anyone's for an admin), removing the member, or deleting the team deletes the tokens and the consent in the component and marks the grant revoked, so the next call gets `401`, the refresh fails, and reconnecting means approving again. Clients can also revoke their own tokens at `/api/auth/oauth2/revoke`.
-- OAuth works on SITE_URL's origin only (the token audience and the issuer are built from it); on another hostname for the same Worker, use an access key.
+- Tokens are for `<SITE_URL>/mcp` (the audience) and issued by `<CONVEX_SITE_URL>/api/auth`; an MCP endpoint at another address needs its audience added in `convex/auth.ts`, or an access key.
 - No new env vars. New tables: `agentGrants` (app), and `oauthClient`, `oauthAccessToken`, `oauthRefreshToken`, `oauthConsent` in the Better Auth component. `mcpUsage` rows now carry either `keyId` or `grantId`.
 - Testing: `bun scripts/mcp-oauth.ts connect` signs in with the MCP SDK's own OAuth client (as `MCP_EMAIL` with `MCP_PASSWORD`, or with `--browser` to approve in a real browser), then `call '[["list_files",{}]]'` and `refresh` use the saved session. Set `MCP_URL` and `MCP_OAUTH_STORE`.
 

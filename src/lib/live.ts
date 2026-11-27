@@ -28,8 +28,8 @@ export function useLiveReady(): boolean {
  *
  * - Until the socket has signed in it doesn't subscribe at all (see LiveReady).
  * - While the live result is still on its way, it answers with what React Query already holds for the same query
- *   and arguments: the copy the server read for the first page load (route loaders, dehydrated with the page), or
- *   one a hover preloaded (lib/prefetch.ts). ConvexQueryClient keeps those copies live, so they are never older than
+ *   and arguments: the copy a route loader started (lib/prefetch.ts) through ConvexQueryClient, or
+ *   one a hover preloaded. ConvexQueryClient keeps those copies live, so they are never older than
  *   the socket's view of the data.
  */
 export function useQuery<Query extends FunctionReference<"query">>(

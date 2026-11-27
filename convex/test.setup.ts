@@ -51,6 +51,9 @@ export type T = ReturnType<typeof setup>;
 
 export const SITE = "https://app.straye.test";
 
+/** The deployment's own site (CONVEX_SITE_URL), where Better Auth runs. Tests that need it stub it themselves. */
+export const CONVEX_SITE = "https://api.straye.test";
+
 export const envForTests = {
   SITE_URL: SITE,
   BETTER_AUTH_SECRET: "test-secret-that-is-long-enough-for-better-auth-0123456789",

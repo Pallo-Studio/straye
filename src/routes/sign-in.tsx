@@ -5,7 +5,6 @@ import { type FormEvent, useEffect, useState } from "react";
 import { AuthFrame, FormError, OrDivider } from "~/components/auth-frame";
 import { PasskeyIcon } from "~/components/icons";
 import { authClient } from "~/lib/auth-client";
-import { useHydrated } from "~/lib/hydrated";
 import { pendingOAuthQuery } from "~/lib/oauth-query";
 import { forgetSession, loadSession } from "~/lib/session";
 
@@ -16,11 +15,16 @@ export const Route = createFileRoute("/sign-in")({
     redirect: typeof search.redirect === "string" && search.redirect.startsWith("/") ? search.redirect : undefined,
   }),
   beforeLoad: async ({ context, location }) => {
-    // An MCP client's sign-in (a signed OAuth request in the query) asked for a fresh sign-in on purpose.
-    if ("sig" in (location.search as Record<string, unknown>)) return;
     const me = await loadSession(context.queryClient);
+    // An MCP client's sign-in (a signed OAuth request in the query). Better Auth's authorize endpoint is on the
+    // Convex site, which never sees this browser's session (it lives in this origin's storage), so it sends
+    // everyone here: someone already signed in carries on to consent from the page (below), unless the client
+    // asked for a fresh sign-in (prompt=login).
+    const search = location.search as Record<string, unknown>;
+    if ("sig" in search) return { continueAs: me && !String(search.prompt ?? "").includes("login") ? me : null };
     // Signed in already: the dashboard, or its "no team" screen, is the place to be.
     if (me) throw redirect({ to: "/" });
+    return { continueAs: null };
   },
   head: () => ({ meta: [{ title: "Sign in | Straye" }] }),
   component: SignIn,
@@ -30,7 +34,6 @@ function SignIn() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { redirect: next } = Route.useSearch();
-  const hydrated = useHydrated();
   const [busy, setBusy] = useState<"passkey" | "email" | null>(null);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -39,6 +42,38 @@ function SignIn() {
   // consent screen), and the client's redirect plugin follows it. The page just waits.
   const [connecting, setConnecting] = useState(false);
   useEffect(() => setConnecting(pendingOAuthQuery() !== null), []);
+
+  // Already signed in for an MCP client's request: continue the authorize flow with this session, which answers
+  // with the consent screen (or straight back to the client when it was approved before).
+  const { continueAs } = Route.useRouteContext();
+  const [continueError, setContinueError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!continueAs || pendingOAuthQuery() === null) return;
+    let live = true;
+    void authClient
+      .$fetch<{ redirect?: boolean; url?: string }>("/oauth2/continue", { method: "POST", body: { postLogin: true } })
+      .then(({ data, error }) => {
+        if (!live) return;
+        if (data?.url) window.location.assign(data.url);
+        else setContinueError(error?.message ?? "This request has expired. Start connecting again from your agent.");
+      });
+    return () => {
+      live = false;
+    };
+  }, [continueAs]);
+
+  if (continueAs && pendingOAuthQuery() !== null) {
+    return (
+      <AuthFrame
+        title="Connecting your agent"
+        subtitle={continueError ?? `Signed in as ${continueAs.email}. Taking you to approve it.`}
+        narrow
+        footer="Straye is invite only."
+      >
+        {null}
+      </AuthFrame>
+    );
+  }
 
   async function done(data: unknown) {
     forgetSession(queryClient);
@@ -99,13 +134,7 @@ function SignIn() {
       footer="Straye is invite only."
     >
       <div className="flex w-full flex-col gap-3">
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full gap-2"
-          onClick={withPasskey}
-          disabled={busy !== null || !hydrated}
-        >
+        <Button variant="primary" size="lg" className="w-full gap-2" onClick={withPasskey} disabled={busy !== null}>
           <PasskeyIcon />
           {busy === "passkey" ? "Waiting for your passkey" : "Sign in with a passkey"}
         </Button>
@@ -146,7 +175,7 @@ function SignIn() {
             />
           </Field>
         </div>
-        <Button type="submit" variant="secondary" size="lg" className="w-full" disabled={busy !== null || !hydrated}>
+        <Button type="submit" variant="secondary" size="lg" className="w-full" disabled={busy !== null}>
           {busy === "email" ? "Signing in" : "Sign in with email"}
         </Button>
       </form>

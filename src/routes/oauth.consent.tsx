@@ -10,7 +10,7 @@ import { api } from "../../convex/_generated/api";
 
 // The consent screen of "sign in with your Straye account" for MCP clients. Better Auth's OAuth provider sends the
 // browser here after sign-in, with the client's signed authorize request in the query (see ~/lib/oauth-query.ts).
-// Approving posts to /api/auth/oauth2/consent, which answers with the client's redirect URI and a code.
+// Approving posts to <CONVEX_SITE_URL>/api/auth/oauth2/consent, which answers with the client's redirect URI and a code.
 
 export const Route = createFileRoute("/oauth/consent")({
   // Kept whole: the signed request lives in the query, and the page reads it before the router rewrites it.

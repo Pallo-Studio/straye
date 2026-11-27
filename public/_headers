@@ -1,0 +1,8 @@
+# Response headers for the static app (Cloudflare Workers Static Assets and Pages read this file from the build
+# output; see deploy/cloudflare/README.md). Straye is an internal tool: nothing on it is for search engines.
+/*
+  X-Robots-Tag: noindex, nofollow
+
+# Hashed by Vite: a changed file gets a new name, so these never need revalidating.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -38,8 +38,8 @@ export function useSignOut(): () => Promise<void> {
 }
 
 /**
- * Everything behind sign-in sits in here. The server already confirmed the session, so the children render at once
- * (on the server too) from the data their routes read with it; live queries run over the browser's Convex socket
+ * Everything behind sign-in sits in here. The route check already confirmed the session, so the children render at
+ * once from the data their routes started reading; live queries run over the browser's Convex socket
  * and start once it has signed in (LiveReady). A session that ends (signed out in another tab, removed from the
  * team) sends the person back to sign-in.
  */
@@ -96,8 +96,8 @@ export function SignedIn({ me, fallback, children }: { me: Me; fallback: ReactNo
     return () => clearTimeout(settle);
   }, [isAuthenticated, isLoading, navigate, queryClient]);
 
-  // The page renders at once, from the server's render through to the socket signing in: until then its live queries
-  // wait (LiveReady) and show what the server read for it. Only a socket that settles on signed out, or a sign-out
+  // The page renders at once, before the socket has signed in: until then its live queries
+  // wait (LiveReady) and show what its loaders read for it. Only a socket that settles on signed out, or a sign-out
   // under way, swaps it for the fallback.
   const signedOut = leaving || (!isLoading && !isAuthenticated);
   return (

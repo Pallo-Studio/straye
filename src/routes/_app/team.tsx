@@ -7,7 +7,7 @@ import { api } from "../../../convex/_generated/api";
 
 export const Route = createFileRoute("/_app/team")({
   head: () => ({ meta: [{ title: "Team settings | Straye" }] }),
-  loader: ({ context }) => Promise.all([prefetchLive(context.queryClient, api.teams.get, {})]),
+  loader: ({ context }) => prefetchLive(context.queryClient, api.teams.get, {}),
   component: TeamLayout,
 });
 
