@@ -56,7 +56,8 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     // So do images loading inside layers that hug their content; a page of them bumps the layout once a frame.
     let imageFrame = 0;
     const onImage = (event: Event) => {
-      if (!(event.target instanceof HTMLImageElement) || imageFrame) return;
+      // An artboard's own picture (low zoom) is drawn at its box: loading it moves nothing.
+      if (!(event.target instanceof HTMLImageElement) || event.target.dataset.boardPicture || imageFrame) return;
       imageFrame = requestAnimationFrame(() => {
         imageFrame = 0;
         onFonts();

@@ -6,7 +6,11 @@ import { paintedExtent } from "./paints-outside";
 
 const BOARD = { left: "3000px", top: "0px", width: "1440px", height: "900px" };
 
-function artboard(rootStyles: Record<string, string>, childStyles: Record<string, string>) {
+function artboard(
+  rootStyles: Record<string, string>,
+  childStyles: Record<string, string>,
+  child: { type: "frame" | "text"; text?: string } = { type: "frame" },
+) {
   const store = new EditorStore(new Y.Doc(), { readOnly: false });
   const pageId = store.doc.ensurePage();
   const [id] = store.doc.insertSpecs(
@@ -15,7 +19,7 @@ function artboard(rootStyles: Record<string, string>, childStyles: Record<string
         type: "frame",
         name: "Board",
         styles: { ...BOARD, ...rootStyles },
-        children: [{ type: "frame", name: "Child", styles: childStyles }],
+        children: [{ ...child, name: "Child", styles: childStyles }],
       },
     ],
     { parentId: null, pageId },
@@ -51,6 +55,27 @@ describe("where an artboard paints", () => {
     expect(paintedExtent(store, id)).toBeNull();
     const inside = artboard({ left: "-3000px" }, { position: "absolute", left: "100px", top: "10px" });
     expect(paintedExtent(inside.store, inside.id)?.spills).toBe(false);
+  });
+
+  it("takes in the most room placed text that sizes itself can cover", () => {
+    // Round 3's case: the text starts inside a far-off artboard and runs on past its edge.
+    const { store, id } = artboard(
+      { left: "-4000px", width: "100px", height: "100px" },
+      { position: "absolute", left: "50px", top: "0px", fontSize: "200px", whiteSpace: "nowrap" },
+      { type: "text", text: "Long text that starts inside an artboard" },
+    );
+    const extent = paintedExtent(store, id);
+    expect(extent?.spills).toBe(true);
+    expect((extent?.box.x ?? 0) + (extent?.box.width ?? 0)).toBeGreaterThan(0);
+  });
+
+  it("is unknown when placed text gives no size in pixels", () => {
+    const { store, id } = artboard(
+      {},
+      { position: "absolute", left: "50px", top: "0px", fontSize: "2rem" },
+      { type: "text", text: "Hello" },
+    );
+    expect(paintedExtent(store, id)).toBeNull();
   });
 
   it("is unknown while a layer that may land outside has no box", () => {
