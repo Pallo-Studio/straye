@@ -430,3 +430,124 @@ describe("ConvexDocConnection", () => {
     expect(convex.queries()).toBe(after);
   });
 });
+
+describe("ConvexDocConnection with an IndexedDB copy", () => {
+  /** Convex holding `nodes.shared`, and a stored copy with that plus an edit made offline. */
+  async function setup() {
+    const convex = fakeConvex();
+    const server = new Y.Doc();
+    server.getMap("nodes").set("shared", true);
+    await convex.client.mutation(api.sync.push, { doc: "p1", data: Y.encodeStateAsUpdate(server).slice().buffer });
+    convex.pushes.length = 0;
+    const stored = new Y.Doc();
+    Y.applyUpdate(stored, Y.encodeStateAsUpdate(server));
+    stored.getMap("nodes").set("offline", true);
+    let loaded = () => {};
+    const local = new Promise<void>((resolve) => {
+      loaded = resolve;
+    });
+    const doc = new Y.Doc();
+    /** IndexedDB's copy arriving, as y-indexeddb applies it: not a local edit. */
+    const arrive = () => {
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(stored), "indexeddb");
+      loaded();
+    };
+    const reread = () => {
+      const copy = new Y.Doc();
+      if (convex.head.snapshot) Y.applyUpdate(copy, convex.head.snapshot);
+      for (const row of convex.rows) Y.applyUpdate(copy, new Uint8Array(row.data));
+      return copy.getMap("nodes").toJSON();
+    };
+    return { convex, doc, local, arrive, reread, stored };
+  }
+
+  it("loads from Convex first without waiting, then sends the offline edits once the local copy arrives", async () => {
+    const { convex, doc, local, arrive, reread, stored } = await setup();
+    const connection = new ConvexDocConnection(convex.client, doc, {
+      doc: "p1",
+      pass,
+      refused: vi.fn(),
+      local,
+      saveEvery: () => 100,
+    });
+    await settle(10);
+    // Convex's copy shows while IndexedDB is still reading, and nothing has been sent.
+    expect(connection.synced).toBe(true);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true });
+    expect(convex.pushes).toHaveLength(0);
+
+    // Meanwhile another browser edits, and so does this tab (saved as usual).
+    const other = new Y.Doc();
+    other.getMap("nodes").set("remote", true);
+    convex.add(Y.encodeStateAsUpdate(other));
+    doc.getMap("nodes").set("typed", true);
+    await settle(200);
+    expect(convex.pushes).toHaveLength(1);
+
+    arrive();
+    await settle(10);
+    expect(convex.pushes).toHaveLength(2);
+    expect(reread()).toEqual({ shared: true, remote: true, typed: true, offline: true });
+    // Only the offline edit went up: not Convex's state, the other browser's edit or this tab's own save again.
+    expect(convex.pushes[1]).toBeLessThan(Y.encodeStateAsUpdate(stored).byteLength);
+    await settle(5_000);
+    expect(convex.pushes).toHaveLength(2);
+    connection.destroy();
+  });
+
+  it("shows the local copy first when IndexedDB answers before Convex, then sends its offline edits", async () => {
+    const { convex, doc, local, arrive, reread } = await setup();
+    const slowPass = () => new Promise<{ token: string }>((resolve) => setTimeout(() => resolve({ token: "t" }), 500));
+    const connection = new ConvexDocConnection(convex.client, doc, {
+      doc: "p1",
+      pass: slowPass,
+      refused: vi.fn(),
+      local,
+    });
+    arrive();
+    await settle(10);
+    expect(connection.synced).toBe(false);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true, offline: true });
+    expect(convex.pushes).toHaveLength(0);
+
+    await settle(600);
+    expect(connection.synced).toBe(true);
+    expect(convex.pushes).toHaveLength(1);
+    expect(reread()).toEqual({ shared: true, offline: true });
+    await settle(5_000);
+    expect(convex.pushes).toHaveLength(1);
+    connection.destroy();
+  });
+
+  it("sends the offline edits only once, even when the doc is read again from a new snapshot", async () => {
+    const { convex, doc, local, arrive, reread } = await setup();
+    const connection = new ConvexDocConnection(convex.client, doc, { doc: "p1", pass, refused: vi.fn(), local });
+    await settle(10);
+    arrive();
+    await settle(10);
+    expect(convex.pushes).toHaveLength(1);
+    // A compaction folds everything into a new snapshot and a row lands after it: the connection reads it again.
+    convex.compact(Math.max(...convex.rows.map((row) => row.t)));
+    const other = new Y.Doc();
+    other.getMap("nodes").set("late", true);
+    convex.add(Y.encodeStateAsUpdate(other));
+    await settle(5_000);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true, offline: true, late: true });
+    expect(reread()).toEqual({ shared: true, offline: true, late: true });
+    expect(convex.pushes).toHaveLength(1);
+    connection.destroy();
+  });
+
+  it("works when the local copy never arrives, sending only what is typed here", async () => {
+    const { convex, doc } = await setup();
+    const never = new Promise<void>(() => {});
+    const connection = new ConvexDocConnection(convex.client, doc, { doc: "p1", pass, refused: vi.fn(), local: never });
+    await settle(10);
+    expect(connection.synced).toBe(true);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true });
+    doc.getMap("nodes").set("typed", true);
+    await settle(2_000);
+    expect(convex.pushes).toHaveLength(1);
+    connection.destroy();
+  });
+});

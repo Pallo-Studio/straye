@@ -3,8 +3,9 @@ import { api } from "../../../convex/_generated/api";
 import { joinParts, OVERLAP_MS, SAVE_ALONE_MS, splitUpdate, type WireUpdate } from "../../../convex/lib/syncWire";
 
 // One live doc (a file's shell or one of its pages) over Convex, as paged-room.ts's Connection. It loads the doc's
-// snapshot and the updates after it, applies anything this browser holds that Convex hasn't seen (edits made offline,
-// kept in IndexedDB), then stays subscribed to new updates from its cursor. Local edits are batched and appended:
+// snapshot and the updates after it without waiting on IndexedDB (the doc shows whichever copy arrives first), sends
+// anything this browser holds that Convex hasn't seen once both are in (edits made offline, kept in IndexedDB), and
+// stays subscribed to new updates from its cursor. Local edits are batched and appended:
 // about once a second when the person is alone on the page, every 100 ms when others are there (saveEvery).
 //
 // Convex's own client keeps the socket, reconnects and replays subscriptions, so this only follows its connection
@@ -34,8 +35,6 @@ type UpdatesResult = { updates: WireUpdate[]; more: boolean; gen: number; upTo: 
 
 /** Re-subscribe from a later cursor once this many updates have piled up in one subscription. */
 const RESUBSCRIBE_AFTER = 64;
-/** How long to wait for IndexedDB before loading, so offline edits are sent with the first sync. */
-const LOCAL_WAIT_MS = 1_500;
 /** Retry delays for a failed save, doubling to the last. */
 const RETRY_MS = [500, 1_000, 2_000, 5_000, 10_000];
 
@@ -69,6 +68,11 @@ export class ConvexDocConnection {
   private token: string | null = null;
   private destroyed = false;
   private generation = 0;
+  /** IndexedDB's copy is in the doc (or there is none). */
+  private localLoaded: boolean;
+  /** Convex's copy, from loading until reconcile has compared the local copy with it. */
+  private convexCopy: Y.Doc | null = null;
+  private reconciled = false;
 
   constructor(
     private readonly client: SyncClient,
@@ -85,6 +89,13 @@ export class ConvexDocConnection {
     },
   ) {
     ydoc.on("update", this.onLocalUpdate);
+    this.localLoaded = !options.local;
+    void options.local
+      ?.catch(() => {})
+      .then(() => {
+        this.localLoaded = true;
+        this.reconcile();
+      });
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", this.flushNow);
       window.addEventListener("beforeunload", this.onBeforeUnload);
@@ -142,38 +153,60 @@ export class ConvexDocConnection {
     return token;
   }
 
-  /** Waits for IndexedDB (briefly), loads the doc, sends what Convex lacks, then subscribes to new updates. */
+  /**
+   * Loads the doc from Convex and subscribes to new updates, without waiting for IndexedDB: the doc shows whichever
+   * copy arrives first, and both end up in it. What this browser holds that Convex lacks is sent once both are in
+   * (reconcile).
+   */
   private async start(attempt = 0): Promise<void> {
-    if (this.options.local)
-      await Promise.race([this.options.local.catch(() => {}), new Promise((done) => setTimeout(done, LOCAL_WAIT_MS))]);
     try {
       const token = await this.passToken(attempt > 0);
       const server = await this.load(token);
       if (this.destroyed) return;
-      // Whatever this browser has that Convex doesn't (offline edits) goes up as one save. A state-vector diff always
-      // carries the whole delete set, so it counts only if applying it would change Convex's copy.
-      const missing = Y.encodeStateAsUpdate(this.ydoc, Y.encodeStateVector(server));
-      let changesServer = false;
-      const noteChange = () => {
-        changesServer = true;
-      };
-      server.on("update", noteChange);
-      Y.applyUpdate(server, missing);
-      server.off("update", noteChange);
       Y.applyUpdate(this.ydoc, Y.encodeStateAsUpdate(server, Y.encodeStateVector(this.ydoc)), this);
-      if (changesServer) {
-        this.pending.push(missing);
-        this.set({ unsent: true });
-        this.scheduleFlush(0);
-      }
+      // Convex's copy as this browser knows it, kept until the local copy is in, so reconcile can tell what Convex
+      // lacks: what arrives from Convex meanwhile, and this tab's own edits (saved as usual), go into it too.
+      this.convexCopy = server;
       this.set({ synced: true, status: this.client.connectionState().isWebSocketConnected ? "connected" : "offline" });
       this.watch();
+      this.reconcile();
     } catch (error) {
       if (this.destroyed) return;
       if (this.fail(error)) return;
       this.set({ status: "offline" });
       this.later(() => void this.start(attempt + 1), RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)] as number);
     }
+  }
+
+  /**
+   * Once both Convex's copy and IndexedDB's are in: whatever this browser has that Convex doesn't (edits made
+   * offline, kept in IndexedDB) goes up as one save. A state-vector diff always carries the whole delete set, so it
+   * counts only if applying it would change Convex's copy. Runs once per connection.
+   */
+  private reconcile() {
+    const server = this.convexCopy;
+    if (this.reconciled || !this.localLoaded || !server || this.destroyed) return;
+    this.reconciled = true;
+    this.convexCopy = null;
+    const missing = Y.encodeStateAsUpdate(this.ydoc, Y.encodeStateVector(server));
+    let changesServer = false;
+    const noteChange = () => {
+      changesServer = true;
+    };
+    server.on("update", noteChange);
+    Y.applyUpdate(server, missing);
+    server.off("update", noteChange);
+    server.destroy();
+    if (changesServer) {
+      this.pending.push(missing);
+      this.set({ unsent: true });
+      this.scheduleFlush(0);
+    }
+  }
+
+  /** Keeps the copy reconcile compares against up to date with what Convex has (or is being sent) meanwhile. */
+  private noteConvexHas(update: Uint8Array) {
+    if (this.convexCopy) Y.applyUpdate(this.convexCopy, update);
   }
 
   /** The doc as Convex holds it now. Sets the cursor. */
@@ -209,8 +242,10 @@ export class ConvexDocConnection {
       this.held.delete(row.part.group);
       ready.push(joinBytes(Array.from({ length: row.part.count }, (_, index) => group.get(index) as Uint8Array)));
     }
-    if (ready.length)
-      Y.applyUpdate(target, ready.length === 1 ? (ready[0] as Uint8Array) : Y.mergeUpdates(ready), this);
+    if (!ready.length) return;
+    const update = ready.length === 1 ? (ready[0] as Uint8Array) : Y.mergeUpdates(ready);
+    Y.applyUpdate(target, update, this);
+    if (target === this.ydoc) this.noteConvexHas(update);
   }
 
   /** Subscribes to updates after the cursor (less the overlap: a late commit can land just behind it). */
@@ -311,6 +346,8 @@ export class ConvexDocConnection {
       const server = await this.load(token);
       if (this.destroyed) return;
       Y.applyUpdate(this.ydoc, Y.encodeStateAsUpdate(server, Y.encodeStateVector(this.ydoc)), this);
+      this.noteConvexHas(Y.encodeStateAsUpdate(server));
+      server.destroy();
       this.subscribedAfter = -1;
       this.watch();
     } catch (error) {
@@ -347,8 +384,10 @@ export class ConvexDocConnection {
 
   private onLocalUpdate = (update: Uint8Array, origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
     // Remote state (Convex, IndexedDB's copy, a page seed) is applied as non-local; only this tab's edits are saved.
-    // What IndexedDB holds that Convex lacks is found and sent once, at load (start).
+    // What IndexedDB holds that Convex lacks is found and sent once both copies are in (reconcile).
     if (origin === this || this.destroyed || transaction.local === false) return;
+    // Saved below like any edit, so the offline edits found at reconcile needn't include it.
+    this.noteConvexHas(update);
     this.pending.push(update);
     this.set({ unsent: true });
     this.scheduleFlush(this.options.saveEvery?.() ?? SAVE_ALONE_MS);
