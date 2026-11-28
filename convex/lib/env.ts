@@ -48,3 +48,11 @@ export function adminEmails(): Set<string> {
 export function isAllowlisted(email: string | null | undefined): boolean {
   return !!email && adminEmails().has(email.trim().toLowerCase());
 }
+
+/**
+ * Whether anyone may make an account (SIGNUP unset or "open"), or only people with an invite (SIGNUP=invite, for a
+ * private self-hosted deployment). Invited sign-ups work either way.
+ */
+export function openSignUp(): boolean {
+  return (process.env.SIGNUP?.trim().toLowerCase() || "open") !== "invite";
+}

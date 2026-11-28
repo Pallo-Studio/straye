@@ -88,6 +88,41 @@ export const acceptInvite = internalMutation({
   },
 });
 
+/** Seats on a new account's own workspace: the Free plan's editors (ee/billing raises it with a paid plan). */
+export const FREE_SEATS = 2;
+
+/** The name a new account's own workspace starts with: "Maya's workspace", from the first word of their name. */
+export function personalWorkspaceName(name: string, email: string): string {
+  const first = (cleanName(name) || nameFromEmail(email)).split(/\s+/)[0] || "My";
+  return `${first}'s workspace`.slice(0, 60);
+}
+
+/**
+ * Runs right after Better Auth creates an account made without an invite (auth.ts, user.create.after): a workspace
+ * of its own, with the person as its admin and their Scratchpad in it. It can't be used until the address is
+ * confirmed (lib/access.ts getAccess). Invites for the address are offered once it is (pendingForMe).
+ */
+export const createPersonalWorkspace = internalMutation({
+  args: { userId: v.string(), email: v.string(), name: v.string() },
+  returns: v.id("teams"),
+  handler: async (ctx, { userId, email, name }) => {
+    const now = Date.now();
+    const memberName = cleanName(name) || nameFromEmail(email);
+    const teamId = await ctx.db.insert("teams", {
+      name: personalWorkspaceName(name, email),
+      defaultFileAccess: "team",
+      kind: "controller",
+      createdBy: userId,
+      seatLimit: FREE_SEATS,
+    });
+    await ctx.db.insert("members", { teamId, userId, email, name: memberName, role: "admin", lastSeenAt: now });
+    await recordEvent(ctx, { teamId, kind: "member.joined", actor: { userId, name: memberName }, detail: "admin" });
+    await ensureScratchpad(ctx, teamId, userId);
+    await chooseWorkspace(ctx, userId, teamId);
+    return teamId;
+  },
+});
+
 // Someone who already has an account (removed earlier, then invited again, or invited to a second workspace) can't
 // sign up a second time. Once signed in, the "no team" screen and the workspace switcher find their invites by
 // address and let them join with one click.
@@ -124,7 +159,8 @@ export const pendingForMe = publicFunction(
     returns: v.array(pendingInvite),
     handler: async (ctx) => {
       const user = await authComponent.safeGetAuthUser(ctx);
-      if (!user) return [];
+      // Invites go to an address: they are offered once the account has shown it owns that address.
+      if (!user?.emailVerified) return [];
       return pendingInvitesFor(ctx, user._id, user.email);
     },
   }),
@@ -141,6 +177,7 @@ export const acceptPending = publicFunction(
     handler: async (ctx, { inviteId, token }): Promise<Id<"teams">> => {
       const user = await authComponent.safeGetAuthUser(ctx);
       if (!user) forbidden();
+      if (!user.emailVerified) refuse("Confirm your email first. We sent you a link when you signed up.");
       const email = normalizeEmail(user.email);
       const tokenHash = token ? await sha256Hex(token) : null;
       const invite = inviteId

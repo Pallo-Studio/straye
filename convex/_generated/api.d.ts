@@ -25,6 +25,7 @@ import type * as emails_invite from "../emails/invite.js";
 import type * as emails_layout from "../emails/layout.js";
 import type * as emails_mention from "../emails/mention.js";
 import type * as emails_resetPassword from "../emails/resetPassword.js";
+import type * as emails_verifyEmail from "../emails/verifyEmail.js";
 import type * as favorites from "../favorites.js";
 import type * as files from "../files.js";
 import type * as folders from "../folders.js";
@@ -118,6 +119,7 @@ declare const fullApi: ApiFromModules<{
   "emails/layout": typeof emails_layout;
   "emails/mention": typeof emails_mention;
   "emails/resetPassword": typeof emails_resetPassword;
+  "emails/verifyEmail": typeof emails_verifyEmail;
   favorites: typeof favorites;
   files: typeof files;
   folders: typeof folders;

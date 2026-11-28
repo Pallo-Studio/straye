@@ -2,7 +2,7 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, sendVerificationEmailFn } from "better-auth/api";
 import { type BetterAuthOptions, betterAuth } from "better-auth/minimal";
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
@@ -11,9 +11,10 @@ import { query } from "./_generated/server";
 import authConfig from "./auth.config";
 import authSchema from "./betterAuth/schema";
 import { resetPasswordEmail } from "./emails/resetPassword";
+import { verifyEmailEmail } from "./emails/verifyEmail";
 import { controllerFor, getAccess, pausedFor, teamKind } from "./lib/access";
 import { deliverLink } from "./lib/delivery";
-import { authBaseUrl, isLocalSite, passkeyRpId, siteUrl } from "./lib/env";
+import { authBaseUrl, isLocalSite, openSignUp, passkeyRpId, siteUrl } from "./lib/env";
 import { abilities } from "./lib/features";
 import {
   ACCESS_TOKEN_PREFIX,
@@ -33,6 +34,9 @@ export const authComponent = createClient<DataModel, typeof authSchema>(componen
 export const MIN_PASSWORD = 8;
 
 const LOCAL_DEV_PORTS = [5174, 5175, 5176, 5177, 5178, 5179];
+
+/** How long a link in the confirm-your-email message works. */
+const VERIFY_EMAIL_TTL_SECONDS = 24 * 60 * 60;
 
 const inviteRequired = () =>
   new APIError("FORBIDDEN", {
@@ -88,7 +92,9 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: MIN_PASSWORD,
-      // The invite link already proved the address, so there is no separate verification email.
+      // Sign-in works before the address is confirmed, so an invite link (which proved the address already) signs
+      // straight in. An account made without one has no workspace access until it confirms (lib/access.ts
+      // getAccess), and the app shows a check-your-email screen meanwhile.
       requireEmailVerification: false,
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
@@ -99,37 +105,61 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
         await deliverLink(ctx, "password reset", { to: user.email, ...resetPasswordEmail({ url }) }, url);
       },
     },
+    emailVerification: {
+      // Sent by the sign-up hook below, only to accounts made without an invite.
+      sendOnSignUp: false,
+      autoSignInAfterVerification: true,
+      expiresIn: VERIFY_EMAIL_TTL_SECONDS,
+      // The link opens the app's own page with the token (like a password reset), which confirms it from there.
+      sendVerificationEmail: async ({ user, token }) => {
+        const url = `${site}/verify-email?token=${encodeURIComponent(token)}`;
+        await deliverLink(ctx, "email confirmation", { to: user.email, ...verifyEmailEmail({ url }) }, url);
+      },
+    },
     hooks: {
-      // Sign-up is invite only. The request must carry the token from a live invite for this exact address, so
-      // knowing someone's email is not enough to claim their seat before they do.
+      // A sign-up that carries an invite token must carry a live one for this exact address, so knowing someone's
+      // email is not enough to claim their seat before they do. Without a token, anyone may sign up when sign-up
+      // is open (SIGNUP, lib/env.ts); the account gets its own workspace and confirms its address by email.
       before: createAuthMiddleware(async (endpoint) => {
         if (endpoint.path !== "/sign-up/email") return;
         const body = (endpoint.body ?? {}) as { email?: unknown; inviteToken?: unknown };
         const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
         const token = typeof body.inviteToken === "string" ? body.inviteToken : "";
-        if (!email || !token) throw inviteRequired();
+        if (!email) throw inviteRequired();
+        if (!token) {
+          if (!openSignUp()) throw inviteRequired();
+          return;
+        }
         const allowed = await ctx.runQuery(internal.invites.signUpAllowed, { email, token });
         if (!allowed) throw inviteRequired();
+      }),
+      after: createAuthMiddleware(async (endpoint) => {
+        if (endpoint.path !== "/sign-up/email") return;
+        const user = endpoint.context.newSession?.user;
+        if (user && !user.emailVerified) await sendVerificationEmailFn(endpoint, user);
       }),
     },
     databaseHooks: {
       user: {
         create: {
-          // Backstop for any path that creates a user: no live invite for the address, no account.
-          before: async (user) => {
+          // Backstop for any path that creates a user. An address is confirmed only by a live invite token for it
+          // (the link went to that inbox); anything else starts unconfirmed, and needs open sign-up.
+          before: async (user, endpoint) => {
             const email = normalizeEmail(user.email);
-            const pending = await ctx.runQuery(internal.invites.pendingFor, { email });
-            if (!pending) return false;
-            return { data: { ...user, email, name: user.name.trim() || nameFromEmail(email), emailVerified: true } };
+            const body = (endpoint?.body ?? {}) as { inviteToken?: unknown };
+            const token = typeof body.inviteToken === "string" ? body.inviteToken : "";
+            const invited = token ? await ctx.runQuery(internal.invites.signUpAllowed, { email, token }) : false;
+            if (!invited && !openSignUp()) return false;
+            const name = user.name.trim() || nameFromEmail(email);
+            return { data: { ...user, email, name, emailVerified: invited } };
           },
-          // Joins the team the invite was for and creates the person's Scratchpad.
+          // Invited: joins the teams its invites were for, with a Scratchpad. Otherwise: its own workspace. Invites
+          // for an address that hasn't been confirmed wait until it is, so typing someone's email can't spend them.
           after: async (user) => {
             if (!("runMutation" in ctx)) return;
-            await ctx.runMutation(internal.onboarding.acceptInvite, {
-              userId: user.id,
-              email: normalizeEmail(user.email),
-              name: user.name,
-            });
+            const args = { userId: user.id, email: normalizeEmail(user.email), name: user.name };
+            if (user.emailVerified) await ctx.runMutation(internal.onboarding.acceptInvite, args);
+            else await ctx.runMutation(internal.onboarding.createPersonalWorkspace, args);
           },
         },
       },
@@ -184,6 +214,13 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
 
 export const createAuth = (ctx: GenericCtx<DataModel>) => betterAuth(createAuthOptions(ctx));
 
+/** Whether anyone may make an account here, for the sign-in page's footer and the sign-up page. */
+export const signUpMode = query({
+  args: {},
+  returns: v.object({ open: v.boolean() }),
+  handler: async () => ({ open: openSignUp() }),
+});
+
 /**
  * The signed-in person and the workspace they're working in, or null when signed out. `team` is null for an
  * account on no workspace at all (removed, or the team was deleted): the app shows a "no access" screen for it.
@@ -198,6 +235,8 @@ export const me = query({
       userId: v.string(),
       name: v.string(),
       email: v.string(),
+      /** Whether the address is confirmed: until it is, the app shows the check-your-email screen. */
+      verified: v.boolean(),
       team: v.union(
         v.null(),
         v.object({
@@ -222,6 +261,7 @@ export const me = query({
       userId: user._id,
       name: user.name || nameFromEmail(user.email),
       email: user.email,
+      verified: user.emailVerified,
       team: access
         ? {
             id: access.team._id,

@@ -73,7 +73,8 @@ export async function chooseWorkspace(ctx: MutationCtx, userId: string, teamId: 
  */
 export async function getAccess(ctx: QueryCtx): Promise<Access | null> {
   const user = await authComponent.safeGetAuthUser(ctx);
-  if (!user) return null;
+  // An account made without an invite works once its address is confirmed (auth.ts emailVerification).
+  if (!user?.emailVerified) return null;
   const member = await currentMembership(ctx, user._id);
   if (!member) return null;
   const team = await ctx.db.get(member.teamId);

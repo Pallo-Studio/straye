@@ -43,6 +43,7 @@ export const Route = createFileRoute("/_app")({
 
 function AppLayout() {
   const { me } = Route.useRouteContext();
+  if (!me.verified) return <ConfirmEmail email={me.email} />;
   if (!me.team) return <NoTeam email={me.email} />;
   return (
     <SignedIn me={me as Me} fallback={<ShellSkeleton />}>
@@ -110,6 +111,66 @@ function ShellSkeleton() {
       </div>
     </div>
   );
+}
+
+/** How long "Send it again" waits between sends. */
+const RESEND_WAIT_MS = 30_000;
+
+/**
+ * Signed up without an invite, address not confirmed yet: nothing in the workspace opens until it is. Opening the link
+ * in another tab confirms it there; this screen hears of it over the socket and goes on to the dashboard.
+ */
+function ConfirmEmail({ email }: { email: string }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const signOut = useSignOutToSignIn(queryClient);
+  const live = useQuery(api.auth.me, {});
+  const [sentAt, setSentAt] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!live?.verified) return;
+    forgetSession(queryClient);
+    void navigate({ to: "/", reloadDocument: true });
+  }, [live?.verified, navigate, queryClient]);
+
+  async function resend() {
+    if (Date.now() - sentAt < RESEND_WAIT_MS) {
+      setNote("Sent. Give it a minute, and check your spam folder.");
+      return;
+    }
+    setSentAt(Date.now());
+    const { error } = await authClient.sendVerificationEmail({ email });
+    setNote(error ? (error.message ?? "That didn't send. Try again.") : `Sent a new link to ${email}.`);
+  }
+
+  return (
+    <AuthFrame
+      title="Check your email"
+      subtitle={`We sent a link to ${email}. Open it to confirm your address and start using Straye.`}
+      narrow
+      footer={`Signed in as ${email}.`}
+    >
+      <div className="flex w-full flex-col gap-2.5">
+        <Button variant="primary" size="lg" className="w-full" onClick={() => void resend()}>
+          Send it again
+        </Button>
+        <Button variant="secondary" size="lg" className="w-full" onClick={() => void signOut()}>
+          Sign out
+        </Button>
+      </div>
+      {note && <p className="text-center text-[13px] leading-[18px] text-text-2">{note}</p>}
+    </AuthFrame>
+  );
+}
+
+function useSignOutToSignIn(queryClient: ReturnType<typeof useQueryClient>) {
+  const navigate = useNavigate();
+  return async () => {
+    await authClient.signOut();
+    forgetSession(queryClient);
+    await navigate({ to: "/sign-in" });
+  };
 }
 
 /**
