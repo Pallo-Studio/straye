@@ -1,5 +1,4 @@
-import { getShaderNoiseTexture } from "@paper-design/shaders";
-import { SHADER_VERTEX, type ShaderDraw, shaderTime } from "@straye/doc";
+import { SHADER_VERTEX, type ShaderDraw, shaderLibraryReady, shaderNoiseSrc, shaderTime } from "@straye/doc";
 import { createShaderRenderer, type ShaderRenderer } from "~/lib/shader-gl";
 
 // Plays every shader fill on the canvas from one requestAnimationFrame loop and one WebGL context (shader-gl.ts).
@@ -82,8 +81,10 @@ class ShaderPlayer {
 
   /** The shared renderer, made on first use. Null where WebGL2 isn't available. */
   gl(): ShaderRenderer | null {
+    // Made once the shader library is here (a layer has nothing to draw before), with its noise texture.
+    if (this.renderer === undefined && !shaderLibraryReady()) return null;
     if (this.renderer === undefined) {
-      this.renderer = createShaderRenderer({ vertex: SHADER_VERTEX, noise: getShaderNoiseTexture()?.src ?? "" });
+      this.renderer = createShaderRenderer({ vertex: SHADER_VERTEX, noise: shaderNoiseSrc() });
       this.stats.unavailable = !this.renderer;
       if (typeof window !== "undefined")
         (window as unknown as { __strayeShaders?: ShaderStats }).__strayeShaders = this.stats;

@@ -166,18 +166,22 @@ export function LibrariesDialog() {
   const store = useEditor();
   const open = useView((view) => view.librariesDialog);
   const readOnly = useView((view) => view.readOnly);
-  const tick = useView((view) => view.docTick);
+  // Doc changes only matter while the dialog is open: closed, it reads nothing (a drag no longer scans the file).
+  const tick = useView((view) => (view.librariesDialog ? view.docTick : -1));
   const team = useTeamLibraries();
   const fileId = store.room?.fileId ?? "";
   const [busy, setBusy] = useState<string | null>(null);
   const [removing, setRemoving] = useState<LibraryCopy | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick follows doc changes.
   const { used, usage } = useMemo(
-    () => ({
-      used: new Map(libraryCopies(store.doc).map((copy) => [copy.fileId, copy])),
-      usage: libraryUsage(store.doc),
-    }),
-    [store, tick],
+    () =>
+      open
+        ? {
+            used: new Map(libraryCopies(store.doc).map((copy) => [copy.fileId, copy])),
+            usage: libraryUsage(store.doc),
+          }
+        : { used: new Map<string, LibraryCopy>(), usage: new Map<string, number>() },
+    [store, tick, open],
   );
   const mine = team?.find((library) => library.fileId === fileId);
   const others = (team ?? []).filter((library) => library.fileId !== fileId);
@@ -362,7 +366,8 @@ function LibraryRow({
 export function PublishDialog() {
   const store = useEditor();
   const open = useView((view) => view.publishDialog);
-  const tick = useView((view) => view.docTick);
+  // Listing the file's components walks every layer: only while the dialog is open, not on every edit.
+  const tick = useView((view) => (view.publishDialog ? view.docTick : -1));
   const team = useTeamLibraries();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -370,6 +375,7 @@ export function PublishDialog() {
   const mine = team?.find((library) => library.fileId === fileId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick follows doc changes.
   const contents = useMemo(() => {
+    if (!open) return { rows: [], tokens: 0 };
     const components = listComponents(store.doc, { libraries: false });
     const rows = new Map<string, { name: string; detail: string; count: number }>();
     for (const info of components) {

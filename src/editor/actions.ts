@@ -152,7 +152,16 @@ export function revealNode(store: EditorStore, id: string, pageId?: string) {
     const rect = store.rect(id);
     if (rect) store.set({ camera: cameraFor(store, rect, { maxZoom: Math.max(2, store.view.camera.zoom) }) });
   };
-  if (!switching) return frame();
+  if (!switching && store.rect(id)) return frame();
+  // A layer whose box only the DOM knows, in an artboard off screen (not mounted, canvas/board-plan.ts), is measured
+  // once the selection has brought its artboard in.
+  if (!switching) {
+    void store.mounted([id]).then((release) => {
+      frame();
+      release();
+    });
+    return;
+  }
   // Two frames: one for the page to render, one for the page's own camera to settle.
   requestAnimationFrame(() => requestAnimationFrame(frame));
 }

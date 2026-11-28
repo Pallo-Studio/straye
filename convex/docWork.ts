@@ -9,6 +9,7 @@ import {
   toPageSnapshot,
   toShellSnapshot,
 } from "@straye/doc";
+import { installDocEngines } from "@straye/doc/engines";
 import { v } from "convex/values";
 import * as Y from "yjs";
 import { indexDiff, indexPlan, type StoredIndexRow } from "../src/lib/server/page-index";
@@ -20,6 +21,9 @@ import { blobStore } from "./lib/blobStore";
 import { type LoadedDoc, loadDoc, saveDocs } from "./lib/docLoad";
 import { SHELL } from "./lib/syncAccess";
 import { SNAPSHOT_CHUNK_BYTES } from "./lib/syncWire";
+
+// Booleans (paper.js) and shader fills load up front here; the editor loads them only when a file needs them.
+installDocEngines();
 
 // The work on docs the sweep starts (syncWork.ts), in Node: compaction, publishing a page into its shell, and
 // versions. Each loads the docs it needs from Convex (lib/docLoad.ts), changes them with the same code the editor

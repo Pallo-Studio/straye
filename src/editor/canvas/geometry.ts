@@ -21,12 +21,15 @@ export function worldAngle(store: EditorStore, id: string): number {
 
 export function quadOf(store: EditorStore, id: string): Quad | null {
   const rect = store.rect(id);
-  const element = store.elements.get(id);
-  if (!rect || !element) return null;
+  if (!rect) return null;
   const angle = worldAngle(store, id);
   const cx = rect.x + rect.width / 2;
   const cy = rect.y + rect.height / 2;
+  // Upright, the box is the node's own (often worked out from the model, with no DOM read at all).
   if (Math.abs(angle % 360) < 0.001) return { cx, cy, width: rect.width, height: rect.height, angle: 0 };
+  // Turned, the box is the bounds of the turned node: its own size is its layout size.
+  const element = store.elements.get(id);
+  if (!element) return null;
   return { cx, cy, width: element.offsetWidth, height: element.offsetHeight, angle };
 }
 

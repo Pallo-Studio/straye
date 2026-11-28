@@ -1,6 +1,6 @@
 import { Select as BaseSelect } from "@base-ui/react/select";
 import { cn } from "@straye/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronDown, PlusIcon } from "../icons";
 
 /**
@@ -305,16 +305,7 @@ export function TextField({
   );
 }
 
-export function SelectField<T extends string>({
-  value,
-  options,
-  onChange,
-  disabled,
-  label,
-  mono,
-  className,
-  placeholder,
-}: {
+type SelectFieldProps<T extends string> = {
   value: T | null;
   options: ReadonlyArray<{ value: T; label: string }>;
   onChange: (value: T) => void;
@@ -323,7 +314,42 @@ export function SelectField<T extends string>({
   mono?: boolean;
   className?: string;
   placeholder?: string;
-}) {
+};
+
+/**
+ * A select in the inspector. The inspector renders on every edit to the selection, each frame of a drag, and its
+ * sections hand their selects fresh option lists and callbacks every time; a select (Base UI's, with its popup,
+ * positioner and items) only re-renders when what it shows changes.
+ */
+export function SelectField<T extends string>(props: SelectFieldProps<T>) {
+  const latest = useRef(props.onChange);
+  latest.current = props.onChange;
+  const onChange = useCallback((next: T) => latest.current(next), []);
+  const kept = useRef(props.options);
+  if (!sameOptions(kept.current, props.options)) kept.current = props.options;
+  return <SelectFieldView {...props} options={kept.current} onChange={onChange} />;
+}
+
+function sameOptions<T extends string>(
+  a: ReadonlyArray<{ value: T; label: string }>,
+  b: ReadonlyArray<{ value: T; label: string }>,
+): boolean {
+  return (
+    a === b ||
+    (a.length === b.length && a.every((option, i) => option.value === b[i]?.value && option.label === b[i]?.label))
+  );
+}
+
+const SelectFieldView = memo(function SelectFieldView<T extends string>({
+  value,
+  options,
+  onChange,
+  disabled,
+  label,
+  mono,
+  className,
+  placeholder,
+}: SelectFieldProps<T>) {
   const current = options.find((option) => option.value === value);
   return (
     <BaseSelect.Root value={value} onValueChange={(next) => next !== null && onChange(next as T)} disabled={disabled}>
@@ -364,7 +390,7 @@ export function SelectField<T extends string>({
       </BaseSelect.Portal>
     </BaseSelect.Root>
   );
-}
+}) as <T extends string>(props: SelectFieldProps<T>) => ReactNode;
 
 /** A compact segmented control: tray track, the active item on a card chip. */
 export function Seg<T extends string>({

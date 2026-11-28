@@ -61,6 +61,8 @@ export function isolate(store: EditorStore, id: string): { copy: HTMLElement; di
   host.style.top = "0";
   host.style.pointerEvents = "none";
   const copy = element.cloneNode(true) as HTMLElement;
+  // A clipping artboard skips drawing off screen (content-visibility); the copy is off screen and must draw.
+  copy.style.contentVisibility = "visible";
   copy.style.position = "relative";
   copy.style.left = "0";
   copy.style.top = "0";
@@ -948,6 +950,16 @@ function walk(element: HTMLElement, ctx: Context): SceneItem | null {
  * are layout boxes; the scene puts the transforms back as matrices.
  */
 export async function extractScene(store: EditorStore, id: string, options: ExtractOptions = {}): Promise<Extracted> {
+  // Its artboard may be off screen and so not mounted (canvas/board-plan.ts): it is mounted while this reads it.
+  const release = await store.mounted([id]);
+  try {
+    return await extractSceneMounted(store, id, options);
+  } finally {
+    release();
+  }
+}
+
+async function extractSceneMounted(store: EditorStore, id: string, options: ExtractOptions = {}): Promise<Extracted> {
   await document.fonts?.ready;
   const node = store.node(id);
   const { copy, dispose } = isolate(store, id);

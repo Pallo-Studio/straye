@@ -8,7 +8,6 @@ import { renderDocumentHtml, resolveTokenRefs } from "./render";
 import {
   defaultMeshPoint,
   findShader,
-  MESH_PATCH_APPLIED,
   meshPoints,
   newShaderFill,
   normalizeShaderFill,
@@ -21,6 +20,7 @@ import {
   shaderJsx,
   shaderTime,
 } from "./shader";
+import { MESH_PATCH_APPLIED } from "./shader-library";
 import { SHADER_VERTEX } from "./shader-vertex";
 import { toTailwindJsx } from "./tailwind";
 

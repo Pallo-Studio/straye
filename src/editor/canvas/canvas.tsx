@@ -38,7 +38,20 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     // Web fonts finishing their load change text sizes without a doc change.
     const onFonts = () => store.set((view) => ({ layoutTick: view.layoutTick + 1 }));
     document.fonts?.addEventListener?.("loadingdone", onFonts);
-    const resize = new ResizeObserver(onFonts);
+    // The viewport's size decides which artboards are mounted (board-plan.ts); read here, never per frame.
+    const measureViewport = () => {
+      // The panels around the canvas only move it by resizing it (or the window), so its corner is read again then.
+      store.viewportMoved();
+      const { width, height } = store.viewportSize;
+      if (width === element.clientWidth && height === element.clientHeight) return;
+      store.viewportSize = { width: element.clientWidth, height: element.clientHeight };
+      store.mountsChanged();
+    };
+    measureViewport();
+    const resize = new ResizeObserver(() => {
+      measureViewport();
+      onFonts();
+    });
     resize.observe(element);
     // So do images loading inside layers that hug their content; a page of them bumps the layout once a frame.
     let imageFrame = 0;
@@ -53,8 +66,14 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     // A settings toggle saves a moment later; a reload in that moment still keeps it.
     const onHide = () => store.flushSettings();
     window.addEventListener("pagehide", onHide);
+    const onWindow = () => store.viewportMoved();
+    window.addEventListener("resize", onWindow);
+    window.addEventListener("scroll", onWindow, true);
     return () => {
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("resize", onWindow);
+      window.removeEventListener("scroll", onWindow, true);
+      store.viewportMoved();
       store.flushSettings();
       cancelAnimationFrame(imageFrame);
       element.removeEventListener("load", onImage, true);

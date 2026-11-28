@@ -1,4 +1,4 @@
-import paper from "paper/dist/paper-core";
+import type PaperCore from "paper/dist/paper-core";
 import type { Expansion } from "./components";
 import { px } from "./css";
 import type { CanvasDoc } from "./doc";
@@ -48,10 +48,57 @@ export type Outline = { paths: SubPath[]; fillRule: "nonzero" | "evenodd" };
 
 // ---- The engine ----
 
+// paper.js is about a fifth of the editor's code, and most files have no boolean group: it is loaded when it is
+// needed (loadBooleanEngine), not with the doc model. The server and tests install it up front (engines.ts). Until it
+// is here, results are left as they are stored: a sync owed while it loads is made once it arrives (in an origin no
+// undo manager tracks), and instances show their main's results.
+
+type Paper = typeof PaperCore;
+type PathItem = InstanceType<Paper["PathItem"]>;
+
+let paper: Paper | null = null;
 let ready = false;
+let loading: Promise<void> | null = null;
+const readyListeners = new Set<() => void>();
+/** Docs that changed a boolean group's inputs while the engine was loading: their results are worked out after. */
+const owed = new Set<CanvasDoc>();
+/** Tags results worked out once the engine has loaded, which are nobody's undo step. */
+const CATCH_UP_ORIGIN = { booleanCatchUp: true };
+
+/** Hands the boolean engine paper.js, loaded up front (the server, tests). */
+export function provideBooleanEngine(module: Paper): void {
+  if (paper) return;
+  paper = module;
+  for (const doc of Array.from(owed)) {
+    owed.delete(doc);
+    doc.ydoc.transact(() => doc.syncBooleans(), CATCH_UP_ORIGIN);
+  }
+  for (const listener of Array.from(readyListeners)) listener();
+}
+
+/** Whether boolean results can be worked out right now. */
+export function booleanEngineReady(): boolean {
+  return paper !== null;
+}
+
+/** Loads paper.js for the boolean engine, once: when a file holds a boolean group or a boolean tool is used. */
+export function loadBooleanEngine(): Promise<void> {
+  if (paper) return Promise.resolve();
+  loading ??= import("paper/dist/paper-core").then((module) => provideBooleanEngine(module.default));
+  return loading;
+}
+
+/** Calls `listener` once the engine has loaded (instances' boolean results can be worked out again then). */
+export function onBooleanEngineReady(listener: () => void): () => void {
+  readyListeners.add(listener);
+  return () => {
+    readyListeners.delete(listener);
+  };
+}
 
 /** paper.js, set up once with a tiny view of its own; items made here never join a drawn project. */
-function engine(): typeof paper {
+function engine(): Paper {
+  if (!paper) throw new Error("The boolean engine hasn't loaded yet: call loadBooleanEngine() first.");
   if (!ready) {
     paper.setup(new paper.Size(1, 1));
     // Nothing is ever drawn. Without this, each change asks the view for a frame, and where there is no
@@ -67,7 +114,7 @@ function engine(): typeof paper {
 const encloses = (path: SubPath) =>
   path.anchors.length > 1 || (path.anchors.length === 1 && !!(path.anchors[0]?.in || path.anchors[0]?.out));
 
-function toItem(outline: Outline): paper.PathItem {
+function toItem(outline: Outline): PathItem {
   const p = engine();
   const closed = outline.paths.filter(encloses).map((path) => ({ ...path, closed: true }));
   // PathItem.create, not new CompoundPath: a compound path of one subpath loses its fill rule when paper.js reduces
@@ -78,7 +125,7 @@ function toItem(outline: Outline): paper.PathItem {
 }
 
 /** The paths of a paper.js result, closed, in our own form. */
-function fromItem(item: paper.PathItem): SubPath[] {
+function fromItem(item: PathItem): SubPath[] {
   return parsePath(item.pathData).filter(encloses);
 }
 
@@ -92,7 +139,7 @@ export function combineOutlines(op: BooleanOp, outlines: Outline[]): SubPath[] {
   const [first, ...rest] = items;
   if (!first) return [];
   if (!rest.length) return fromItem(first.unite(first));
-  let acc: paper.PathItem = first;
+  let acc: PathItem = first;
   for (const next of rest) {
     if (op === "union") acc = acc.unite(next);
     else if (op === "subtract") acc = acc.subtract(next);
@@ -401,7 +448,15 @@ const isPlaced = (node: NodeData) => node.parentId === null || node.styles.posit
  * A group with no children left goes too, as in Figma.
  */
 export function syncBooleans(doc: CanvasDoc): void {
-  for (const id of booleanIds(doc)) {
+  const ids = booleanIds(doc);
+  if (!ids.length) return;
+  if (!paper) {
+    // Worked out once the engine is here; until then the stored results stay as they are.
+    owed.add(doc);
+    void loadBooleanEngine();
+    return;
+  }
+  for (const id of ids) {
     try {
       syncOne(doc, id);
     } catch (error) {
@@ -487,6 +542,11 @@ function resultMarkup(node: NodeData, d: string, box: Box): string {
  */
 export function refreshInstanceBooleans(doc: CanvasDoc, expansion: Expansion): void {
   if (!expansion.overridden.size) return;
+  // Until the engine loads, an instance shows its main's results; the editor expands instances again once it has.
+  if (!paper) {
+    if (expansion.nodes.size && [...expansion.nodes.values()].some((node) => node.boolean)) void loadBooleanEngine();
+    return;
+  }
   const depth = (node: NodeData) => {
     let n = 0;
     for (let at = node.parentId; at && expansion.nodes.has(at); at = expansion.nodes.get(at)?.parentId ?? null) n++;

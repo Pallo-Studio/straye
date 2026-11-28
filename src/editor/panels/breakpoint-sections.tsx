@@ -55,6 +55,9 @@ export function BreakpointsSection() {
   const selected = selection[0] as string;
   const design = designOf(store, selected);
   if (!design) return null;
+  // Most layers are in no responsive design: told from the cache, before reading the doc's breakpoints (which, after
+  // every edit, scans the whole file) on each frame of a drag.
+  if (design !== selected && !store.isResponsive(design)) return null;
   const frames = breakpointFrames(store.doc, design);
   const responsive = frames.length > 1;
   // A frame without breakpoints offers them only when it is what is selected, not from every layer inside it.
@@ -250,7 +253,7 @@ export function BreakpointOverridesSection() {
   if (selection.length !== 1) return null;
   const selected = selection[0] as string;
   const design = designOf(store, selected);
-  if (!design) return null;
+  if (!design || !store.isResponsive(design)) return null;
   const frames = breakpointFrames(store.doc, design);
   if (frames.length < 2) return null;
   const { frameId, key } = breakpointKey(store.doc, selected);

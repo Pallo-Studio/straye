@@ -80,11 +80,11 @@ export function PrototypeOverlay() {
   const readOnly = useView((view) => view.readOnly);
   useView((view) => view.layoutTick);
   useLinkTool(store, linkTool && !readOnly);
-  if (tab !== "prototype" && !linkTool) return null;
+  const showing = tab === "prototype" || linkTool;
 
   const selected = new Set(selection);
   const noodles: { key: string; from: string; to: string; interaction: Interaction; active: boolean }[] = [];
-  for (const { nodeId, interaction } of pageInteractions(store.doc, pageId)) {
+  for (const { nodeId, interaction } of showing ? pageInteractions(store.doc, pageId) : []) {
     for (const [index, action] of interaction.actions.entries()) {
       const to = destinationOf(action);
       if (!to || !store.node(to)) continue;
@@ -97,6 +97,14 @@ export function PrototypeOverlay() {
       });
     }
   }
+  // A noodle's ends are measured on the canvas: artboards holding them stay mounted while noodles show, even off
+  // screen (canvas/board-plan.ts), so a link from a frame scrolled out of view still draws.
+  const ends = Array.from(new Set(noodles.flatMap((noodle) => [noodle.from, noodle.to])))
+    .sort()
+    .join(" ");
+  useEffect(() => (ends ? store.pin(ends.split(" ")) : undefined), [store, ends]);
+  if (!showing) return null;
+
   const flows = store
     .childIds(null, pageId)
     .map((id) => store.node(id))

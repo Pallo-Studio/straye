@@ -30,6 +30,7 @@ export default defineConfig({
       "deploy/**/*.test.ts",
     ],
     environment: "edge-runtime",
+    setupFiles: ["./vitest.setup.ts"],
     // paperjs-offset is run through Vite so its "paper" import takes the alias above (Node would load the full build).
     server: { deps: { inline: ["convex-test", "paperjs-offset", "paper"] } },
   },
