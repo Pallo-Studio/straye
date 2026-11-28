@@ -4,6 +4,8 @@ import {
   createCheckout,
   creemConfig,
   customerPortal,
+  type Invoice,
+  listInvoices,
   setSubscriptionSeats,
 } from "../ee/billing/creem";
 import { type CreemEvent, readEvent } from "../ee/billing/events";
@@ -162,6 +164,29 @@ export const portal = publicFunction(
       const me = await ctx.runQuery(internal.billing.manager, {});
       if (!me.customerId) refuse("This workspace hasn't paid for a plan yet.");
       return customerPortal(creem, me.customerId);
+    },
+  }),
+);
+
+/** The workspace's latest charges from Creem, for admins; empty before its first checkout. */
+export const invoices = publicFunction(
+  action({
+    args: {},
+    returns: v.array(
+      v.object({
+        id: v.string(),
+        at: v.number(),
+        description: v.string(),
+        amount: v.number(),
+        currency: v.string(),
+        status: v.string(),
+      }),
+    ),
+    handler: async (ctx): Promise<Invoice[]> => {
+      const creem = config();
+      const me = await ctx.runQuery(internal.billing.manager, {});
+      if (!me.customerId) return [];
+      return listInvoices(creem, me.customerId);
     },
   }),
 );

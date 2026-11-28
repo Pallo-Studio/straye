@@ -128,3 +128,30 @@ export async function validSignature(rawBody: string, signature: string | null, 
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
   return diff === 0;
 }
+
+/** One charge, refund or failed attempt on a customer's account, as the Billing tab lists it. */
+export type Invoice = { id: string; at: number; description: string; amount: number; currency: string; status: string };
+
+/** The customer's latest transactions, newest first (GET /v1/transactions/search). */
+export async function listInvoices(config: CreemConfig, customerId: string, limit = 6): Promise<Invoice[]> {
+  const answer = await call<{ items?: Record<string, unknown>[] }>(
+    config,
+    "GET",
+    `/v1/transactions/search?customer_id=${encodeURIComponent(customerId)}&page_size=${limit}`,
+  );
+  return (answer.items ?? [])
+    .map((item) => {
+      const at = typeof item.created_at === "number" ? item.created_at : Date.parse(String(item.created_at ?? ""));
+      return {
+        id: String(item.id ?? ""),
+        at: Number.isFinite(at) ? at : 0,
+        description: typeof item.description === "string" && item.description ? item.description : "Subscription",
+        // Cents, as Creem sends them.
+        amount: Number(item.amount_paid ?? item.amount ?? 0),
+        currency: String(item.currency ?? "USD"),
+        status: String(item.status ?? "paid"),
+      };
+    })
+    .filter((invoice) => invoice.id)
+    .sort((a, b) => b.at - a.at);
+}
