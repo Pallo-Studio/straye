@@ -10,6 +10,17 @@ import { freezeVideoLayers } from "./video-fill/freeze";
 
 const QUIET_MS = 8_000;
 const MIN_GAP_MS = 60_000;
+/**
+ * Above this many layers on the first page, the card is drawn on the server (convex/thumbnailWork.ts request)
+ * instead: copying a page that size in the browser takes seconds of main-thread work and stalls the canvas.
+ */
+export const SERVER_DRAWN_LAYERS = 1_500;
+
+/** How many layers the first page holds, from its meta in the shell (published by the server). */
+function firstPageLayers(store: EditorStore): number {
+  const [firstPage] = store.pages();
+  return (firstPage && store.shell?.pageMeta(firstPage.id)?.nodeCount) || 0;
+}
 
 export { thumbnailStale } from "./thumbnail-stale";
 
@@ -126,12 +137,16 @@ export function useThumbnails(
   upload: (blob: Blob) => Promise<void>,
   stale = false,
   thumbnailUrl: string | null = null,
+  /** Asks the server to draw the card instead (big pages). */
+  requestServer?: () => Promise<void>,
 ): () => Promise<void> {
   const flush = useRef<() => Promise<void>>(async () => {});
   // The upload function is rebuilt whenever the editor re-renders (a new room object comes with every Convex
   // update, and every edit brings one). Read it through a ref, so a re-render never tears down the pending capture.
   const uploadRef = useRef(upload);
   uploadRef.current = upload;
+  const requestRef = useRef(requestServer);
+  requestRef.current = requestServer;
   const staleAtOpen = useRef(stale);
   const urlAtOpen = useRef(thumbnailUrl);
   useEffect(() => {
@@ -156,6 +171,10 @@ export function useThumbnails(
       dirty = false;
       last = Date.now();
       try {
+        if (requestRef.current && firstPageLayers(store) > SERVER_DRAWN_LAYERS) {
+          await requestRef.current();
+          return;
+        }
         const blob = await renderPageThumbnail(store);
         if (blob) await uploadRef.current(blob);
       } catch (error) {

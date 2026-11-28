@@ -10,7 +10,7 @@ import { type ActionCtx, internalAction } from "./_generated/server";
 import { newAssetKey } from "./lib/assets";
 import { blobStore } from "./lib/blobStore";
 import { randomToken, sha256Hex } from "./lib/crypto";
-import { appendUpdates, loadDoc } from "./lib/docLoad";
+import { appendUpdates, type LoadedDoc, loadDoc, saveDocs } from "./lib/docLoad";
 import { assertPerfSeedAllowed } from "./lib/perfGuard";
 import { SHELL } from "./lib/syncAccess";
 import { THUMBNAIL_FORMAT } from "./lib/thumbnails";
@@ -138,6 +138,14 @@ export const seed = internalAction({
     });
 
     const dragId = big.doc.allNodes().find((node) => node.name === DRAG_TARGET)?.id;
+    // Every run drags the target and lets go where it started, but snapping at low zoom can leave it a little off,
+    // and over many runs it walks away (once under the tool rail, where a press can't reach it). Put it back.
+    const home = { left: "400px", top: "250px" };
+    const at = dragId ? big.doc.node(dragId)?.styles : undefined;
+    if (dragId && big.page && at && (at.left !== home.left || at.top !== home.top)) {
+      big.doc.updateStyles(dragId, home);
+      await saveDocs(ctx, big.fileId, [big.page], { by: "system", quiet: true });
+    }
     const artboardId = big.artboardIds[0];
     if (!dragId || !artboardId) throw new Error("The 5,000-layer file has no drag target.");
     return {
@@ -183,7 +191,7 @@ function artboardContent(seed: number, n: number): NodeSpec[] {
   return specs;
 }
 
-type Built = { fileId: Id<"files">; pageId: string; artboardIds: string[]; doc: CanvasDoc };
+type Built = { fileId: Id<"files">; pageId: string; artboardIds: string[]; doc: CanvasDoc; page?: LoadedDoc };
 
 /**
  * Finds the seeded file and reads its first page back, or writes it: the shell and one page built in memory with
@@ -201,11 +209,12 @@ async function ensureFile(
     const shell = new ShellDoc((await loadDoc(ctx, had.fileId, SHELL)).ydoc);
     const pageId = shell.pages()[0]?.id;
     if (pageId) {
-      const doc = new CanvasDoc((await loadDoc(ctx, had.fileId, pageId)).ydoc, { shell, pageId });
+      const page = await loadDoc(ctx, had.fileId, pageId);
+      const doc = new CanvasDoc(page.ydoc, { shell, pageId });
       const artboardIds = doc.childIds(null, pageId);
       if (artboardIds.length) {
         if (!had.hasThumbnail) await storeThumbnail(ctx, had.fileId, 7);
-        return { fileId: had.fileId, pageId, artboardIds, doc };
+        return { fileId: had.fileId, pageId, artboardIds, doc, page };
       }
     }
     await ctx.runMutation(internal.perfSeedData.archive, { fileId: had.fileId, userId: who.userId });

@@ -2,8 +2,10 @@ import { v } from "convex/values";
 import { THUMBNAIL_GAP_MS, THUMBNAIL_MAX_FAILURES, thumbnailDueAt } from "../src/lib/server/room-thumbnail";
 import { internal } from "./_generated/api";
 import type { DataModel, Id } from "./_generated/dataModel";
-import { internalQuery, type MutationCtx } from "./_generated/server";
+import { internalQuery, type MutationCtx, mutation } from "./_generated/server";
+import { publicFunction } from "./lib/access";
 import { pool } from "./lib/docPool";
+import { mayWrite, syncAccess } from "./lib/syncAccess";
 
 // Dashboard thumbnails the server draws after agents' edits (src/lib/server/room-thumbnail.ts has the rhythm). The
 // sweep (syncWork.ts) books one when it sees `agent:` updates, the same pass that reads them for everything else, so
@@ -96,3 +98,21 @@ export const drawn = pool.defineOnComplete<DataModel, typeof drawnContext>({
     });
   },
 });
+
+/**
+ * An editor's browser asks for the file's card to be drawn on the server: its first page is too big to copy in the
+ * browser without stalling the canvas (src/editor/thumbnails.ts SERVER_DRAWN_LAYERS). Booked like an agent's edit,
+ * so the same spacing and retries apply. Editors only.
+ */
+export const request = publicFunction(
+  mutation({
+    args: { pass: v.string() },
+    returns: v.null(),
+    handler: async (ctx, { pass }) => {
+      const access = await syncAccess(ctx, pass);
+      if (!mayWrite(access)) return null;
+      await bookThumbnail(ctx, access.fileId, ["shell"], Date.now());
+      return null;
+    },
+  }),
+);

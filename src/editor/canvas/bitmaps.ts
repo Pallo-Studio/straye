@@ -10,6 +10,12 @@ import { BITMAP_BELOW_ZOOM } from "./board-plan";
 const SCALE = 0.25;
 /** How long the camera must have been still before a picture is drawn. */
 const CAMERA_REST_MS = 250;
+/**
+ * How long after the person last pressed, moved a pressed pointer, scrolled or typed before a picture is drawn.
+ * Drawing one blocks the page for a few hundred milliseconds on a busy artboard and can't be split, so it never
+ * starts while someone is dragging, drawing or typing: only in the pauses.
+ */
+const INPUT_REST_MS = 800;
 /** Bigger artboards are drawn smaller, so no picture holds more than this many pixels. */
 const MAX_PIXELS = 1600 * 1600;
 
@@ -24,11 +30,44 @@ export class BoardPictures {
 
   /** When the camera last moved: pictures wait for it to rest, so drawing one never lands in the middle of a pan. */
   private cameraMovedAt = 0;
+  /** When the person last gave input, and whether a pointer is pressed now. */
+  private inputAt = 0;
+  private pressed = false;
+  private readonly unlisten: () => void;
 
   constructor(private readonly store: EditorStore) {
     store.subscribeField("camera", () => {
       this.cameraMovedAt = performance.now();
     });
+    const note = () => {
+      this.inputAt = performance.now();
+    };
+    const down = () => {
+      this.pressed = true;
+      note();
+    };
+    const up = () => {
+      this.pressed = false;
+      note();
+    };
+    const move = (event: PointerEvent) => {
+      if (event.buttons) note();
+    };
+    const options = { capture: true, passive: true } as const;
+    window.addEventListener("pointerdown", down, options);
+    window.addEventListener("pointerup", up, options);
+    window.addEventListener("pointercancel", up, options);
+    window.addEventListener("pointermove", move, options);
+    window.addEventListener("wheel", note, options);
+    window.addEventListener("keydown", note, options);
+    this.unlisten = () => {
+      window.removeEventListener("pointerdown", down, options);
+      window.removeEventListener("pointerup", up, options);
+      window.removeEventListener("pointercancel", up, options);
+      window.removeEventListener("pointermove", move, options);
+      window.removeEventListener("wheel", note, options);
+      window.removeEventListener("keydown", note, options);
+    };
   }
 
   private key(id: string): string {
@@ -57,6 +96,7 @@ export class BoardPictures {
 
   dispose() {
     this.disposed = true;
+    this.unlisten();
     this.queue.clear();
     for (const picture of this.pictures.values()) URL.revokeObjectURL(picture.url);
     this.pictures.clear();
@@ -103,8 +143,10 @@ export class BoardPictures {
     }
   }
 
+  /** Whether drawing a picture now would land in the middle of something the person is doing. */
   private moving(): boolean {
-    return performance.now() - this.cameraMovedAt < CAMERA_REST_MS;
+    const now = performance.now();
+    return this.pressed || now - this.cameraMovedAt < CAMERA_REST_MS || now - this.inputAt < INPUT_REST_MS;
   }
 
   private async draw(id: string) {

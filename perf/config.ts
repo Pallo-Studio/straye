@@ -35,7 +35,9 @@ export const budgets = {
   reopenMs: number("PERF_BUDGET_REOPEN_MS", 500) * scale,
   firstVisitMs: number("PERF_BUDGET_FIRST_VISIT_MS", 1500) * scale,
   dragMedianMs: number("PERF_BUDGET_DRAG_MEDIAN_MS", 16.7) * scale,
-  dragP95Ms: number("PERF_BUDGET_DRAG_P95_MS", 33) * scale,
+  // At most two display refreshes. rAF intervals come in whole refreshes of 16.67 ms with timer jitter, so two of them
+  // measure 33.3 to 33.4 ms: a budget of 33 would fail exactly what it means to allow.
+  dragP95Ms: number("PERF_BUDGET_DRAG_P95_MS", 33.5) * scale,
 };
 
 /** Performance marks the app may set when a screen is painted; the suite falls back to watching the DOM. */
