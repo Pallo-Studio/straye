@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
 
 // The app's service worker, written to dist/sw.js by `vite build` (never in `bun run dev`; src/lib/service-worker.ts
@@ -23,7 +23,7 @@ export function serviceWorker(build: string): Plugin {
     name: "straye-service-worker",
     apply: "build",
     configResolved(config) {
-      outDir = join(config.root, config.build.outDir);
+      outDir = resolve(config.root, config.build.outDir);
     },
     generateBundle(_, bundle) {
       for (const [fileName, output] of Object.entries(bundle)) {
