@@ -53,6 +53,7 @@ import type * as lib_grants from "../lib/grants.js";
 import type * as lib_invites from "../lib/invites.js";
 import type * as lib_keys from "../lib/keys.js";
 import type * as lib_libraryData from "../lib/libraryData.js";
+import type * as lib_limits from "../lib/limits.js";
 import type * as lib_mcpHttp from "../lib/mcpHttp.js";
 import type * as lib_mcpOps from "../lib/mcpOps.js";
 import type * as lib_oauth from "../lib/oauth.js";
@@ -70,6 +71,7 @@ import type * as lib_teams from "../lib/teams.js";
 import type * as lib_text from "../lib/text.js";
 import type * as lib_thumbnails from "../lib/thumbnails.js";
 import type * as libraries from "../libraries.js";
+import type * as limits from "../limits.js";
 import type * as live from "../live.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpTools from "../mcpTools.js";
@@ -149,6 +151,7 @@ declare const fullApi: ApiFromModules<{
   "lib/invites": typeof lib_invites;
   "lib/keys": typeof lib_keys;
   "lib/libraryData": typeof lib_libraryData;
+  "lib/limits": typeof lib_limits;
   "lib/mcpHttp": typeof lib_mcpHttp;
   "lib/mcpOps": typeof lib_mcpOps;
   "lib/oauth": typeof lib_oauth;
@@ -166,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   "lib/text": typeof lib_text;
   "lib/thumbnails": typeof lib_thumbnails;
   libraries: typeof libraries;
+  limits: typeof limits;
   live: typeof live;
   mcp: typeof mcp;
   mcpTools: typeof mcpTools;
@@ -227,4 +231,5 @@ export declare const components: {
   docWork: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"docWork">;
   r2: import("@convex-dev/r2/_generated/component.js").ComponentApi<"r2">;
   actionRetrier: import("@convex-dev/action-retrier/_generated/component.js").ComponentApi<"actionRetrier">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

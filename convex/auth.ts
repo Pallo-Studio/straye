@@ -35,6 +35,42 @@ export const MIN_PASSWORD = 8;
 
 const LOCAL_DEV_PORTS = [5174, 5175, 5176, 5177, 5178, 5179];
 
+/** Which auth endpoints are limited, and by what (lib/limits.ts). */
+const LIMITED: Record<string, "signUp" | "signIn" | "emailLink"> = {
+  "/sign-up/email": "signUp",
+  "/sign-in/email": "signIn",
+  "/request-password-reset": "emailLink",
+  "/send-verification-email": "emailLink",
+};
+
+/**
+ * Spends one attempt from the endpoint's limit: sign-ups by client address, the others by the address typed. A 429
+ * when it is used up. Only where the context can write (the HTTP routes); anything else isn't a browser request.
+ */
+async function limitAuth(
+  ctx: GenericCtx<DataModel>,
+  endpoint: { path?: string; body?: unknown; headers?: Headers; request?: Request },
+) {
+  const kind = endpoint.path ? LIMITED[endpoint.path] : undefined;
+  if (!kind || !("runMutation" in ctx)) return;
+  const headers = endpoint.headers ?? endpoint.request?.headers;
+  const body = (endpoint.body ?? {}) as { email?: unknown };
+  const key =
+    kind === "signUp"
+      ? (headers?.get("cf-connecting-ip") ?? headers?.get("x-forwarded-for")?.split(",")[0] ?? "").trim()
+      : typeof body.email === "string"
+        ? normalizeEmail(body.email)
+        : "";
+  if (kind !== "signUp" && !key) return;
+  try {
+    await ctx.runMutation(internal.limits.authAttempt, { kind, key });
+  } catch (error) {
+    const data = (error as { data?: { code?: string; message?: string } }).data;
+    if (data?.code === "rate_limited") throw new APIError("TOO_MANY_REQUESTS", { message: data.message });
+    throw error;
+  }
+}
+
 /** How long a link in the confirm-your-email message works. */
 const VERIFY_EMAIL_TTL_SECONDS = 24 * 60 * 60;
 
@@ -121,6 +157,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       // email is not enough to claim their seat before they do. Without a token, anyone may sign up when sign-up
       // is open (SIGNUP, lib/env.ts); the account gets its own workspace and confirms its address by email.
       before: createAuthMiddleware(async (endpoint) => {
+        await limitAuth(ctx, endpoint);
         if (endpoint.path !== "/sign-up/email") return;
         const body = (endpoint.body ?? {}) as { email?: unknown; inviteToken?: unknown };
         const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
@@ -240,7 +277,7 @@ export const me = query({
           pinned: v.boolean(),
           paused: v.boolean(),
           /** What the app offers this person here, after the controller's settings (lib/features.ts). */
-          can: v.object({ agents: v.boolean(), fontUploads: v.boolean() }),
+          can: v.object({ agents: v.boolean(), fontUploads: v.boolean(), clientWorkspaces: v.boolean() }),
         }),
       ),
       controller: v.boolean(),

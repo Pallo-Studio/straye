@@ -10,6 +10,7 @@ import { blobStore } from "./lib/blobStore";
 import { isLocalSite, siteUrl } from "./lib/env";
 import { exportLinkValid } from "./lib/exportLinks";
 import { mcpPreflight, serveDiscovery, serveMcp } from "./lib/mcpHttp";
+import { HISTORY_MESSAGE } from "./lib/plans";
 import { handleProjectIcon } from "./lib/projectIcons";
 
 const http = httpRouter();
@@ -218,6 +219,7 @@ http.route({
     const prefix = `snapshots/${fileId}/`;
     if (!key.startsWith(prefix) || !/^\d+-[a-f0-9]{16}\.json$/.test(key.slice(prefix.length)))
       return fail(404, "Not found.");
+    if (!(await ctx.runQuery(internal.versions.inWindow, { fileId, key }))) return fail(403, HISTORY_MESSAGE);
     const blobs = blobStore(ctx);
     const stored = await blobs.get(key);
     if (!stored) return fail(404, "That version is gone.");

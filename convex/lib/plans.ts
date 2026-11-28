@@ -79,3 +79,17 @@ export function readOnly(team: Pick<Doc<"teams">, "billing">): boolean {
 
 export const READ_ONLY_MESSAGE =
   "This workspace is read only because its payment failed. An admin can update the card in Settings, Billing.";
+
+/** The oldest version a workspace's plan shows and restores (Free: 7 days back). 0: all of them. */
+export function historyStart(team: Pick<Doc<"teams">, "plan">, now = Date.now()): number {
+  const days = PLAN_LIMITS[planOf(team)].historyDays;
+  return Number.isFinite(days) ? now - days * 24 * 60 * 60 * 1000 : 0;
+}
+
+/** When a version was saved, from its key (snapshots/<fileId>/<ms>-<hex>.json, docWork.ts saveVersion). */
+export function versionSavedAt(key: string): number | null {
+  const match = /\/(\d+)-[a-f0-9]{16}\.json$/.exec(key);
+  return match ? Number(match[1]) : null;
+}
+
+export const HISTORY_MESSAGE = "Free keeps 7 days of history. Upgrade to Pro to open older versions.";

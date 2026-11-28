@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { hasRole, teamKind } from "./access";
 import { isLive } from "./invites";
+import { PLAN_LIMITS, planOf } from "./plans";
 
 // What a client workspace may do, as the controller set it (organisations.setFeatures). Controllers have every
 // feature. Pinned controller staff upload fonts in a client workspace whatever its settings, since that is how the
@@ -50,6 +51,8 @@ export function abilities(team: Doc<"teams">, member: Doc<"members">) {
   return {
     agents: member.role !== "guest" && featureOn(team, "agents"),
     fontUploads: editor && memberMay(team, member, "fontUploads"),
+    /** Making client workspaces (Organisations): the Agency plan, or anywhere billing is off. */
+    clientWorkspaces: teamKind(team) === "controller" && PLAN_LIMITS[planOf(team)].clientWorkspaces,
   };
 }
 

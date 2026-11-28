@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import batchedReplayTest from "@convex-dev/batched-replay/test";
 import presenceTest from "@convex-dev/presence/test";
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import workpoolTest from "@convex-dev/workpool/test";
 import { convexTest } from "convex-test";
 import { beforeAll } from "vitest";
@@ -44,6 +45,7 @@ export function setup() {
   presenceTest.register(t, "presence");
   batchedReplayTest.register(t, "batchedReplay");
   workpoolTest.register(t, "docWork");
+  rateLimiterTest.register(t, "rateLimiter");
   return t;
 }
 

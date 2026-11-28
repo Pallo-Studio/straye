@@ -29,13 +29,16 @@ describe("feature gates", () => {
   it("defaults a client workspace to agents and font uploads on, and Straye to everything", async () => {
     const t = setup();
     const { tamsin, sam, acme } = await setupOrgs(t);
+    // A client workspace never makes client workspaces of its own; the controller can (billing is off here).
     expect((await sam.as.query(api.auth.me, {}))?.team?.can).toEqual({
       agents: true,
       fontUploads: true,
+      clientWorkspaces: false,
     });
     expect((await tamsin.as.query(api.auth.me, {}))?.team?.can).toEqual({
       agents: true,
       fontUploads: true,
+      clientWorkspaces: true,
     });
     expect(await tamsin.as.query(api.organisations.settings, { teamId: acme.teamId })).toMatchObject({
       agents: true,

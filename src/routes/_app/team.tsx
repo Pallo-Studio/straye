@@ -33,7 +33,10 @@ function TeamLayout() {
   // Agents hide where Straye turned them off for this workspace.
   const base = me.team.can.agents ? tabs : tabs.filter((tab) => tab.to !== "/team/agents");
   const billed = billing?.enabled && me.team.kind !== "client" ? [...base, billingTab] : base;
-  const shown = me.controller && me.team.kind === "controller" ? [...billed, organisationsTab] : billed;
+  const shown =
+    me.controller && me.team.kind === "controller" && me.team.can.clientWorkspaces
+      ? [...billed, organisationsTab]
+      : billed;
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <div className="shadow-[inset_0_-1px_0_var(--color-border)]">

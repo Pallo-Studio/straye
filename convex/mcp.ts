@@ -7,6 +7,7 @@ import { teamFontList } from "./fonts";
 import { memberMutation, refuse } from "./lib/access";
 import { cleanFileName, requireFile, visibleFile } from "./lib/files";
 import { type KeyAccess, keyAccess, keyAccessRecording, requireKeyRole, utcDay } from "./lib/keys";
+import { limitOrThrow, spendMcpCall } from "./lib/limits";
 import { peopleOf } from "./lib/people";
 import { seedShell } from "./lib/seed";
 import { role } from "./schema";
@@ -69,6 +70,10 @@ export const begin = internalMutation({
   returns: identity,
   handler: async (ctx, { hash }) => {
     const access = await keyAccessRecording(ctx, hash);
+    // A runaway agent loop stops at the burst limit; the workspace's plan sets how many calls a week it gets.
+    // Refused calls aren't counted below (the mutation rolls back).
+    await limitOrThrow(ctx, "mcpBurst", access.key?._id ?? access.grant?._id ?? access.team._id);
+    await spendMcpCall(ctx, access.team);
     const now = Date.now();
     const day = utcDay(now);
     if (access.key) {

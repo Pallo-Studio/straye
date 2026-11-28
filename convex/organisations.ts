@@ -19,6 +19,7 @@ import { recordEvent } from "./lib/events";
 import { featureOn, seatsTaken } from "./lib/features";
 import { ensureScratchpad } from "./lib/files";
 import { isLive } from "./lib/invites";
+import { PLAN_LIMITS, planOf } from "./lib/plans";
 import { deleteTeamForGood } from "./lib/teams";
 import { cleanName, isEmail, normalizeEmail } from "./lib/text";
 import { listMembers, memberView } from "./members";
@@ -177,6 +178,8 @@ export const insert = internalMutation({
   }),
   handler: async (ctx, args) => {
     const controller = await requireController(ctx);
+    if (!PLAN_LIMITS[planOf(controller.team)].clientWorkspaces)
+      refuse("Client workspaces come with the Agency plan. Upgrade in Settings, Billing.");
     const name = cleanName(args.name, 60);
     if (!name) refuse("Give the organisation a name.");
     const teamId = await ctx.db.insert("teams", {
