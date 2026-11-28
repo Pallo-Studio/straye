@@ -320,8 +320,6 @@ function useBoardPlan(ids: string[]): BoardPlan {
   const previous = useRef<BoardPlan | null>(null);
   const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
   const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent }>());
-  /** The content and geometry each inexact artboard was last sent to be measured at: once each, so it can't loop. */
-  const measureAsked = useRef(new Map<string, string>());
   const subscribe = useCallback(
     (listener: () => void) => {
       const offs = [
@@ -372,25 +370,18 @@ function useBoardPlan(ids: string[]): BoardPlan {
         }
     }
     const extentOf = (id: string): PaintedExtent | null => {
-      // Its content, every box on the canvas (tokens, fonts, the preview drop them all) and its last measure.
-      const content = `${store.layout.version(id)}:${store.layout.geometry}`;
-      const version = `${content}:${pictures.measured(id)}`;
+      // Its content, and every box on the canvas (tokens, fonts, the preview drop them all).
+      const version = `${store.layout.version(id)}:${store.layout.geometry}`;
       const known = extentCache.current.get(id);
       if (known?.version === version) return known.extent;
       // Live whatever the camera: not walked while it is being worked on, which would measure its layers every frame.
       if (active.has(id)) {
         const box = store.rect(id);
-        return known ? known.extent : box && { box, spills: false, exact: false };
+        return known ? known.extent : box && { box, spills: false };
       }
       const extent = paintedExtent(store, id);
-      // Some layer's box isn't known yet: measured when the browser is idle, once per content and geometry.
-      if (!extent?.exact && measureAsked.current.get(id) !== content) {
-        measureAsked.current.set(id, content);
-        pictures.measure(id);
-      }
-      // Not kept while unknown: it is mounted, and read again once its own box is measured. Read from known boxes
-      // only, so it never changes between two reads; measuring (bitmaps.ts measure) moves the key instead.
-      if (extent) extentCache.current.set(id, { version, extent });
+      // Not kept while unknown (it is mounted to be measured) or read from a DOM that hasn't caught up yet.
+      if (extent && store.layout.fresh(id)) extentCache.current.set(id, { version, extent });
       return extent;
     };
     const plan = planBoards({
@@ -402,9 +393,9 @@ function useBoardPlan(ids: string[]): BoardPlan {
       active,
       pictureOf: (id) => pictures.current(id),
       still: (id) => {
-        // A picture is the artboard's box alone: one with layers hanging outside it, or not measured yet, stays live.
+        // A picture is the artboard's box alone: one with layers hanging outside it, or not yet known, stays live.
         const extent = extentOf(id);
-        if (!extent || extent.spills || !extent.exact) return false;
+        if (!extent || extent.spills) return false;
         const version = store.layout.version(id);
         const known = stillCache.current.get(id);
         if (known?.version === version) return known.still;

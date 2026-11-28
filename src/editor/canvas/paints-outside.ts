@@ -5,12 +5,6 @@ export type PaintedExtent = {
   box: Rect;
   /** Some layer paints outside the artboard's box: a picture of the artboard alone would leave it out. */
   spills: boolean;
-  /**
-   * Every layer's box was known. When not, some layer that sizes itself (text with no width, flow content) starts
-   * inside the artboard but may grow past its edge: the artboard is culled by what is known, is never drawn as a
-   * picture, and is measured when the browser is idle (bitmaps.ts measure).
-   */
-  exact: boolean;
 };
 
 function union(a: Rect, b: Rect): Rect {
@@ -36,9 +30,9 @@ function px(value: unknown): number | null {
 }
 
 /**
- * Whether a layer whose box isn't known may start outside the artboard. Flow content starts inside it. A placed
- * layer starts inside when its corner (its parent's known box plus a pixel left and top) is inside the artboard.
- * Either may still grow past the right or bottom edge, which leaves the extent inexact until measured. Anything else
+ * Whether a layer whose box isn't known may still paint outside the artboard. Flow content stays inside it. A placed
+ * layer stays inside when its corner (its parent's known box plus a pixel left and top) is inside the artboard: it
+ * can then only hang over the right or bottom edge by its own size, which the mount margin covers. Anything else
  * (no parent box, right or bottom anchoring, fixed, a transform, a negative margin) may land anywhere.
  */
 function mayEscape(styles: Record<string, unknown>, parent: Rect | null, own: Rect): boolean {
@@ -69,22 +63,18 @@ export function paintedExtent(store: EditorStore, id: string): PaintedExtent | n
   const own = store.rect(id);
   if (!root || !own) return null;
   const overflow = root.styles.overflow;
-  if (overflow === "hidden" || overflow === "clip") return { box: own, spills: false, exact: true };
+  if (overflow === "hidden" || overflow === "clip") return { box: own, spills: false };
   let box = own;
-  let exact = true;
   const stack = [...store.childIds(id)];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const node = store.node(next);
     if (!node || node.hidden) continue;
-    const rect = store.knownRect(next);
+    const rect = store.rect(next);
     if (rect) box = union(box, rect);
-    else if (
-      mayEscape(node.styles as Record<string, unknown>, node.parentId ? store.knownRect(node.parentId) : null, own)
-    )
+    else if (mayEscape(node.styles as Record<string, unknown>, node.parentId ? store.rect(node.parentId) : null, own))
       return null;
-    else exact = false;
     for (const child of store.childIds(next)) stack.push(child);
   }
   const spills = box.x < own.x || box.y < own.y || box.width > own.width || box.height > own.height;
-  return { box, spills, exact };
+  return { box, spills };
 }

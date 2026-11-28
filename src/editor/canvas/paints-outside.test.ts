@@ -29,20 +29,12 @@ const FAR_CHILD = { position: "absolute", left: "-2900px", top: "100px", width: 
 describe("where an artboard paints", () => {
   it("takes in a layer placed far outside an unclipped artboard", () => {
     const { store, id } = artboard({}, FAR_CHILD);
-    expect(paintedExtent(store, id)).toEqual({
-      box: { x: 100, y: 0, width: 4340, height: 900 },
-      spills: true,
-      exact: true,
-    });
+    expect(paintedExtent(store, id)).toEqual({ box: { x: 100, y: 0, width: 4340, height: 900 }, spills: true });
   });
 
   it("is the artboard's box when it clips", () => {
     const { store, id } = artboard({ overflow: "hidden" }, FAR_CHILD);
-    expect(paintedExtent(store, id)).toEqual({
-      box: { x: 3000, y: 0, width: 1440, height: 900 },
-      spills: false,
-      exact: true,
-    });
+    expect(paintedExtent(store, id)).toEqual({ box: { x: 3000, y: 0, width: 1440, height: 900 }, spills: false });
   });
 
   it("is the artboard's box for layers placed inside it", () => {
@@ -50,11 +42,7 @@ describe("where an artboard paints", () => {
       {},
       { position: "absolute", left: "40px", top: "40px", width: "72px", height: "40px" },
     );
-    expect(paintedExtent(store, id)).toEqual({
-      box: { x: 3000, y: 0, width: 1440, height: 900 },
-      spills: false,
-      exact: true,
-    });
+    expect(paintedExtent(store, id)).toEqual({ box: { x: 3000, y: 0, width: 1440, height: 900 }, spills: false });
   });
 
   it("is unknown when a layer with no box is placed past the artboard's edge", () => {
@@ -62,8 +50,7 @@ describe("where an artboard paints", () => {
     const { store, id } = artboard({ left: "-3000px" }, { position: "absolute", left: "3100px", top: "10px" });
     expect(paintedExtent(store, id)).toBeNull();
     const inside = artboard({ left: "-3000px" }, { position: "absolute", left: "100px", top: "10px" });
-    // Starts inside, but sizes itself: it may grow past the edge, so the artboard isn't a picture until measured.
-    expect(paintedExtent(inside.store, inside.id)).toMatchObject({ spills: false, exact: false });
+    expect(paintedExtent(inside.store, inside.id)?.spills).toBe(false);
   });
 
   it("is unknown while a layer that may land outside has no box", () => {
