@@ -2,6 +2,7 @@ import actionRetrier from "@convex-dev/action-retrier/convex.config.js";
 import batchedReplay from "@convex-dev/batched-replay/convex.config.js";
 import presence from "@convex-dev/presence/convex.config.js";
 import r2 from "@convex-dev/r2/convex.config.js";
+import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import workpool from "@convex-dev/workpool/convex.config.js";
 import { defineApp } from "convex/server";
 import betterAuth from "./betterAuth/convex.config";
@@ -17,5 +18,8 @@ app.use(workpool, { name: "docWork" });
 app.use(r2);
 // Cloudflare Browser Rendering REST calls, retried on rate limits and transient failures (render.ts).
 app.use(actionRetrier);
+
+// Abuse limits and the weekly MCP quota (lib/limits.ts).
+app.use(rateLimiter);
 
 export default app;

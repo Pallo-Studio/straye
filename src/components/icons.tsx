@@ -102,6 +102,11 @@ export const PlusIcon = ({ size = 15 }: P) => (
     <path d="M12 5v14M5 12h14" />
   </Glyph>
 );
+export const MinusIcon = ({ size = 15 }: P) => (
+  <Glyph size={size} stroke={2}>
+    <path d="M5 12h14" />
+  </Glyph>
+);
 export const DotsIcon = ({ size = 16 }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0" fill="currentColor">
     <circle cx="5" cy="12" r="1.6" />

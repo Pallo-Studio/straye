@@ -5,7 +5,7 @@ import { revokeOAuth } from "./agentGrants";
 import { dropGrants } from "./guests";
 import {
   type Access,
-  controllerFor,
+  controllerOver,
   guestMutation,
   guestQuery,
   isGuest,
@@ -14,7 +14,7 @@ import {
   refuse,
 } from "./lib/access";
 import { recordEvent } from "./lib/events";
-import { requireSeat } from "./lib/features";
+import { requireSeat, seatRole } from "./lib/features";
 import { ensureScratchpad } from "./lib/files";
 import { role } from "./schema";
 
@@ -118,7 +118,7 @@ async function admins(ctx: MutationCtx, member: Doc<"members">) {
 async function teammate(ctx: MutationCtx & { access: Access }, memberId: Id<"members">) {
   const member = await ctx.db.get(memberId);
   if (!member || member.teamId !== ctx.access.team._id) refuse("They're no longer on the team.");
-  if (member.pinned && !(await controllerFor(ctx, ctx.access.userId))) {
+  if (member.pinned && !(await controllerOver(ctx, ctx.access.userId, ctx.access.team))) {
     refuse(`${member.name} is here for the team that manages this workspace. Only that team can change it.`);
   }
   return member;
@@ -136,8 +136,8 @@ export const changeRole = orgAdminMutation({
       refuse("You cannot demote yourself. Add another admin first if you need to change your role.");
     }
     if (member.role === "admin" && (await admins(ctx, member)).length <= 1) refuse("You're the last admin.");
-    // Making a guest a member takes a seat.
-    if (member.role === "guest" && args.role !== "guest") await requireSeat(ctx, ctx.access.team, member.email);
+    // A role that takes a seat (a guest made a member; on a billed workspace, a viewer made an editor) needs one.
+    if (!seatRole(ctx.access.team, member.role)) await requireSeat(ctx, ctx.access.team, args.role, member.email);
     await ctx.db.patch(member._id, { role: args.role });
     // A guest made a member sees everything now, so their shares have nothing left to do.
     if (member.role === "guest" && args.role !== "guest") await dropGrants(ctx, member.userId, member.teamId);

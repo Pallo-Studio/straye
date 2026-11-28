@@ -5,6 +5,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { type FormEvent, useState } from "react";
 import { AuthFrame, FormError } from "~/components/auth-frame";
+import { SignUpNote } from "~/components/sign-up-note";
 import { authClient } from "~/lib/auth-client";
 import { useConvexAuth } from "~/lib/convex-auth";
 import { errorMessage, expiresIn, shortDate } from "~/lib/format";
@@ -57,9 +58,7 @@ function Join() {
         subtitle={`Invites last 7 days. Ask ${who} to send you a new one.`}
         narrow
         footer={
-          invite.email && invite.sentAt
-            ? `Sent to ${invite.email} on ${shortDate(invite.sentAt)}.`
-            : "Straye is invite only."
+          invite.email && invite.sentAt ? `Sent to ${invite.email} on ${shortDate(invite.sentAt)}.` : <SignUpNote />
         }
       >
         <Button variant="secondary" size="lg" className="w-full" onClick={() => navigate({ to: "/sign-in" })}>
@@ -97,7 +96,7 @@ function Join() {
         title="This invite is for someone else"
         subtitle={`It was sent to ${email}, and you're signed in as ${session.email}. Sign out to use it.`}
         narrow
-        footer="Straye is invite only."
+        footer={`Signed in as ${session.email}.`}
       >
         <Button
           variant="secondary"

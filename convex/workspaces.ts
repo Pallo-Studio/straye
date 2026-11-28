@@ -70,7 +70,7 @@ export const mine = publicFunction(
       }
       return {
         workspaces,
-        invites: await pendingInvitesFor(ctx, user._id, user.email),
+        invites: user.emailVerified ? await pendingInvitesFor(ctx, user._id, user.email) : [],
         controller: (await controllerFor(ctx, user._id)) !== null,
       };
     },

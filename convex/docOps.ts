@@ -44,6 +44,7 @@ import { openPage, publishLoaded, type SavedVersion, saveVersionNow } from "./do
 import { publicFunction } from "./lib/access";
 import { blobStore } from "./lib/blobStore";
 import { type LoadedDoc, loadDoc, saveDocs } from "./lib/docLoad";
+import { HISTORY_MESSAGE } from "./lib/plans";
 import { SHELL } from "./lib/syncAccess";
 
 // Booleans (paper.js) and shader fills load up front here; the editor loads them only when a file needs them.
@@ -438,6 +439,8 @@ export const restore = publicFunction(
     returns: v.object({ pages: v.array(v.string()), missing: v.array(v.string()) }),
     handler: async (ctx, { pass, key }) => {
       const { fileId, userId } = await editorAccess(ctx, pass);
+      if (!(await ctx.runQuery(internal.versions.inWindow, { fileId, key })))
+        throw new ConvexError({ code: "invalid", message: HISTORY_MESSAGE });
       try {
         const result = await restoreFileVersion(ctx, fileId, key, userId);
         return { pages: result.pages, missing: result.missing };

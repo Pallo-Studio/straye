@@ -327,11 +327,9 @@ export async function insertInvite(ctx: MutationCtx, args: InviteArgs): Promise<
     .withIndex("by_team", (q) => q.eq("teamId", args.teamId))
     .collect();
   if (members.some((member) => member.email === args.email)) return null;
-  // A member invite holds a seat until it is used or lapses; guests don't take one.
-  if (args.role !== "guest") {
-    const team = await ctx.db.get(args.teamId);
-    if (team) await requireSeat(ctx, team, args.email);
-  }
+  // An invite holds a seat until it is used or lapses, if its role takes one (lib/features.ts seatRole).
+  const team = await ctx.db.get(args.teamId);
+  if (team) await requireSeat(ctx, team, args.role, args.email);
   await revokeLive(ctx, args.teamId, args.email);
   const now = Date.now();
   const inviteId = await ctx.db.insert("invites", { ...args, sentAt: now, expiresAt: now + INVITE_TTL });

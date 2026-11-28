@@ -12,4 +12,7 @@ crons.interval("expire agent presence", { minutes: 1 }, internal.live.expireAgen
 // Uploads handed a target and never finished lose their bytes (uploads.ts).
 crons.interval("expire uploads", { hours: 1 }, internal.uploads.expire, {});
 
+// Workspaces unpaid for 14 days go read only (billing.ts). Does nothing where billing is off.
+crons.daily("billing dunning", { hourUTC: 6, minuteUTC: 0 }, internal.billing.dunning, {});
+
 export default crons;

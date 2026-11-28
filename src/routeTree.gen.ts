@@ -14,6 +14,8 @@ import { Route as AddPasskeyRouteImport } from './routes/add-passkey'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SignUpRouteImport } from './routes/sign-up'
+import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppArchiveRouteImport } from './routes/_app/archive'
 import { Route as AppFilesRouteImport } from './routes/_app/files'
@@ -29,6 +31,7 @@ import { Route as AppFilesIndexRouteImport } from './routes/_app/files.index'
 import { Route as AppFilesFolderIdRouteImport } from './routes/_app/files.$folderId'
 import { Route as AppTeamIndexRouteImport } from './routes/_app/team.index'
 import { Route as AppTeamAgentsRouteImport } from './routes/_app/team.agents'
+import { Route as AppTeamBillingRouteImport } from './routes/_app/team.billing'
 import { Route as AppTeamMembersRouteImport } from './routes/_app/team.members'
 import { Route as AppTeamOrganisationsRouteImport } from './routes/_app/team.organisations'
 import { Route as AppTeamSettingsRouteImport } from './routes/_app/team.settings'
@@ -55,6 +58,16 @@ const SetupRoute = SetupRouteImport.update({
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignUpRoute = SignUpRouteImport.update({
+  id: '/sign-up',
+  path: '/sign-up',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyEmailRoute = VerifyEmailRouteImport.update({
+  id: '/verify-email',
+  path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -132,6 +145,11 @@ const AppTeamAgentsRoute = AppTeamAgentsRouteImport.update({
   path: '/agents',
   getParentRoute: () => AppTeamRoute,
 } as any)
+const AppTeamBillingRoute = AppTeamBillingRouteImport.update({
+  id: '/billing',
+  path: '/billing',
+  getParentRoute: () => AppTeamRoute,
+} as any)
 const AppTeamMembersRoute = AppTeamMembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -154,6 +172,8 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/archive': typeof AppArchiveRoute
   '/files': typeof AppFilesRouteWithChildren
   '/projects': typeof AppProjectsRoute
@@ -166,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/proto/$slug': typeof ProtoSlugRoute
   '/files/$folderId': typeof AppFilesFolderIdRoute
   '/team/agents': typeof AppTeamAgentsRoute
+  '/team/billing': typeof AppTeamBillingRoute
   '/team/members': typeof AppTeamMembersRoute
   '/team/organisations': typeof AppTeamOrganisationsRoute
   '/team/settings': typeof AppTeamSettingsRoute
@@ -177,6 +198,8 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/archive': typeof AppArchiveRoute
   '/projects': typeof AppProjectsRoute
   '/search': typeof AppSearchRoute
@@ -188,6 +211,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/files/$folderId': typeof AppFilesFolderIdRoute
   '/team/agents': typeof AppTeamAgentsRoute
+  '/team/billing': typeof AppTeamBillingRoute
   '/team/members': typeof AppTeamMembersRoute
   '/team/organisations': typeof AppTeamOrganisationsRoute
   '/team/settings': typeof AppTeamSettingsRoute
@@ -201,6 +225,8 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/_app/archive': typeof AppArchiveRoute
   '/_app/files': typeof AppFilesRouteWithChildren
   '/_app/projects': typeof AppProjectsRoute
@@ -214,6 +240,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/files/$folderId': typeof AppFilesFolderIdRoute
   '/_app/team/agents': typeof AppTeamAgentsRoute
+  '/_app/team/billing': typeof AppTeamBillingRoute
   '/_app/team/members': typeof AppTeamMembersRoute
   '/_app/team/organisations': typeof AppTeamOrganisationsRoute
   '/_app/team/settings': typeof AppTeamSettingsRoute
@@ -228,6 +255,8 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/setup'
     | '/sign-in'
+    | '/sign-up'
+    | '/verify-email'
     | '/archive'
     | '/files'
     | '/projects'
@@ -240,6 +269,7 @@ export interface FileRouteTypes {
     | '/proto/$slug'
     | '/files/$folderId'
     | '/team/agents'
+    | '/team/billing'
     | '/team/members'
     | '/team/organisations'
     | '/team/settings'
@@ -251,6 +281,8 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/setup'
     | '/sign-in'
+    | '/sign-up'
+    | '/verify-email'
     | '/archive'
     | '/projects'
     | '/search'
@@ -262,6 +294,7 @@ export interface FileRouteTypes {
     | '/'
     | '/files/$folderId'
     | '/team/agents'
+    | '/team/billing'
     | '/team/members'
     | '/team/organisations'
     | '/team/settings'
@@ -274,6 +307,8 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/setup'
     | '/sign-in'
+    | '/sign-up'
+    | '/verify-email'
     | '/_app/archive'
     | '/_app/files'
     | '/_app/projects'
@@ -287,6 +322,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/files/$folderId'
     | '/_app/team/agents'
+    | '/_app/team/billing'
     | '/_app/team/members'
     | '/_app/team/organisations'
     | '/_app/team/settings'
@@ -300,6 +336,8 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
+  SignUpRoute: typeof SignUpRoute
+  VerifyEmailRoute: typeof VerifyEmailRoute
   FSlugRoute: typeof FSlugRoute
   FileFileIdRoute: typeof FileFileIdRoute
   JoinTokenRoute: typeof JoinTokenRoute
@@ -342,6 +380,20 @@ declare module '@tanstack/react-router' {
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-up': {
+      id: '/sign-up'
+      path: '/sign-up'
+      fullPath: '/sign-up'
+      preLoaderRoute: typeof SignUpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-email': {
+      id: '/verify-email'
+      path: '/verify-email'
+      fullPath: '/verify-email'
+      preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -449,6 +501,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTeamAgentsRouteImport
       parentRoute: typeof AppTeamRoute
     }
+    '/_app/team/billing': {
+      id: '/_app/team/billing'
+      path: '/billing'
+      fullPath: '/team/billing'
+      preLoaderRoute: typeof AppTeamBillingRouteImport
+      parentRoute: typeof AppTeamRoute
+    }
     '/_app/team/members': {
       id: '/_app/team/members'
       path: '/members'
@@ -489,6 +548,7 @@ const AppFilesRouteWithChildren = AppFilesRoute._addFileChildren(
 
 interface AppTeamRouteChildren {
   AppTeamAgentsRoute: typeof AppTeamAgentsRoute
+  AppTeamBillingRoute: typeof AppTeamBillingRoute
   AppTeamMembersRoute: typeof AppTeamMembersRoute
   AppTeamOrganisationsRoute: typeof AppTeamOrganisationsRoute
   AppTeamSettingsRoute: typeof AppTeamSettingsRoute
@@ -497,6 +557,7 @@ interface AppTeamRouteChildren {
 
 const AppTeamRouteChildren: AppTeamRouteChildren = {
   AppTeamAgentsRoute: AppTeamAgentsRoute,
+  AppTeamBillingRoute: AppTeamBillingRoute,
   AppTeamMembersRoute: AppTeamMembersRoute,
   AppTeamOrganisationsRoute: AppTeamOrganisationsRoute,
   AppTeamSettingsRoute: AppTeamSettingsRoute,
@@ -532,6 +593,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
+  SignUpRoute: SignUpRoute,
+  VerifyEmailRoute: VerifyEmailRoute,
   FSlugRoute: FSlugRoute,
   FileFileIdRoute: FileFileIdRoute,
   JoinTokenRoute: JoinTokenRoute,

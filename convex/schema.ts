@@ -9,6 +9,28 @@ import { syncTables } from "./syncSchema";
  * (a client's reviewer) who sees only what was shared with them (`grants`): they comment, export and read history
  * there, and nothing else. Guests never see members' addresses, hold no Scratchpad and can't connect agents.
  */
+export const plan = v.union(v.literal("free"), v.literal("pro"), v.literal("agency"));
+
+/** A workspace's subscription, as its Creem webhooks describe it. */
+export const billingState = v.object({
+  customerId: v.string(),
+  subscriptionId: v.string(),
+  /** Creem's subscription status: active, trialing, past_due, unpaid, scheduled_cancel, canceled, expired, paused. */
+  status: v.string(),
+  interval: v.union(v.literal("month"), v.literal("year")),
+  /** Editor seats paid for (the subscription item's units). */
+  seats: v.number(),
+  periodEnd: v.optional(v.number()),
+  /** Set when it will end at periodEnd (scheduled cancel). */
+  cancelAt: v.optional(v.number()),
+  /** The first failed payment of the current run; cleared by the next payment. */
+  pastDueSince: v.optional(v.number()),
+  /** Set by the dunning job 14 days after pastDueSince: the workspace is read only until it pays. */
+  readOnlySince: v.optional(v.number()),
+  /** Creem's updated_at of the subscription state applied last: an older event arriving late is skipped. */
+  updatedAt: v.number(),
+});
+
 export const role = v.union(v.literal("admin"), v.literal("editor"), v.literal("viewer"), v.literal("guest"));
 
 /** What a guest invite opens once accepted: a project (folder) and everything in it, or one file. */
@@ -83,9 +105,29 @@ export default defineSchema({
         fontUploads: v.optional(v.boolean()),
       }),
     ),
-    /** Most members (not guests, not controller staff) a client workspace may have. Absent: no limit. */
+    /**
+     * Most members (not guests, not controller staff) the workspace may have. Absent: no limit. A client workspace's
+     * is set by its controller; a billed workspace's follows its plan (convex/billing.ts).
+     */
     seatLimit: v.optional(v.number()),
-  }).index("by_kind", ["kind"]),
+    /** The plan it pays for (lib/plans.ts). Absent: Free. Only read where billing is on. */
+    plan: v.optional(plan),
+    /** Its Creem subscription, as the last webhook left it (convex/billing.ts). Absent: never subscribed. */
+    billing: v.optional(billingState),
+  })
+    .index("by_kind", ["kind"])
+    .index("by_manager", ["managedBy"])
+    .index("by_subscription", ["billing.subscriptionId"])
+    .index("by_customer", ["billing.customerId"])
+    .index("by_past_due", ["billing.pastDueSince"]),
+
+  /** Creem webhook events already applied, by event id: a delivery repeated by Creem is answered and skipped. */
+  billingEvents: defineTable({
+    eventId: v.string(),
+    type: v.string(),
+    teamId: v.optional(v.id("teams")),
+    receivedAt: v.number(),
+  }).index("by_event", ["eventId"]),
 
   /**
    * A controller library or font family a client workspace may use, read only. The client sees it next to its own

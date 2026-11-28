@@ -4,6 +4,7 @@ import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-ro
 import { type FormEvent, useEffect, useState } from "react";
 import { AuthFrame, FormError, OrDivider } from "~/components/auth-frame";
 import { PasskeyIcon } from "~/components/icons";
+import { SignUpNote } from "~/components/sign-up-note";
 import { authClient } from "~/lib/auth-client";
 import { pendingOAuthQuery } from "~/lib/oauth-query";
 import { forgetSession, loadSession } from "~/lib/session";
@@ -68,7 +69,7 @@ function SignIn() {
         title="Connecting your agent"
         subtitle={continueError ?? `Signed in as ${continueAs.email}. Taking you to approve it.`}
         narrow
-        footer="Straye is invite only."
+        footer={<SignUpNote />}
       >
         {null}
       </AuthFrame>
@@ -131,7 +132,7 @@ function SignIn() {
           ? "Sign in to connect your agent. You'll see what it can do before it gets access."
           : "Use your passkey, or your email and password."
       }
-      footer="Straye is invite only."
+      footer={<SignUpNote />}
     >
       <div className="flex w-full flex-col gap-3">
         <Button variant="primary" size="lg" className="w-full gap-2" onClick={withPasskey} disabled={busy !== null}>

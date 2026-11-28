@@ -1,8 +1,9 @@
 import { ConvexError } from "convex/values";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { hasRole, teamKind } from "./access";
 import { isLive } from "./invites";
+import { billingOn, PLAN_LIMITS, planOf } from "./plans";
 
 // What a client workspace may do, as the controller set it (organisations.setFeatures). Controllers have every
 // feature. Pinned controller staff upload fonts in a client workspace whatever its settings, since that is how the
@@ -50,36 +51,56 @@ export function abilities(team: Doc<"teams">, member: Doc<"members">) {
   return {
     agents: member.role !== "guest" && featureOn(team, "agents"),
     fontUploads: editor && memberMay(team, member, "fontUploads"),
+    /** Making client workspaces (Organisations): the Agency plan, or anywhere billing is off. */
+    clientWorkspaces: teamKind(team) === "controller" && PLAN_LIMITS[planOf(team)].clientWorkspaces,
   };
 }
 
-/** A member who takes a seat: not a guest, not controller staff placed in the workspace. */
-export const takesSeat = (member: Pick<Doc<"members">, "role" | "pinned">) =>
-  member.role !== "guest" && member.pinned !== true;
+type Role = Doc<"members">["role"];
 
-/** Seats taken by members plus live member invites (a sent invite holds its seat). `except` skips one address. */
-export async function seatsTaken(ctx: QueryCtx, teamId: Id<"teams">, except?: string): Promise<number> {
+/**
+ * Which roles take a seat. A billed workspace pays per editor (lib/plans.ts), so there admins and editors do and
+ * viewers are free; a client workspace's seats (set by its controller) and any workspace where billing is off count
+ * every member but guests.
+ */
+export function seatRole(team: Pick<Doc<"teams">, "kind">, role: Role): boolean {
+  if (role === "guest") return false;
+  if (billingOn() && teamKind(team) !== "client") return role === "admin" || role === "editor";
+  return true;
+}
+
+/** A member who takes a seat: a seat role, not controller staff placed in the workspace. */
+export const takesSeat = (team: Pick<Doc<"teams">, "kind">, member: Pick<Doc<"members">, "role" | "pinned">) =>
+  seatRole(team, member.role) && member.pinned !== true;
+
+/** Seats taken by members plus live invites (a sent invite holds its seat). `except` skips one address. */
+export async function seatsTaken(
+  ctx: QueryCtx,
+  team: Pick<Doc<"teams">, "_id" | "kind">,
+  except?: string,
+): Promise<number> {
   const members = await ctx.db
     .query("members")
-    .withIndex("by_team", (q) => q.eq("teamId", teamId))
+    .withIndex("by_team", (q) => q.eq("teamId", team._id))
     .collect();
   const invites = await ctx.db
     .query("invites")
-    .withIndex("by_team", (q) => q.eq("teamId", teamId))
+    .withIndex("by_team", (q) => q.eq("teamId", team._id))
     .collect();
   const now = Date.now();
   const emails = new Set(members.map((member) => member.email));
-  const seated = members.filter(takesSeat).filter((member) => member.email !== except).length;
+  const seated = members.filter((member) => takesSeat(team, member) && member.email !== except).length;
   const held = invites.filter(
-    (invite) => invite.role !== "guest" && isLive(invite, now) && invite.email !== except && !emails.has(invite.email),
+    (invite) =>
+      seatRole(team, invite.role) && isLive(invite, now) && invite.email !== except && !emails.has(invite.email),
   ).length;
   return seated + held;
 }
 
-/** Refuses adding one more member when the workspace is at its seat limit. */
-export async function requireSeat(ctx: QueryCtx, team: Doc<"teams">, except?: string): Promise<void> {
-  if (team.seatLimit === undefined) return;
-  if ((await seatsTaken(ctx, team._id, except)) >= team.seatLimit) {
+/** Refuses one more seat (someone joining as, or becoming, `role`) when the workspace has used all of them. */
+export async function requireSeat(ctx: QueryCtx, team: Doc<"teams">, role: Role, except?: string): Promise<void> {
+  if (team.seatLimit === undefined || !seatRole(team, role)) return;
+  if ((await seatsTaken(ctx, team, except)) >= team.seatLimit) {
     throw new ConvexError({
       code: "invalid",
       message: `${team.name} has used all ${team.seatLimit} of its seats. Ask the team that manages this workspace for more, or remove someone first.`,

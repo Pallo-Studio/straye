@@ -1,9 +1,10 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation, type MutationCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { editorMutation, guestQuery, isGuest, refuse } from "./lib/access";
 import { requireFile } from "./lib/files";
 import { peopleOf, personRef as person } from "./lib/people";
+import { historyStart, versionSavedAt } from "./lib/plans";
 
 // Version history. The server saves a version 10 minutes after the first edit since the last one, and when someone
 // names one (docWork.ts saveVersion, docOps.ts nameVersion): its manifest and page snapshots go to the blob store,
@@ -28,9 +29,12 @@ export const list = guestQuery({
   returns: v.array(versionView),
   handler: async (ctx, { fileId }) => {
     const file = await requireFile(ctx, ctx.access, fileId);
+    // The plan's history window (Free: 7 days); older versions stay stored, and show again after an upgrade.
+    const team = await ctx.db.get(file.teamId);
+    const start = team ? historyStart(team) : 0;
     const rows = await ctx.db
       .query("versions")
-      .withIndex("by_file", (q) => q.eq("fileId", file._id))
+      .withIndex("by_file", (q) => q.eq("fileId", file._id).gte("createdAt", start))
       .order("desc")
       .take(MAX_LISTED);
     const who = await peopleOf(ctx, file.teamId, { hideEmails: isGuest(ctx.access) });
@@ -62,6 +66,20 @@ export const rename = editorMutation({
       clean ? { name: clean, namedBy: ctx.access.userId } : { name: undefined, namedBy: undefined },
     );
     return null;
+  },
+});
+
+/** Refuses a version older than the plan's history window (preview in http.ts, restore in docOps.ts). */
+export const inWindow = internalQuery({
+  args: { fileId: v.string(), key: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { fileId, key }) => {
+    const id = ctx.db.normalizeId("files", fileId);
+    const file = id ? await ctx.db.get(id) : null;
+    const team = file ? await ctx.db.get(file.teamId) : null;
+    const savedAt = versionSavedAt(key);
+    if (!team || savedAt === null) return true;
+    return savedAt >= historyStart(team);
   },
 });
 

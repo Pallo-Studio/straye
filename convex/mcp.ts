@@ -7,7 +7,9 @@ import { teamFontList } from "./fonts";
 import { memberMutation, refuse } from "./lib/access";
 import { cleanFileName, requireFile, visibleFile } from "./lib/files";
 import { type KeyAccess, keyAccess, keyAccessRecording, requireKeyRole, utcDay } from "./lib/keys";
+import { limitOrThrow, spendMcpCall } from "./lib/limits";
 import { peopleOf } from "./lib/people";
+import { readOnly } from "./lib/plans";
 import { seedShell } from "./lib/seed";
 import { role } from "./schema";
 
@@ -41,7 +43,8 @@ function identityOf(access: KeyAccess) {
     userName: access.member.name,
     teamId: access.team._id,
     teamName: access.team.name,
-    role: access.role,
+    // An unpaid workspace past its grace period is read only for agents too (lib/plans.ts readOnly).
+    role: access.role !== "viewer" && readOnly(access.team) ? ("viewer" as const) : access.role,
   };
 }
 
@@ -69,6 +72,10 @@ export const begin = internalMutation({
   returns: identity,
   handler: async (ctx, { hash }) => {
     const access = await keyAccessRecording(ctx, hash);
+    // A runaway agent loop stops at the burst limit; the workspace's plan sets how many calls a week it gets.
+    // Refused calls aren't counted below (the mutation rolls back).
+    await limitOrThrow(ctx, "mcpBurst", access.key?._id ?? access.grant?._id ?? access.team._id);
+    await spendMcpCall(ctx, access.team);
     const now = Date.now();
     const day = utcDay(now);
     if (access.key) {
