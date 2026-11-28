@@ -57,6 +57,16 @@ export async function pickCodec(format: VideoFormat): Promise<{ codec: VideoCode
 }
 
 export async function recordVideo(store: EditorStore, id: string, options: VideoOptions): Promise<VideoResult> {
+  // Its artboard may be off screen and so not mounted (canvas/board-plan.ts): it is mounted while this reads it.
+  const release = await store.mounted([id]);
+  try {
+    return await recordVideoMounted(store, id, options);
+  } finally {
+    release();
+  }
+}
+
+async function recordVideoMounted(store: EditorStore, id: string, options: VideoOptions): Promise<VideoResult> {
   const element = store.elements.get(id);
   if (!element) throw new Error("That layer isn't on the canvas right now.");
   const picked = await pickCodec(options.format);

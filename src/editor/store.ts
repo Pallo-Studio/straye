@@ -21,6 +21,7 @@ import {
 import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import * as Y from "yjs";
 import { PageFontIndex } from "./font-index";
+import { LayoutCache, modelBox } from "./layout-cache";
 import type { PageSource } from "./paged-room";
 import { rememberTextType } from "./text-memory";
 import { type Undo, UndoCoordinator } from "./undo";
@@ -236,6 +237,61 @@ export class EditorStore {
   /** DOM elements of rendered nodes, registered by NodeView. */
   readonly elements = new Map<string, HTMLElement>();
   viewport: HTMLElement | null = null;
+  /** The viewport's size on screen, kept by the canvas (a ResizeObserver), for what is mounted (board-plan.ts). */
+  viewportSize = { width: 0, height: 0 };
+
+  /**
+   * Artboards something needs mounted as live DOM whether or not they are in view (an export, a thumbnail, an audit
+   * measuring a frame), counted per caller. The canvas mounts these with what is on screen.
+   */
+  private readonly pins = new Map<string, number>();
+  private readonly mountListeners = new Set<Listener>();
+
+  /** Keeps the artboards holding `ids` mounted until the returned function is called. */
+  pin(ids: readonly string[]): () => void {
+    const roots = Array.from(new Set(ids.filter((id) => this.nodes.has(id)).map((id) => this.layout.rootOf(id))));
+    for (const root of roots) this.pins.set(root, (this.pins.get(root) ?? 0) + 1);
+    if (roots.length) this.mountsChanged();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const root of roots) {
+        const count = (this.pins.get(root) ?? 1) - 1;
+        if (count > 0) this.pins.set(root, count);
+        else this.pins.delete(root);
+      }
+      if (roots.length) this.mountsChanged();
+    };
+  }
+
+  pinnedRoots(): ReadonlySet<string> {
+    return new Set(this.pins.keys());
+  }
+
+  /**
+   * Pins the artboards holding `ids` and resolves once their layers are on the canvas (or after a second, if the
+   * canvas isn't there), for work that reads the DOM: exports, thumbnails. Call the returned function when done.
+   */
+  async mounted(ids: readonly string[]): Promise<() => void> {
+    const release = this.pin(ids);
+    const ready = () => ids.every((id) => !this.nodes.has(id) || this.elements.get(id)?.isConnected);
+    for (let frame = 0; frame < 60 && !ready() && typeof requestAnimationFrame === "function"; frame++)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    return release;
+  }
+
+  /** Wakes `listener` when pins or the viewport's size change. */
+  subscribeMounts(listener: Listener): () => void {
+    this.mountListeners.add(listener);
+    return () => {
+      this.mountListeners.delete(listener);
+    };
+  }
+
+  mountsChanged() {
+    for (const listener of this.mountListeners) listener();
+  }
   /**
    * Where the pointer entered text editing (client coordinates), read once by the text editor as it mounts: a
    * double click selects the word there, a text-tool click puts the caret there. Null for Enter, which selects all.
@@ -268,6 +324,11 @@ export class EditorStore {
   private nodes = new Map<string, NodeData>();
   private fonts = new PageFontIndex();
   private children = new Map<string, string[]>();
+  /** Layers' boxes in world units, from the model or read once from the DOM (layout-cache.ts). */
+  readonly layout: LayoutCache = new LayoutCache({
+    node: (id) => this.nodes.get(id),
+    childIds: (id) => this.children.get(id) ?? EMPTY,
+  });
   /** Instances' expansions (components.ts): the virtual ids each added to `nodes`, and what each read. */
   private expanded = new Map<string, { ids: string[]; deps: Set<string> }>();
   private pageList: Page[] = [];
@@ -639,7 +700,8 @@ export class EditorStore {
       for (const node of (change.oldValue as MainEntry | undefined)?.nodes ?? []) touched.add(node.id);
       for (const node of this.shell?.mainsMap.get(key)?.nodes ?? []) touched.add(node.id);
     }
-    if (this.refreshInstances(touched)) this.rebuildChildren();
+    this.refreshInstances(touched);
+    this.commitChildren();
     this.queueEmit();
   };
 
@@ -709,8 +771,27 @@ export class EditorStore {
       }
     }
     if (!changed) return;
+    const before = this.view;
     this.view = { ...this.view, ...next };
+    this.viewMoved(before, this.view);
     this.emit();
+  }
+
+  /**
+   * What a view change means for the boxes kept in `layout`: a new camera only delays keeping DOM reads until the
+   * world has been drawn there (boxes are in world units); tokens' preview, the width preview, text editing, a page
+   * switch or a layout tick asked for by fonts and images can move anything.
+   */
+  private viewMoved(before: View, after: View) {
+    if (
+      before.preview !== after.preview ||
+      before.widthPreview !== after.widthPreview ||
+      before.editingText !== after.editingText ||
+      before.pageId !== after.pageId ||
+      before.layoutTick !== after.layoutTick
+    )
+      this.layout.invalidate();
+    else if (before.camera !== after.camera) this.layout.domStale();
   }
 
   setSettings(patch: Partial<Settings>) {
@@ -771,27 +852,35 @@ export class EditorStore {
     this.nodes.clear();
     this.fonts.clear();
     this.expanded.clear();
+    this.childDrafts.clear();
+    this.layout.clear();
+    this.bulk = true;
     for (const [id, map] of this.doc.nodesMap.entries()) this.cacheNode(id, presented(readNode(id, map)));
     for (const node of Array.from(this.nodes.values())) if (linked(node)) this.expand(node.id);
+    this.bulk = false;
     this.rebuildChildren();
     this.pageList = this.doc.pages();
     this.tokenList = this.doc.tokens();
     this.fixPage();
   }
 
+  /**
+   * Every children list from scratch: on attach and on a page switch, when the whole cache is read again. Edits
+   * after that keep the lists up to date per parent (listChild, commitChildren).
+   */
   private rebuildChildren() {
     const groups = new Map<string, NodeData[]>();
+    this.childKeyOf.clear();
     for (const node of this.nodes.values()) {
       const key = parentKey(node.parentId, node.pageId);
+      this.childKeyOf.set(node.id, key);
       const list = groups.get(key);
       if (list) list.push(node);
       else groups.set(key, [node]);
     }
     const next = new Map<string, string[]>();
     for (const [key, list] of groups) {
-      const ids = list
-        .sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : a.id < b.id ? -1 : 1))
-        .map((node) => node.id);
+      const ids = list.sort(bySiblingOrder).map((node) => node.id);
       const previous = this.children.get(key);
       // Keep the old array when nothing moved, so lists that didn't change don't re-render.
       if (previous && sameIds(previous, ids)) next.set(key, previous);
@@ -802,16 +891,85 @@ export class EditorStore {
     }
     for (const key of this.children.keys()) if (!next.has(key)) this.dirtyChildren.add(key);
     this.children = next;
+    this.childrenVersion++;
   }
+
+  /**
+   * The children lists an edit touched, copied once per batch of changes: a node that came, went or moved gets its
+   * old and new parents' lists here, and commitChildren sorts each once. A drag that writes one node's left and top
+   * touches no list at all, and a new layer re-sorts its parent's list, not the file's.
+   */
+  private childDrafts = new Map<string, string[]>();
+  /** Which list each cached node is in (parentKey). */
+  private readonly childKeyOf = new Map<string, string>();
+  /** Rebuilding the whole cache: lists are made once at the end, not per node. */
+  private bulk = false;
+
+  private childDraft(key: string): string[] {
+    let draft = this.childDrafts.get(key);
+    if (!draft) {
+      draft = [...(this.children.get(key) ?? EMPTY)];
+      this.childDrafts.set(key, draft);
+    }
+    return draft;
+  }
+
+  /** Keeps the children lists in step with one cached node: added, moved to another parent, reordered or dropped. */
+  private listChild(id: string, before: NodeData | undefined, after: NodeData | undefined) {
+    if (this.bulk) return;
+    const from = this.childKeyOf.get(id);
+    const to = after ? parentKey(after.parentId, after.pageId) : undefined;
+    if (from !== to) {
+      if (from !== undefined) {
+        const draft = this.childDraft(from);
+        const at = draft.indexOf(id);
+        if (at >= 0) draft.splice(at, 1);
+        this.childKeyOf.delete(id);
+      }
+      if (to !== undefined) {
+        this.childDraft(to).push(id);
+        this.childKeyOf.set(id, to);
+      }
+    } else if (to !== undefined && before && after && before.index !== after.index) this.childDraft(to);
+  }
+
+  /**
+   * Sorts the lists the last batch of changes touched, each once, and wakes their listeners. A list that comes out
+   * the same keeps its array, so what renders it doesn't re-render.
+   */
+  private commitChildren() {
+    if (!this.childDrafts.size) return;
+    let changed = false;
+    for (const [key, draft] of this.childDrafts) {
+      const previous = this.children.get(key);
+      if (!draft.length) {
+        if (previous) {
+          this.children.delete(key);
+          this.dirtyChildren.add(key);
+          changed = true;
+        }
+        continue;
+      }
+      draft.sort((a, b) => bySiblingOrder(this.nodes.get(a), this.nodes.get(b)));
+      if (previous && sameIds(previous, draft)) continue;
+      this.children.set(key, draft);
+      this.dirtyChildren.add(key);
+      changed = true;
+    }
+    this.childDrafts = new Map();
+    if (changed) this.childrenVersion++;
+  }
+
+  /** Moves whenever any children list does: childLists() hands out a new map then. */
+  private childrenVersion = 0;
+  private childListsSnapshot: { version: number; lists: ReadonlyMap<string, string[]> } | null = null;
 
   private onNodes = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => {
     const changed = new Set<string>();
-    let structural = false;
     // A text layer this person just gave a family, weight or size: new text starts in that type.
     let styledText: string | null = null;
     for (const event of events) {
       if (event.target === this.doc.nodesMap) {
-        structural = true;
         for (const key of event.changes.keys.keys()) changed.add(key);
         continue;
       }
@@ -824,11 +982,6 @@ export class EditorStore {
         [...event.changes.keys.keys()].some((key) => key === "fontFamily" || key === "fontWeight" || key === "fontSize")
       )
         styledText = id;
-      if (event.path.length === 1) {
-        for (const key of event.changes.keys.keys()) {
-          if (key === "parentId" || key === "index" || key === "pageId") structural = true;
-        }
-      }
     }
     // What instances depend on: the changed nodes and their parents before and after (a layer added to a main
     // changes its parent's children).
@@ -848,8 +1001,8 @@ export class EditorStore {
         if (node.breakpoint) touched.add(`bp:${node.breakpoint.baseId}`);
       } else this.dropNode(id);
     }
-    if (this.refreshInstances(touched)) structural = true;
-    if (structural) this.rebuildChildren();
+    this.refreshInstances(touched);
+    this.commitChildren();
     const styled = styledText ? this.nodes.get(styledText) : undefined;
     if (styled?.type === "text") rememberTextType(styled.styles);
     const selection = this.view.selection.filter((id) => this.nodes.has(id));
@@ -868,12 +1021,15 @@ export class EditorStore {
 
   private onTokens = () => {
     this.tokenList = this.doc.tokens();
+    // Token values are CSS variables on the world: any layer using one may change size and colour.
+    this.layout.invalidate(true);
     this.queueEmit();
   };
 
   private onLibraries = (event: Y.YMapEvent<LibraryCopy>) => {
     const touched = new Set(Array.from(event.changes.keys.keys(), (fileId) => `lib:${fileId}`));
-    if (this.refreshInstances(touched)) this.rebuildChildren();
+    this.refreshInstances(touched);
+    this.commitChildren();
     this.queueEmit();
   };
 
@@ -949,20 +1105,31 @@ export class EditorStore {
   }
 
   private cacheNode(id: string, node: NodeData) {
-    this.fonts.replace(this.nodes.get(id), node);
+    const before = this.nodes.get(id);
+    if (!this.bulk) this.layout.changed(id, before, node);
+    this.fonts.replace(before, node);
     this.nodes.set(id, node);
+    this.listChild(id, before, node);
     this.dirtyNodes.add(id);
   }
 
   private dropNode(id: string) {
-    this.fonts.replace(this.nodes.get(id), undefined);
+    const before = this.nodes.get(id);
+    if (!this.bulk) this.layout.changed(id, before, undefined);
+    this.fonts.replace(before, undefined);
     this.nodes.delete(id);
+    this.listChild(id, before, undefined);
     this.dirtyNodes.add(id);
   }
 
   /** The children lists as one value that changes whenever any list does (the layers panel's flattened tree). */
   childLists(): ReadonlyMap<string, string[]> {
-    return this.children;
+    // Lists change in place now (commitChildren), so the map handed out is a copy made once per change.
+    const snapshot = this.childListsSnapshot;
+    if (snapshot?.version === this.childrenVersion) return snapshot.lists;
+    const lists = new Map(this.children);
+    this.childListsSnapshot = { version: this.childrenVersion, lists };
+    return lists;
   }
 
   fontFamilies(pageId: string): readonly string[] {
@@ -1008,6 +1175,19 @@ export class EditorStore {
   /** From the top-level node down to `id`. */
   path(id: string): string[] {
     return [...this.ancestors(id).reverse(), id];
+  }
+
+  /**
+   * Whether a top-level frame is part of a responsive design: a breakpoint, or the base some breakpoint on its page
+   * draws. Read from the cache (breakpoints are top-level frames), so it is cheap enough to ask on every render.
+   */
+  isResponsive(rootId: string): boolean {
+    const root = this.nodes.get(rootId);
+    if (!root || root.parentId !== null) return false;
+    if (root.breakpoint) return true;
+    for (const id of this.childIds(null, root.pageId))
+      if (this.nodes.get(id)?.breakpoint?.baseId === rootId) return true;
+    return false;
   }
 
   isFlexParent(id: string | null | undefined): boolean {
@@ -1062,8 +1242,47 @@ export class EditorStore {
 
   // ---- Geometry ----
 
-  /** A node's box in world coordinates, measured from the DOM. */
+  /**
+   * A node's box in world coordinates: kept from an earlier read while no edit could have moved it, worked out from
+   * the model when the doc says where it is (layout-cache.ts), else measured from the DOM. A layer of an artboard
+   * that isn't mounted (off screen) has a box only when the model or an earlier read gives one.
+   */
   rect(id: string): Rect | null {
+    return this.resolveBox(id)?.box ?? null;
+  }
+
+  /** A box, and whether it came from the model alone (so it can be kept before the DOM has caught up). */
+  private resolveBox(id: string): { box: Rect; pure: boolean } | null {
+    const kept = this.layout.get(id);
+    if (kept) return { box: kept, pure: true };
+    const node = this.nodes.get(id);
+    if (node && !this.view.widthPreview && this.view.editingText !== id) {
+      let pure = true;
+      const box = modelBox(node, this.layoutLookup, (parentId) => {
+        const parent = this.resolveBox(parentId);
+        if (parent && !parent.pure) pure = false;
+        return parent?.box ?? null;
+      });
+      if (box) {
+        this.layout.keep(id, box, pure);
+        return { box, pure };
+      }
+    }
+    const measured = this.measure(id);
+    if (!measured) return null;
+    // Text being typed into changes size with every key, before the doc hears of it.
+    if (!this.view.editingText || this.layout.rootOf(id) !== this.layout.rootOf(this.view.editingText))
+      this.layout.keep(id, measured, false);
+    return { box: measured, pure: false };
+  }
+
+  private readonly layoutLookup = {
+    node: (id: string) => this.nodes.get(id),
+    childIds: (id: string) => this.children.get(id) ?? EMPTY,
+  };
+
+  /** A node's box measured from the DOM, or null when it isn't drawn. */
+  measure(id: string): Rect | null {
     const element = this.elements.get(id);
     const viewport = this.viewport;
     if (!element || !viewport || !element.isConnected) return null;
@@ -1086,20 +1305,29 @@ export class EditorStore {
   private originCache: { left: number; top: number } | null = null;
 
   /**
-   * The viewport's corner on screen, read once per frame: measuring a selection or a marquee asks for it once per
-   * node, and each fresh read forced a layout of the whole canvas.
+   * The viewport's corner on screen, kept until the canvas says it moved (viewportMoved, from its ResizeObserver and
+   * window resizes): measuring a selection or a marquee asks for it once per node, and every pointer move asks for it
+   * once, and each fresh read could force a layout of the whole canvas in the middle of a frame.
    */
   private viewportOrigin(): { left: number; top: number } {
     if (this.originCache) return this.originCache;
     const box = this.viewport?.getBoundingClientRect();
     if (!box) return { left: 0, top: 0 };
-    if (typeof requestAnimationFrame === "function") {
-      this.originCache = { left: box.left, top: box.top };
+    this.originCache = { left: box.left, top: box.top };
+    // A viewport nobody reports moves for (the prototype player's stage) is read again each frame.
+    if (!this.originTracked && typeof requestAnimationFrame === "function")
       requestAnimationFrame(() => {
         this.originCache = null;
       });
-    }
-    return { left: box.left, top: box.top };
+    return this.originCache;
+  }
+
+  private originTracked = false;
+
+  /** The viewport moved or changed size on screen (the canvas calls this): its corner is read again when next asked. */
+  viewportMoved() {
+    this.originTracked = true;
+    this.originCache = null;
   }
 
   /** Client (event) coordinates to world coordinates. */
@@ -1269,6 +1497,12 @@ function sameNode(a: NodeData, b: NodeData): boolean {
     if (JSON.stringify(x) !== JSON.stringify(y)) return false;
   }
   return true;
+}
+
+/** Siblings in their stored order: fractional index, then id. A node missing from the cache sorts last. */
+function bySiblingOrder(a: NodeData | undefined, b: NodeData | undefined): number {
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+  return a.index < b.index ? -1 : a.index > b.index ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 function sameIds(a: string[], b: string[]) {

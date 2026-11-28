@@ -13,6 +13,16 @@ export const OG_HEIGHT = 630;
  * A frame made at 1200 by 630 comes out exactly as designed.
  */
 export async function renderSocialImage(store: EditorStore, frameId: string): Promise<Blob> {
+  // Its artboard may be off screen and so not mounted (canvas/board-plan.ts): it is mounted while this reads it.
+  const release = await store.mounted([frameId]);
+  try {
+    return await renderSocialImageMounted(store, frameId);
+  } finally {
+    release();
+  }
+}
+
+async function renderSocialImageMounted(store: EditorStore, frameId: string): Promise<Blob> {
   const element = store.elements.get(frameId);
   if (!element) throw new Error("That frame isn't on the canvas right now. Open its page first.");
   const width = Math.max(1, element.offsetWidth);

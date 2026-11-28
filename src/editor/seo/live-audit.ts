@@ -26,8 +26,11 @@ export class LivePageAudit {
 
   start() {
     this.unsubscribe = this.store.subscribe(this.refresh);
+    // The audit measures the frame's layers: their artboard stays mounted while it runs, even scrolled out of view.
+    const unpin = this.frameId ? this.store.pin([this.frameId]) : () => {};
     this.refresh();
     return () => {
+      unpin();
       this.unsubscribe?.();
       clearTimeout(this.timer);
       this.revision = "";

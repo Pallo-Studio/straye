@@ -14,6 +14,20 @@ export async function renderNode(
   id: string,
   options: { format: ExportFormat; scale: number; maxWidth?: number },
 ): Promise<Blob> {
+  // Its artboard may be off screen and so not mounted (canvas/board-plan.ts): it is mounted while this reads it.
+  const release = await store.mounted([id]);
+  try {
+    return await renderNodeMounted(store, id, options);
+  } finally {
+    release();
+  }
+}
+
+async function renderNodeMounted(
+  store: EditorStore,
+  id: string,
+  options: { format: ExportFormat; scale: number; maxWidth?: number },
+): Promise<Blob> {
   const element = store.elements.get(id);
   if (!element) throw new Error("That layer isn't on the canvas right now.");
   const [{ domToBlob }] = await Promise.all([import("modern-screenshot"), document.fonts?.ready]);

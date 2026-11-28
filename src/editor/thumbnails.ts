@@ -20,52 +20,62 @@ const MIN_GAP_MS = 60_000;
 
 export { thumbnailStale } from "./thumbnail-stale";
 
-/** The first page's visible top-level nodes as they sit on the canvas, in stacking order. Null when it isn't open. */
-function firstPageNodes(store: EditorStore): { pageId: string; nodes: { element: HTMLElement; rect: Rect }[] } | null {
+/** The first page's visible top-level nodes, in stacking order. Null when it isn't open. */
+function firstPageIds(store: EditorStore): { pageId: string; ids: string[] } | null {
   const [firstPage] = store.pages();
   if (!firstPage || store.view.pageId !== firstPage.id) return null;
-  const zoom = store.view.camera.zoom || 1;
-  const nodes: { element: HTMLElement; rect: Rect }[] = [];
-  let world: DOMRect | null = null;
-  for (const id of store.childIds(null, firstPage.id)) {
-    if (store.node(id)?.hidden) continue;
-    const element = store.elements.get(id);
-    if (!element?.isConnected) return null;
-    world ??= element.closest<HTMLElement>("[data-world]")?.getBoundingClientRect() ?? null;
-    if (!world) return null;
-    // Measured on screen, so rotation and auto sizes count, then taken back to canvas pixels.
-    const box = element.getBoundingClientRect();
-    nodes.push({
-      element,
-      rect: {
-        x: (box.left - world.left) / zoom,
-        y: (box.top - world.top) / zoom,
-        width: box.width / zoom,
-        height: box.height / zoom,
-      },
-    });
-  }
-  return { pageId: firstPage.id, nodes };
+  return { pageId: firstPage.id, ids: store.childIds(null, firstPage.id).filter((id) => !store.node(id)?.hidden) };
 }
 
 /**
  * Draws the first page as the dashboard card shows it: every visible top-level node in its place, the group fit to
  * THUMBNAIL_BOX and centred, on the page's background (transparent for the canvas colour). Null when the page is
- * empty or not open.
+ * empty or not open. Artboards off screen aren't mounted (canvas/board-plan.ts): the ones drawn are mounted while
+ * they are copied, and ones whose box only the DOM knows are mounted first to be measured.
  */
 export async function renderPageThumbnail(store: EditorStore): Promise<Blob | null> {
-  const page = firstPageNodes(store);
-  if (!page) return null;
-  const extent = pageExtent(page.nodes.map((node) => node.rect));
-  if (!extent) return null;
+  const page = firstPageIds(store);
+  if (!page?.ids.length) return null;
+  const unknown = page.ids.filter((id) => !store.rect(id));
+  const releaseUnknown = unknown.length ? await store.mounted(unknown) : () => {};
+  let releaseDrawn = () => {};
+  try {
+    // Boxes in world units, so rotation and auto sizes count as they are drawn.
+    const nodes = page.ids.flatMap((id) => {
+      const rect = store.rect(id);
+      return rect ? [{ id, rect }] : [];
+    });
+    if (nodes.length !== page.ids.length) return null;
+    const extent = pageExtent(nodes.map((node) => node.rect));
+    if (!extent) return null;
+    const picked = thumbnailNodes(nodes.map((node) => ({ ...node, area: node.rect.width * node.rect.height })));
+    releaseDrawn = await store.mounted(picked.map((node) => node.id));
+    releaseUnknown();
+    const drawn = picked.flatMap((node) => {
+      const element = store.elements.get(node.id);
+      return element?.isConnected ? [{ ...node, element }] : [];
+    });
+    if (drawn.length !== picked.length) return null;
+    return await drawThumbnail(store, page.pageId, extent, drawn);
+  } finally {
+    releaseUnknown();
+    releaseDrawn();
+  }
+}
+
+async function drawThumbnail(
+  store: EditorStore,
+  pageId: string,
+  extent: Rect,
+  drawn: { element: HTMLElement; rect: Rect }[],
+): Promise<Blob | null> {
   const fit = fitExtent(extent);
-  const drawn = thumbnailNodes(page.nodes.map((node) => ({ ...node, area: node.rect.width * node.rect.height })));
   const [{ domToBlob }] = await Promise.all([import("modern-screenshot"), document.fonts?.ready]);
 
   // Draw copies outside the canvas, in a world of their own that carries the canvas world's tokens and base type
   // but the thumbnail's transform. Top-level nodes are absolutely placed, so each copy keeps its place.
   const source = drawn[0]?.element.closest<HTMLElement>("[data-world]");
-  const background = store.pages().find((candidate) => candidate.id === page.pageId)?.background ?? "";
+  const background = store.pages().find((candidate) => candidate.id === pageId)?.background ?? "";
   const host = document.createElement("div");
   host.style.cssText = `position: fixed; left: -100000px; top: 0; width: ${THUMBNAIL_BOX.width}px; height: ${THUMBNAIL_BOX.height}px; overflow: hidden; pointer-events: none; background: ${background || "transparent"};`;
   const world = document.createElement("div");
@@ -149,7 +159,7 @@ export function useThumbnails(
         return;
       }
       // The first page has to be open to be drawn: try again once it is. An empty page keeps the card as it is.
-      if (!firstPageNodes(store)?.nodes.length) return;
+      if (!firstPageIds(store)?.ids.length) return;
       running = true;
       dirty = false;
       last = Date.now();

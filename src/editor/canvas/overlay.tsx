@@ -1,5 +1,5 @@
 import { breakpointFrames, counterpartIds, type NodeData, rangeLabel } from "@straye/doc";
-import { type CSSProperties, useLayoutEffect, useState } from "react";
+import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ComponentGlyph, ComponentSetGlyph, InstanceGlyph, SlotGlyph } from "../panels/component-icons";
 import { type Camera, type Rect, useEditor, useView } from "../store";
 import { corners, groupQuad, type Quad, quadOf } from "./geometry";
@@ -31,6 +31,8 @@ type Measured = {
   dropTarget: Rect | null;
 };
 
+type Label = Omit<Measured["boards"][number], "rect" | "selected">;
+
 const EMPTY: Measured = { boards: [], mirrors: [], hover: null, selected: [], box: null, dropTarget: null };
 
 function toScreen(rect: Rect, camera: Camera): Rect {
@@ -50,24 +52,43 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
   const [measured, setMeasured] = useState<Measured>(EMPTY);
   const { camera } = view;
 
-  const { selection, hover, dropTarget, layoutTick, pageId, widthPreview, editingText, preview } = view;
-  // Measure after the world has committed, so rects match what is on screen. Rects are in world units, which panning
-  // and zooming don't change: the camera is applied when drawing, so a pan or zoom never measures the DOM.
+  const { selection, hover, dropTarget, layoutTick, pageId, widthPreview, editingText, preview, docTick } = view;
+  // What each artboard's label says only depends on the top-level nodes: worked out again when one of them changes,
+  // not on every edit inside an artboard (a drag) and never per layout tick.
+  const labelCache = useRef<{ roots: (NodeData | undefined)[]; labels: Label[] } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: docTick follows the doc.
+  const labels = useMemo(() => {
+    const ids = store.childIds(null);
+    const roots = ids.map((id) => store.node(id));
+    const cached = labelCache.current;
+    if (cached && cached.roots.length === roots.length && cached.roots.every((node, i) => node === roots[i]))
+      return cached.labels;
+    // Breakpoints are top-level frames naming their base: the responsive designs on the page, from the cache.
+    const responsiveBases = new Set<string>();
+    for (const node of roots) if (node?.breakpoint) responsiveBases.add(node.breakpoint.baseId);
+    const next = roots.flatMap((node): Label[] => {
+      if (node?.type !== "frame" || node.hidden) return [];
+      const frame =
+        node.breakpoint || responsiveBases.has(node.id)
+          ? breakpointFrames(store.doc, node.id).find((each) => each.id === node.id)
+          : undefined;
+      const responsive = frame ? { range: rangeLabel(frame), base: frame.base } : null;
+      return [{ id: node.id, name: node.name, kind: componentKind(node), responsive }];
+    });
+    labelCache.current = { roots, labels: next };
+    return next;
+  }, [store, docTick, pageId]);
+  // Boxes come from the layout cache (layout-cache.ts): from the model where the doc says where a layer is, else
+  // read from the DOM once and kept until an edit moves it, so a drag doesn't make the browser lay out the page again
+  // halfway through each frame. Measured once the world is drawn, so DOM reads match what is on screen. Boxes are in
+  // world units, which panning and zooming don't change: the camera is applied when drawing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: layoutTick, pageId, widthPreview, editingText and preview (token values) change what is on screen.
   useLayoutEffect(() => {
     const picked = new Set(selection);
-    const boards = store
-      .childIds(null)
-      .map((id) => {
-        const node = store.node(id);
-        const rect = store.rect(id);
-        if (!node || !rect || node.type !== "frame" || node.hidden) return null;
-        const frame =
-          node.breakpoint || store.doc.breakpointIds(id).length
-            ? breakpointFrames(store.doc, id).find((each) => each.id === id)
-            : undefined;
-        const responsive = frame ? { range: rangeLabel(frame), base: frame.base } : null;
-        return { id, name: node.name, rect, selected: picked.has(id), kind: componentKind(node), responsive };
+    const boards = labels
+      .map((label) => {
+        const rect = store.rect(label.id);
+        return rect ? { ...label, rect, selected: picked.has(label.id) } : null;
       })
       .filter((board): board is Measured["boards"][number] => board !== null);
     const selected = selection.map((id) => quadOf(store, id)).filter((quad): quad is Quad => quad !== null);
@@ -79,8 +100,10 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
     const hovered = hover && !picked.has(hover) ? quadOf(store, hover) : null;
     const target = dropTarget ? store.rect(dropTarget) : null;
     // Selecting a layer of a responsive design marks the same layer in its other frames.
+    // Only a layer in a responsive design has counterparts; finding them reads the doc, so others skip it.
+    const responsive = new Set(labels.filter((label) => label.responsive).map((label) => label.id));
     const mirrors =
-      selection.length <= 8
+      selection.length <= 8 && responsive.size && selection.some((id) => responsive.has(store.layout.rootOf(id)))
         ? selection
             .flatMap((id) => (store.node(id) ? counterpartIds(store.doc, id) : []))
             .map((id) => quadOf(store, id))
@@ -88,7 +111,7 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
         : [];
     const next: Measured = { boards, mirrors, hover: hovered, selected, box, dropTarget: target };
     setMeasured((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
-  }, [store, selection, hover, dropTarget, layoutTick, pageId, widthPreview, editingText, preview]);
+  }, [store, labels, selection, hover, dropTarget, layoutTick, pageId, widthPreview, editingText, preview]);
 
   const screen = (rect: Rect) => toScreen(rect, camera);
   const screenQuad = (quad: Quad): Quad => ({
