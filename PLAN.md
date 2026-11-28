@@ -30,13 +30,16 @@ backend, loading path, self-hosting and billing are being rebuilt.
 
 | | Free | Pro | Agency |
 |---|---|---|---|
-| Price | $0 | $12 per editor a month yearly, $15 monthly | $25 per editor a month |
+| Price | $0 | $12 per editor a month yearly, $15 monthly | $20 per editor a month yearly, $25 monthly |
 | Editors | 2 | per seat | per seat, controller and client workspaces |
 | Viewers and guests | unlimited, free | unlimited, free | unlimited, free |
 | Files | unlimited | unlimited | unlimited |
-| MCP calls | 200 a week | more | more |
-| Storage | 1 GB | more | more |
-| Version history | 7 days | longer | longer |
+| Agent (MCP) calls | 250 a week | no weekly cap (a hidden fair-use guard, `FAIR_USE_MCP_CALLS`) | no weekly cap |
+| Storage | 1 GB | 50 GB per editor | 200 GB per editor |
+| Version history | 7 days | all of it | all of it |
+
+Limits live in `convex/lib/plans.ts`. Calls through the local MCP server (`straye mcp`) run on the person's own
+machine and aren't counted.
 
 Creem is the merchant of record. Seats are editor seats, synced to `teams.seatLimit`; entitlements extend
 `convex/lib/features.ts`. Self-hosted Straye has billing off and unlimited entitlements.

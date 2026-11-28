@@ -10,7 +10,8 @@
 The app is a static single-page app: `bun run build` writes `dist/` (index.html, hashed assets and `public/`), with
 no server render and no Worker for pages. `bun run dev` is Vite alone. Everything dynamic is Convex: queries over its
 websocket (`VITE_CONVEX_URL`), and Better Auth, uploads and assets on its HTTP site (`VITE_CONVEX_SITE_URL`).
-Hosting: `deploy/cloudflare/README.md`.
+Hosting: `deploy/cloudflare/README.md` for the hosted app, `deploy/selfhost/README.md` to run all of it on one
+machine with docker compose (the backend, Caddy and optional Chromium and mail).
 
 | Vite env (`.env.local`, baked into the bundle at build time) | Dev | Prod |
 |---|---|---|
