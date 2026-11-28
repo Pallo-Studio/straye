@@ -7,8 +7,8 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 WORKDIR /app
 COPY package.json bun.lock ./
-COPY packages/doc/package.json packages/doc/
-COPY packages/ui/package.json packages/ui/
+# Every workspace package, since the lockfile lists them all.
+COPY packages packages
 COPY patches patches
 RUN bun install --frozen-lockfile
 COPY . .

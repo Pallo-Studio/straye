@@ -29,11 +29,9 @@ env_set BETTER_AUTH_SECRET "$(secret better_auth_secret)"
 env_set ROOM_TOKEN_SECRET "$(secret room_token_secret)"
 env_set SITE_URL "$APP_URL"
 env_set SIGNUP "${SIGNUP:-invite}"
-env_set ADMIN_EMAILS "${ADMIN_EMAILS:-}"
-env_set PASSKEY_RP_ID "${PASSKEY_RP_ID:-}"
-env_set EMAIL_FROM "${EMAIL_FROM:-}"
-# Optional services: set when configured, removed when not, so turning one off in .env takes effect.
-for name in CHROMIUM_URL SMTP_URL R2_BUCKET R2_ENDPOINT R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY ASSET_ORIGIN; do
+# Optional settings: set when configured, removed when not, so clearing one in .env takes effect (a removed admin
+# address stops being able to bootstrap).
+for name in ADMIN_EMAILS PASSKEY_RP_ID EMAIL_FROM CHROMIUM_URL SMTP_URL R2_BUCKET R2_ENDPOINT R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY ASSET_ORIGIN; do
   if [ -n "${!name:-}" ]; then env_set "$name" "${!name}"; else env_unset "$name"; fi
 done
 
