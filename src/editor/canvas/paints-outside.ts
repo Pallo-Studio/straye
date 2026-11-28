@@ -58,30 +58,43 @@ const MAX_ADVANCE_EM = 1.25;
 /** A line's height, at most, in ems, when the layer doesn't give one in pixels. */
 const MAX_LINE_EM = 2;
 
+/** Letter spacing in pixels, from pixels or ems; null when it is in a unit that can't be read from the doc. */
+function spacing(value: unknown, fontSize: number): number | null {
+  if (value === undefined || value === null || value === "" || value === "normal") return 0;
+  const pixels = px(value);
+  if (pixels !== null) return pixels;
+  const em = typeof value === "string" ? /^(-?\d*\.?\d+)em$/.exec(value.trim()) : null;
+  return em ? Number(em[1]) * fontSize : null;
+}
+
 /**
  * The most room a placed text layer that sizes itself can take, from the doc alone: every glyph as wide as
- * MAX_ADVANCE_EM, every line as tall as MAX_LINE_EM, wrapped at its parent's edge unless it doesn't wrap. Null when the
- * doc can't tell (a size that isn't in pixels, or inherited): then the artboard stays live, so the layer is measured.
+ * MAX_ADVANCE_EM plus its letter spacing, every line as tall as MAX_LINE_EM. With no width it is drawn max-content
+ * (render.ts), so it breaks only at its own line breaks; with a pixel width it wraps there. Null when the doc can't
+ * tell (a font size or spacing that isn't in pixels or ems, or inherited): then the artboard stays live, so the layer
+ * is measured.
  */
 function textBound(node: NodeData, parent: Rect): Rect | null {
   const styles = node.styles as Record<string, unknown>;
   const sizes = [
     px(styles.fontSize),
-    ...(node.runs ?? []).map((run) => (run.styles ? px((run.styles as Record<string, unknown>).fontSize) : 0)),
+    ...(node.runs ?? []).map((run) => (run.styles ? px((run.styles as Record<string, unknown>).fontSize ?? 0) : 0)),
   ];
   if (sizes.some((size) => size === null)) return null;
   const fontSize = Math.max(...(sizes as number[]));
-  const advance = fontSize * MAX_ADVANCE_EM + Math.max(0, px(styles.letterSpacing) ?? 0);
+  const tracking = spacing(styles.letterSpacing, fontSize);
+  if (tracking === null) return null;
+  const advance = fontSize * MAX_ADVANCE_EM + Math.max(0, tracking);
   const lineHeight = Math.max(fontSize * MAX_LINE_EM, px(styles.lineHeight) ?? 0);
   const left = px(styles.left ?? 0) ?? 0;
   const top = px(styles.top ?? 0) ?? 0;
   const lines = (node.text ?? "").split("\n");
   const longest = Math.max(1, ...lines.map((line) => line.length)) * advance;
-  const nowrap = styles.whiteSpace === "nowrap" || styles.whiteSpace === "pre";
-  const longestWord = Math.max(1, ...lines.flatMap((line) => line.split(/\s+/).map((word) => word.length))) * advance;
-  const width = nowrap ? longest : Math.min(longest, Math.max(parent.width - left, longestWord));
+  const fixed = px(styles.width);
+  const width = fixed ?? longest;
   const height =
-    lines.reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length * advance) / width)), 0) * lineHeight;
+    lines.reduce((sum, line) => sum + (fixed ? Math.max(1, Math.ceil((line.length * advance) / fixed)) : 1), 0) *
+    lineHeight;
   return { x: parent.x + left, y: parent.y + top, width, height };
 }
 

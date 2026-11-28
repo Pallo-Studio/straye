@@ -69,6 +69,23 @@ describe("where an artboard paints", () => {
     expect((extent?.box.x ?? 0) + (extent?.box.width ?? 0)).toBeGreaterThan(0);
   });
 
+  it("bounds text with no width as unwrapped, and counts tracking in ems", () => {
+    // Round 5's cases: default white-space (pre-wrap) still draws max-content, and 1em tracking doubles the width.
+    const wrapped = artboard(
+      { left: "-6000px", width: "100px", height: "100px" },
+      { position: "absolute", left: "50px", top: "0px", fontSize: "200px" },
+      { type: "text", text: "Long text that starts inside an artboard ".repeat(3) },
+    );
+    const right = (extent: ReturnType<typeof paintedExtent>) => (extent?.box.x ?? 0) + (extent?.box.width ?? 0);
+    expect(right(paintedExtent(wrapped.store, wrapped.id))).toBeGreaterThan(6056);
+    const tracked = artboard(
+      { left: "-6000px", width: "100px", height: "100px" },
+      { position: "absolute", left: "50px", top: "0px", fontSize: "200px", whiteSpace: "nowrap", letterSpacing: "1em" },
+      { type: "text", text: "W".repeat(20) },
+    );
+    expect(right(paintedExtent(tracked.store, tracked.id))).toBeGreaterThan(2005);
+  });
+
   it("is unknown when placed text gives no size in pixels", () => {
     const { store, id } = artboard(
       {},
