@@ -40,8 +40,8 @@ export const budgets = {
 
 /** Performance marks the app may set when a screen is painted; the suite falls back to watching the DOM. */
 export const marks = {
-  dashboard: (process.env.PERF_MARK_DASHBOARD ?? "straye:dashboard-painted,straye:dashboard").split(","),
-  canvas: (process.env.PERF_MARK_CANVAS ?? "straye:canvas-painted,straye:canvas").split(","),
+  dashboard: (process.env.PERF_MARK_DASHBOARD ?? "straye:dashboard-grid-painted,straye:dashboard-painted,straye:dashboard").split(","),
+  canvas: (process.env.PERF_MARK_CANVAS ?? "straye:canvas-first-paint,straye:canvas-painted,straye:canvas").split(","),
 };
 
 /** 4G as the target defines it: 9 Mbps down, 1.5 Mbps up, 60 ms round trip. */
