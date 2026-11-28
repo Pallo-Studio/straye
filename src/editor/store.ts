@@ -896,10 +896,8 @@ export class EditorStore {
    */
   private rebuildChildren() {
     const groups = new Map<string, NodeData[]>();
-    this.childKeyOf.clear();
     for (const node of this.nodes.values()) {
       const key = parentKey(node.parentId, node.pageId);
-      this.childKeyOf.set(node.id, key);
       const list = groups.get(key);
       if (list) list.push(node);
       else groups.set(key, [node]);
@@ -926,8 +924,6 @@ export class EditorStore {
    * touches no list at all, and a new layer re-sorts its parent's list, not the file's.
    */
   private childDrafts = new Map<string, string[]>();
-  /** Which list each cached node is in (parentKey). */
-  private readonly childKeyOf = new Map<string, string>();
   /** Rebuilding the whole cache: lists are made once at the end, not per node. */
   private bulk = false;
 
@@ -943,19 +939,16 @@ export class EditorStore {
   /** Keeps the children lists in step with one cached node: added, moved to another parent, reordered or dropped. */
   private listChild(id: string, before: NodeData | undefined, after: NodeData | undefined) {
     if (this.bulk) return;
-    const from = this.childKeyOf.get(id);
+    // The list a node is in follows from its cached read, so no map of where each node is listed is kept.
+    const from = before ? parentKey(before.parentId, before.pageId) : undefined;
     const to = after ? parentKey(after.parentId, after.pageId) : undefined;
     if (from !== to) {
       if (from !== undefined) {
         const draft = this.childDraft(from);
         const at = draft.indexOf(id);
         if (at >= 0) draft.splice(at, 1);
-        this.childKeyOf.delete(id);
       }
-      if (to !== undefined) {
-        this.childDraft(to).push(id);
-        this.childKeyOf.set(id, to);
-      }
+      if (to !== undefined) this.childDraft(to).push(id);
     } else if (to !== undefined && before && after && before.index !== after.index) this.childDraft(to);
   }
 
