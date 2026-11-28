@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Straye mark on the blue tile: a stroke heading off on its own, ending in a point. Fitted to the 32 grid. -->
+  <!-- The Straye mark, white on the blue tile. -->
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#4A8BF4"/>
@@ -8,6 +8,7 @@
     </linearGradient>
   </defs>
   <rect width="32" height="32" rx="8" fill="url(#g)"/>
-  <path d="M9 23L15 17" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="21.5" cy="10.5" r="3.5" fill="#FFFFFF"/>
+  <g transform="translate(6 8.37) scale(0.0423)">
+    <polygon fill="#FFFFFF" points="209.76 175.27 110.86 175.27 62.06 55.94 179.25 0 472.83 .05 389.96 91.7 258.48 91.74 210.66 174.34 211.38 174.86 216.71 176.07 430.65 259.53 123.58 360.56 0 224.09 168.26 264.55 209.68 175.71 209.76 175.27"/>
+  </g>
 </svg>
