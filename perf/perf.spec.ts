@@ -129,6 +129,11 @@ test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
   const { context, page } = await signedIn(browser, seed);
   await timeNavigation(page, `/file/${seed.layers.fileId}`, marks.canvas);
   const target = page.locator(`[data-world] [data-node-id="${seed.layers.dragId}"]`);
+  // The file opens fitted, below the zoom where artboards are drawn as pictures (canvas/board-plan.ts): its artboard
+  // is live only once the pointer goes over it, as it is for someone about to drag a layer in it.
+  const board = seed.layers.artboardId;
+  const asDrawn = page.locator(`[data-board-picture="${board}"], [data-board-placeholder="${board}"]`);
+  if (!(await target.isVisible()) && (await asDrawn.count())) await asDrawn.first().hover();
   await expect(target).toBeVisible();
   // Let the page finish what opening started (fonts, the room's first sync, layout) before measuring frames.
   await page.waitForTimeout(settleMs * 3);
