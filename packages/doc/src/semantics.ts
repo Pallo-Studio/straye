@@ -405,11 +405,14 @@ export type LinkPaths = { pathOf?: (frame: NodeData) => string | null };
  * Generators build `<div ...>` elements as before; `styles` adjusts a layer's style map before it is written (an
  * image's fill becomes object-fit) and `decorate` renames the element and adds its attributes.
  */
+/** What working out layers' elements reads: a doc, or the editor's cache of one (which reads no Yjs maps). */
+export type SemanticSource = Pick<CanvasDoc, "node" | "childIds">;
+
 export class SemanticCode {
   private cache = new Map<string, CodeElement>();
 
   constructor(
-    readonly doc: CanvasDoc,
+    readonly doc: SemanticSource,
     private readonly format: "html" | "jsx",
     /** Reads this layer as if it stored no tag: what Auto would give it (the inspector's tag menu). */
     private readonly autoFor: string | null = null,
