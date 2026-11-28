@@ -17,6 +17,9 @@ const tabs = [
   { to: "/team/agents", label: "Agents" },
 ] as const;
 
+/** Where billing is on (convex/billing.ts): everyone sees the plan, admins change it. */
+const billingTab = { to: "/team/billing", label: "Billing" } as const;
+
 /** Only the controller's own admins, in the controller's own workspace, see the client organisations. */
 const organisationsTab = { to: "/team/organisations", label: "Organisations" } as const;
 
@@ -25,16 +28,18 @@ function TeamLayout() {
   const me = useMe();
   // Live, so a rename on the Settings tab shows here at once.
   const team = useQuery(api.teams.get, {});
+  const billing = useQuery(api.billing.status, {});
   const { pathname } = useLocation();
   // Agents hide where Straye turned them off for this workspace.
   const base = me.team.can.agents ? tabs : tabs.filter((tab) => tab.to !== "/team/agents");
-  const shown = me.controller && me.team.kind === "controller" ? [...base, organisationsTab] : base;
+  const billed = billing?.enabled && me.team.kind !== "client" ? [...base, billingTab] : base;
+  const shown = me.controller && me.team.kind === "controller" ? [...billed, organisationsTab] : billed;
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <div className="shadow-[inset_0_-1px_0_var(--color-border)]">
         <div className="mx-auto flex w-[780px] max-w-full flex-col gap-[18px] pt-9 max-md:px-4 max-md:pt-0">
           <h1 className="text-[26px] leading-8 font-semibold tracking-page">{team?.name ?? me.team.name} settings</h1>
-          <nav aria-label="Team settings" className="flex gap-6">
+          <nav aria-label="Team settings" className="flex gap-6 overflow-x-auto [scrollbar-width:none]">
             {shown.map((tab) => {
               const active = pathname.startsWith(tab.to);
               return (
@@ -43,7 +48,7 @@ function TeamLayout() {
                   to={tab.to}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex flex-col gap-2.5 rounded-t-[4px] text-sm leading-[18px] outline-none focus-visible:outline-2 focus-visible:outline-accent",
+                    "flex shrink-0 flex-col gap-2.5 rounded-t-[4px] text-sm leading-[18px] outline-none focus-visible:outline-2 focus-visible:outline-accent",
                     active ? "font-semibold text-text" : "text-text-2 hover:text-text",
                   )}
                 >
