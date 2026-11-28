@@ -319,7 +319,7 @@ function useBoardPlan(ids: string[]): BoardPlan {
   const pictures = usePictures(store);
   const previous = useRef<BoardPlan | null>(null);
   const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
-  const extentCache = useRef(new Map<string, { version: number; extent: PaintedExtent }>());
+  const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent }>());
   const subscribe = useCallback(
     (listener: () => void) => {
       const offs = [
@@ -332,6 +332,8 @@ function useBoardPlan(ids: string[]): BoardPlan {
         store.subscribeField("docTick", listener),
         // Pictures are drawn per preview mode: switching it draws them again (bitmaps.ts key).
         store.subscribeField("preview", listener),
+        // Fonts and images that change sizes: boxes are read again, and with them where artboards paint.
+        store.subscribeField("layoutTick", listener),
         store.subscribeMounts(listener),
         pictures.subscribe(listener),
       ];
@@ -368,7 +370,8 @@ function useBoardPlan(ids: string[]): BoardPlan {
         }
     }
     const extentOf = (id: string): PaintedExtent | null => {
-      const version = store.layout.version(id);
+      // Its content, and every box on the canvas (tokens, fonts, the preview drop them all).
+      const version = `${store.layout.version(id)}:${store.layout.geometry}`;
       const known = extentCache.current.get(id);
       if (known?.version === version) return known.extent;
       // Live whatever the camera: not walked while it is being worked on, which would measure its layers every frame.
@@ -377,8 +380,8 @@ function useBoardPlan(ids: string[]): BoardPlan {
         return known ? known.extent : box && { box, spills: false };
       }
       const extent = paintedExtent(store, id);
-      // Not kept while unknown: it is mounted to be measured, and read again once it is.
-      if (extent) extentCache.current.set(id, { version, extent });
+      // Not kept while unknown (it is mounted to be measured) or read from a DOM that hasn't caught up yet.
+      if (extent && store.layout.fresh(id)) extentCache.current.set(id, { version, extent });
       return extent;
     };
     const plan = planBoards({

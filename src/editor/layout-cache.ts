@@ -114,6 +114,8 @@ export class LayoutCache {
   private readonly versions = new Map<string, number>();
   /** Bumped when everything on the canvas may draw differently (token values, a page switch). */
   epoch = 0;
+  /** Bumped whenever kept boxes are dropped wholesale: anything worked out from them is read again. */
+  geometry = 0;
 
   constructor(private readonly lookup: NodeLookup) {}
 
@@ -184,6 +186,7 @@ export class LayoutCache {
    */
   invalidate(repaint = false) {
     this.boxes.clear();
+    this.geometry++;
     if (repaint) this.epoch++;
     this.domStale();
   }
@@ -200,6 +203,7 @@ export class LayoutCache {
     this.versions.clear();
     this.staleRoots.clear();
     this.epoch++;
+    this.geometry++;
   }
 
   private scheduleSettle() {

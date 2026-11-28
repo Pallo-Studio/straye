@@ -45,6 +45,14 @@ describe("where an artboard paints", () => {
     expect(paintedExtent(store, id)).toEqual({ box: { x: 3000, y: 0, width: 1440, height: 900 }, spills: false });
   });
 
+  it("is unknown when a layer with no box is placed past the artboard's edge", () => {
+    // The reviewer's case: the text sizes itself, so only the DOM knows its box, and its corner is outside.
+    const { store, id } = artboard({ left: "-3000px" }, { position: "absolute", left: "3100px", top: "10px" });
+    expect(paintedExtent(store, id)).toBeNull();
+    const inside = artboard({ left: "-3000px" }, { position: "absolute", left: "100px", top: "10px" });
+    expect(paintedExtent(inside.store, inside.id)?.spills).toBe(false);
+  });
+
   it("is unknown while a layer that may land outside has no box", () => {
     const { store, id } = artboard({}, { transform: "translateX(-3000px)" });
     expect(paintedExtent(store, id)).toBeNull();
@@ -77,5 +85,16 @@ describe("where an artboard paints", () => {
       previous: null,
     });
     expect(culled.live.has(id)).toBe(false);
+  });
+});
+
+describe("when where an artboard paints is read again", () => {
+  it("moves the layout's geometry when boxes are dropped without an edit (fonts, the preview, tokens)", () => {
+    const { store } = artboard({}, FAR_CHILD);
+    const before = store.layout.geometry;
+    store.set({ preview: store.view.preview === "dark" ? "light" : "dark" });
+    expect(store.layout.geometry).toBe(before + 1);
+    store.set((view) => ({ layoutTick: view.layoutTick + 1 }));
+    expect(store.layout.geometry).toBe(before + 2);
   });
 });
