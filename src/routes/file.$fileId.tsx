@@ -2,8 +2,9 @@ import { useToast } from "@straye/ui";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useConvex, useMutation } from "convex/react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Skeleton } from "~/components/empty-state";
+import * as optimistic from "~/components/files/optimistic";
 import { canEdit, isGuest, type Me, SignedIn, useMe } from "~/components/signed-in";
 import { type EditorComponent, LazyEditor, loadEditor, loadedEditor } from "~/editor/load-editor";
 import { FileHeader } from "~/editor/panels/file-header";
@@ -245,7 +246,9 @@ function LiveFile({
 
 /** The file's name as a field in the editor's header: Enter or leaving it saves, Escape keeps the old name. */
 function RenameFile({ file, onDone }: { file: FileView; onDone: () => void }) {
-  const rename = useMutation(api.files.rename);
+  const renameNow = useMutation(api.files.rename);
+  // The header, the dashboard's lists and favorites show the new name at once.
+  const rename = useMemo(() => renameNow.withOptimisticUpdate(optimistic.renameFile), [renameNow]);
   const toast = useToast();
   const done = useRef(false);
   const finish = (value: string | null) => {

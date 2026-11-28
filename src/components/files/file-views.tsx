@@ -21,6 +21,7 @@ import { CheckIcon, DotsIcon, FolderTileIcon, PenIcon } from "../icons";
 import type { FileView, FolderView } from "./file-actions";
 import { useFileDrag, useFolderDrag, useProjectDrop } from "./file-drag";
 import { FileMenuItems } from "./file-menu";
+import { isPending } from "./optimistic";
 import { ProjectIcon } from "./project-icon";
 
 type Pick = (file: FileView, event: MouseEvent) => void;
@@ -33,6 +34,7 @@ function useOpenIntent(file: FileView) {
   const router = useRouter({ warn: false });
   return {
     preloadEditor: () => {
+      if (isPending(file._id)) return;
       void router?.preloadRoute({ to: "/file/$fileId", params: { fileId: file._id } }).catch(() => {});
     },
     openInNewTab: (event: MouseEvent) => {
@@ -456,6 +458,10 @@ export function FolderTile({ folder, menu }: { folder: FolderView; menu?: ReactN
     <Link
       to="/files/$folderId"
       params={{ folderId: folder._id }}
+      // A folder still being made (optimistic.ts) has nowhere to go yet.
+      {...(isPending(folder._id)
+        ? { preload: false as const, onClick: (event: MouseEvent) => event.preventDefault() }
+        : {})}
       {...drag}
       {...dropProps}
       className={cn(

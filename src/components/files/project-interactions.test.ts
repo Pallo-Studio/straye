@@ -16,8 +16,12 @@ vi.mock("../signed-in", () => ({
   canEdit: (me: { role: string }) => me.role !== "viewer",
 }));
 vi.mock("convex/react", () => ({
-  useMutation: (ref: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(ref) === "files:move" ? mocks.files : mocks.folders,
+  // As Convex's: callable, with withOptimisticUpdate giving the same mutation (the store isn't under test here).
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
+    const mutation = (...args: unknown[]) =>
+      (getFunctionName(ref) === "files:move" ? mocks.files : mocks.folders)(...args);
+    return Object.assign(mutation, { withOptimisticUpdate: () => mutation });
+  },
 }));
 
 let host: HTMLDivElement;

@@ -1,4 +1,5 @@
 import type { OptimisticLocalStore } from "convex/browser";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { FileView } from "../../../convex/files";
@@ -108,11 +109,97 @@ function leaveLists(store: OptimisticLocalStore, fileIds: Id<"files">[], archive
   }
 }
 
+/** Live files leaving (or joining, with `by` 1) their folders: the folder tiles' counts follow. */
+function recount(store: OptimisticLocalStore, files: FileView[], by: 1 | -1) {
+  const counts = new Map<string, number>();
+  for (const file of files)
+    if (file.folderId && !file.isScratchpad) counts.set(file.folderId, (counts.get(file.folderId) ?? 0) + by);
+  if (counts.size === 0) return;
+  for (const { args, value } of store.getAllQueries(api.folders.all)) {
+    if (!value) continue;
+    store.setQuery(
+      api.folders.all,
+      args,
+      value.map((folder) => {
+        const change = counts.get(folder._id);
+        return change ? { ...folder, fileCount: Math.max(0, folder.fileCount + change) } : folder;
+      }),
+    );
+  }
+}
+
+/** The loaded files among `fileIds`, as some query shows them. */
+function findFiles(store: OptimisticLocalStore, fileIds: Id<"files">[]): FileView[] {
+  return fileIds.flatMap((fileId) => {
+    const file = findFile(store, fileId);
+    return file ? [file] : [];
+  });
+}
+
+/** The signed-in person's first name, as the server writes it on files they make or archive. */
+function myName(store: OptimisticLocalStore): string {
+  const me = store.getQuery(api.auth.me, {});
+  return me?.name.split(" ")[0] ?? me?.name ?? "You";
+}
+
 export function archiveFiles(store: OptimisticLocalStore, { fileIds }: { fileIds: Id<"files">[] }) {
-  leaveLists(store, fileIds, Date.now());
+  const now = Date.now();
+  const files = findFiles(store, fileIds).filter((file) => file.archivedAt === null && !file.isScratchpad);
+  leaveLists(store, fileIds, now);
+  recount(store, files, -1);
+  // The Archive lists the newest first.
+  const archivedByName = myName(store);
+  const arriving = files.map((file) => ({ ...file, archivedAt: now, archivedByName }));
+  for (const { args, value } of store.getAllQueries(api.files.archived)) {
+    if (!value) continue;
+    const gone = new Set<string>(fileIds);
+    store.setQuery(api.files.archived, args, [...arriving, ...value.filter((file) => !gone.has(file._id))]);
+  }
+}
+
+/** Unarchived files leave the Archive and are back in their folder (and marked live in search) at once. */
+export function unarchiveFiles(store: OptimisticLocalStore, { fileIds }: { fileIds: Id<"files">[] }) {
+  const back = new Set<string>(fileIds);
+  const files: FileView[] = [];
+  for (const { args, value } of store.getAllQueries(api.files.archived)) {
+    if (!value) continue;
+    for (const file of value) if (back.has(file._id) && !files.some((row) => row._id === file._id)) files.push(file);
+    store.setQuery(
+      api.files.archived,
+      args,
+      value.filter((file) => !back.has(file._id)),
+    );
+  }
+  for (const file of findFiles(store, fileIds)) if (!files.some((row) => row._id === file._id)) files.push(file);
+  const live = files.map((file) => ({ ...file, archivedAt: null, archivedByName: null }));
+  for (const { args, value } of store.getAllQueries(api.files.inFolder)) {
+    if (!value) continue;
+    const here = args.folderId ?? null;
+    const arrivals = live.filter((file) => file.folderId === here && !value.some((row) => row._id === file._id));
+    if (arrivals.length)
+      store.setQuery(
+        api.files.inFolder,
+        args,
+        [...value, ...arrivals].sort((a, b) => a.createdAt - b.createdAt),
+      );
+  }
+  for (const { args, value } of store.getAllQueries(api.files.search)) {
+    if (!value) continue;
+    store.setQuery(
+      api.files.search,
+      args,
+      value.map((file) => (back.has(file._id) ? { ...file, archivedAt: null, archivedByName: null } : file)),
+    );
+  }
+  recount(store, live, 1);
 }
 
 export function removeFiles(store: OptimisticLocalStore, { fileIds }: { fileIds: Id<"files">[] }) {
+  recount(
+    store,
+    findFiles(store, fileIds).filter((file) => file.archivedAt === null),
+    -1,
+  );
   leaveLists(store, fileIds, null);
   const gone = new Set<string>(fileIds);
   for (const { args, value } of store.getAllQueries(api.files.archived)) {
@@ -182,4 +269,160 @@ export function moveFiles(
       }),
     );
   }
+}
+
+// ---- New files: placeholders until the server's own rows arrive ----
+
+/** An id for a row the server hasn't made yet. Never sent anywhere: the server's answer replaces the row. */
+const pendingId = <Table extends "files" | "folders">() => `pending-${crypto.randomUUID()}` as Id<Table>;
+
+/** Whether a row is a placeholder shown ahead of the server (pages don't link one anywhere). */
+export const isPending = (id: string) => id.startsWith("pending-");
+
+const cleanName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, 120);
+
+function placeholder(store: OptimisticLocalStore, fields: Partial<FileView> & { name: string }): FileView {
+  const now = Date.now();
+  return {
+    _id: pendingId<"files">(),
+    folderId: null,
+    createdAt: now,
+    lastEditedAt: now,
+    lastOpenedAt: now,
+    createdByName: myName(store),
+    archivedAt: null,
+    archivedByName: null,
+    isScratchpad: false,
+    isFavorite: false,
+    thumbnailUrl: null,
+    thumbnailAt: null,
+    thumbnailFormat: 1,
+    lastEditor: null,
+    ...fields,
+  };
+}
+
+/** New files go to the top of Recents (under the Scratchpad, which leads) and at the end of their folder. */
+function addFiles(store: OptimisticLocalStore, files: FileView[]) {
+  if (files.length === 0) return;
+  for (const { args, value } of store.getAllQueries(api.files.recents)) {
+    if (!value) continue;
+    const scratchpads = value.filter((file) => file.isScratchpad);
+    const rest = value.filter((file) => !file.isScratchpad);
+    store.setQuery(api.files.recents, args, [...scratchpads, ...files, ...rest]);
+  }
+  for (const { args, value } of store.getAllQueries(api.files.inFolder)) {
+    if (!value) continue;
+    const here = args.folderId ?? null;
+    const arrivals = files.filter((file) => file.folderId === here);
+    if (arrivals.length) store.setQuery(api.files.inFolder, args, [...value, ...arrivals]);
+  }
+  recount(store, files, 1);
+}
+
+export function createFile(
+  store: OptimisticLocalStore,
+  { folderId, name }: { folderId?: Id<"folders">; name?: string },
+) {
+  addFiles(store, [
+    placeholder(store, { name: name === undefined ? "Untitled" : cleanName(name), folderId: folderId ?? null }),
+  ]);
+}
+
+/** Each copy shows as "<name> copy" next to its original, with the original's thumbnail, until it is made. */
+export function duplicateFiles(store: OptimisticLocalStore, { fileIds }: { fileIds: Id<"files">[] }) {
+  addFiles(
+    store,
+    findFiles(store, fileIds).map((file) =>
+      placeholder(store, {
+        name: cleanName(`${file.name} copy`),
+        folderId: file.isScratchpad ? null : file.folderId,
+        thumbnailUrl: file.thumbnailUrl,
+        thumbnailAt: file.thumbnailAt,
+        thumbnailFormat: file.thumbnailFormat,
+      }),
+    ),
+  );
+}
+
+// ---- Folders ----
+
+type FolderLists = {
+  all: FunctionReturnType<typeof api.folders.all>[number];
+  summary: FunctionReturnType<typeof api.folders.catalog>[number];
+};
+
+/** Rewrites every loaded folder list (Files' folders, the catalog, the sidebar's projects); null drops a folder. */
+function eachFolder(
+  store: OptimisticLocalStore,
+  change: <Folder extends FolderLists["summary"]>(folder: Folder) => Folder | null,
+) {
+  const apply = <Folder extends FolderLists["summary"]>(folders: Folder[]) =>
+    folders.flatMap((folder) => {
+      const next = change(folder);
+      return next ? [next] : [];
+    });
+  for (const { args, value } of store.getAllQueries(api.folders.all))
+    if (value) store.setQuery(api.folders.all, args, apply(value));
+  for (const { args, value } of store.getAllQueries(api.folders.catalog))
+    if (value) store.setQuery(api.folders.catalog, args, apply(value));
+  for (const { args, value } of store.getAllQueries(api.folders.projectShortlist))
+    if (value) store.setQuery(api.folders.projectShortlist, args, { ...value, projects: apply(value.projects) });
+}
+
+export function createFolder(
+  store: OptimisticLocalStore,
+  { name, parentId }: { name: string; parentId?: Id<"folders"> },
+) {
+  const clean = cleanName(name);
+  if (!clean) return;
+  const folder: FolderLists["summary"] = {
+    _id: pendingId<"folders">(),
+    name: clean,
+    isProject: false,
+    domain: null,
+    imageUrl: null,
+    parentId: parentId ?? null,
+    createdAt: Date.now(),
+  };
+  // Files lists folders by name.
+  for (const { args, value } of store.getAllQueries(api.folders.all)) {
+    if (!value) continue;
+    store.setQuery(
+      api.folders.all,
+      args,
+      [...value, { ...folder, fileCount: 0 }].sort((a, b) => a.name.localeCompare(b.name)),
+    );
+  }
+  for (const { args, value } of store.getAllQueries(api.folders.catalog))
+    if (value) store.setQuery(api.folders.catalog, args, [...value, folder]);
+}
+
+export function renameFolder(
+  store: OptimisticLocalStore,
+  { folderId, name }: { folderId: Id<"folders">; name: string },
+) {
+  const clean = cleanName(name);
+  if (!clean) return;
+  eachFolder(store, (folder) => (folder._id === folderId ? { ...folder, name: clean } : folder));
+}
+
+/** A project's details edited: its new name shows everywhere at once (the domain once the server has checked it). */
+export function updateProject(
+  store: OptimisticLocalStore,
+  { folderId, name }: { folderId: Id<"folders">; name: string },
+) {
+  renameFolder(store, { folderId, name });
+}
+
+export function removeFolder(store: OptimisticLocalStore, { folderId }: { folderId: Id<"folders"> }) {
+  eachFolder(store, (folder) => (folder._id === folderId ? null : folder));
+}
+
+export function moveFolder(
+  store: OptimisticLocalStore,
+  { folderId, parentId }: { folderId: Id<"folders">; parentId?: Id<"folders"> },
+) {
+  if (folderId === parentId) return;
+  eachFolder(store, (folder) => (folder._id === folderId ? { ...folder, parentId: parentId ?? null } : folder));
 }

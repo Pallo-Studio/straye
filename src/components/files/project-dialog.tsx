@@ -1,12 +1,13 @@
 import { Button, Field, Input, Modal } from "@straye/ui";
 import { useAction, useMutation } from "convex/react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "~/lib/format";
 import { prepareProjectImage } from "~/lib/project-image";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { projectIdentity } from "../../../convex/lib/projectIdentity";
 import type { FolderView } from "./file-actions";
+import * as optimistic from "./optimistic";
 import { ProjectIcon } from "./project-icon";
 
 export function ProjectDialog({
@@ -21,7 +22,8 @@ export function ProjectDialog({
   onCreated: (id: Id<"folders">) => void;
 }) {
   const create = useMutation(api.folders.createProject);
-  const update = useMutation(api.folders.updateProject);
+  const updateNow = useMutation(api.folders.updateProject);
+  const update = useMemo(() => updateNow.withOptimisticUpdate(optimistic.updateProject), [updateNow]);
   const uploadImage = useAction(api.projectImages.upload);
   const removeImage = useMutation(api.projectImages.remove);
   const imageInput = useRef<HTMLInputElement>(null);
