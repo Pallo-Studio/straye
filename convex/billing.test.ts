@@ -124,6 +124,8 @@ describe("Creem webhooks", () => {
       seats: 3,
       seatsUsed: 1,
       canManage: true,
+      // Pro has no weekly cap on agent calls to show (only a fair-use guard behind it).
+      mcpWeekly: null,
     });
   });
 

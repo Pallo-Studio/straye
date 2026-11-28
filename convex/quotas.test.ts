@@ -65,7 +65,7 @@ describe("the weekly MCP quota", () => {
     });
     await t.mutation(internal.mcp.begin, { hash, tool: "get_basic_info" });
     await expect(t.mutation(internal.mcp.begin, { hash, tool: "get_basic_info" })).rejects.toThrow(
-      /used its 250 MCP calls for the week.*upgrade to Pro/,
+      /used its 250 agent calls for the week.*upgrade to Pro for no weekly cap/,
     );
     // The refused call wasn't counted.
     const usage = await t.run((ctx) => ctx.db.query("mcpUsage").collect());
@@ -76,8 +76,9 @@ describe("the weekly MCP quota", () => {
     billingOn();
     const { weeklyMcpCalls } = await import("./lib/limits");
     expect(weeklyMcpCalls({ plan: "free" })).toBe(250);
-    expect(weeklyMcpCalls({ plan: "pro", billing: { seats: 3 } as never })).toBe(30_000);
-    expect(weeklyMcpCalls({ plan: "agency", billing: { seats: 2 } as never })).toBe(50_000);
+    // Paid plans have no weekly cap; this is the fair-use guard, per editor.
+    expect(weeklyMcpCalls({ plan: "pro", billing: { seats: 3 } as never })).toBe(150_000);
+    expect(weeklyMcpCalls({ plan: "agency", billing: { seats: 2 } as never })).toBe(100_000);
   });
 
   it("doesn't limit anything where billing is off", async () => {

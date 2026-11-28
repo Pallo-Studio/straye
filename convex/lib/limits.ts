@@ -59,8 +59,8 @@ export async function spendMcpCall(ctx: MutationCtx, team: Doc<"teams">) {
       code: "quota",
       message:
         plan === "free"
-          ? `This workspace has used its ${weekly.toLocaleString("en-US")} MCP calls for the week. More come back in ${waitText(status.retryAfter)}, or upgrade to Pro for 10,000 a week per editor.`
-          : `This workspace has used its ${weekly.toLocaleString("en-US")} MCP calls for the week. More come back in ${waitText(status.retryAfter)}, or add seats for more.`,
+          ? `This workspace has used its ${weekly.toLocaleString("en-US")} agent calls for the week. More come back in ${waitText(status.retryAfter)}, or upgrade to Pro for no weekly cap.`
+          : `Your agents passed the fair-use limit of ${weekly.toLocaleString("en-US")} calls this week, which usually means one is stuck in a loop. More come back in ${waitText(status.retryAfter)}. Write to us if your team needs more.`,
       retryAfter: status.retryAfter,
     });
   }

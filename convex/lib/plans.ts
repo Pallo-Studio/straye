@@ -9,8 +9,14 @@ export type Plan = "free" | "pro" | "agency";
 export type Limits = {
   /** Editor seats a workspace on the plan starts with; paid plans buy more per seat. */
   seats: number;
-  /** MCP calls a week, per editor seat, pooled across the workspace. */
+  /**
+   * MCP calls a week, per editor seat, pooled across the workspace. On Free it is the advertised allowance; on paid
+   * plans there is no weekly cap to speak of, and this is only a fair-use guard against a runaway agent (far above
+   * what a person working with agents reaches), so the app shows it nowhere.
+   */
   mcpCallsPerWeekPerSeat: number;
+  /** Whether the weekly MCP allowance is a cap the plan advertises (Free) or a hidden fair-use guard (paid). */
+  mcpCapShown: boolean;
   /** File and asset storage, per editor seat, pooled across the workspace. */
   storageBytesPerSeat: number;
   /** How far back version history goes. Infinity: all of it. */
@@ -21,25 +27,31 @@ export type Limits = {
 
 const GB = 1024 ** 3;
 
+/** Paid plans' fair-use guard on agent calls, per editor a week: no weekly cap a person working with agents meets. */
+export const FAIR_USE_MCP_CALLS = 50_000;
+
 export const PLAN_LIMITS: Record<Plan | "unlimited", Limits> = {
   free: {
     seats: 2,
     // Free's 250 calls a week are the workspace's, not per seat.
     mcpCallsPerWeekPerSeat: 125,
+    mcpCapShown: true,
     storageBytesPerSeat: GB / 2,
     historyDays: 7,
     clientWorkspaces: false,
   },
   pro: {
     seats: 1,
-    mcpCallsPerWeekPerSeat: 10_000,
+    mcpCallsPerWeekPerSeat: FAIR_USE_MCP_CALLS,
+    mcpCapShown: false,
     storageBytesPerSeat: 50 * GB,
     historyDays: Number.POSITIVE_INFINITY,
     clientWorkspaces: false,
   },
   agency: {
     seats: 1,
-    mcpCallsPerWeekPerSeat: 25_000,
+    mcpCallsPerWeekPerSeat: FAIR_USE_MCP_CALLS,
+    mcpCapShown: false,
     storageBytesPerSeat: 200 * GB,
     historyDays: Number.POSITIVE_INFINITY,
     clientWorkspaces: true,
@@ -47,6 +59,7 @@ export const PLAN_LIMITS: Record<Plan | "unlimited", Limits> = {
   unlimited: {
     seats: Number.POSITIVE_INFINITY,
     mcpCallsPerWeekPerSeat: Number.POSITIVE_INFINITY,
+    mcpCapShown: false,
     storageBytesPerSeat: Number.POSITIVE_INFINITY,
     historyDays: Number.POSITIVE_INFINITY,
     clientWorkspaces: true,

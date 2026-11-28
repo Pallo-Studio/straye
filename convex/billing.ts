@@ -59,7 +59,7 @@ export const status = memberQuery({
     readOnly: v.boolean(),
     /** Who may change it: admins of a workspace that isn't a client workspace (those are billed to their controller). */
     canManage: v.boolean(),
-    /** MCP calls in the last 7 days, and the plan's weekly allowance (null: unlimited). */
+    /** MCP calls in the last 7 days, and the plan's weekly cap (null: no weekly cap). */
     mcpCalls: v.number(),
     mcpWeekly: v.union(v.null(), v.number()),
     /** Days of version history the plan keeps (null: all of it). */
@@ -93,7 +93,8 @@ export const status = memberQuery({
       readOnly: readOnly(team),
       canManage: ctx.access.member.role === "admin" && teamKind(team) !== "client" && billingOn(),
       mcpCalls,
-      mcpWeekly: Number.isFinite(weekly) ? weekly : null,
+      // Only an advertised cap (Free); a paid plan's fair-use guard isn't a limit to show.
+      mcpWeekly: Number.isFinite(weekly) && PLAN_LIMITS[planOf(team)].mcpCapShown ? weekly : null,
       historyDays: Number.isFinite(history) ? history : null,
     };
   },

@@ -36,17 +36,17 @@ const PLANS: { id: "free" | PaidPlan; blurb: string; points: string[] }[] = [
   {
     id: "free",
     blurb: "For trying Straye with a friend.",
-    points: ["2 editors", "250 MCP calls a week", "1 GB of storage", "7 days of history"],
+    points: ["2 editors", "250 agent calls a week", "1 GB of storage", "7 days of history"],
   },
   {
     id: "pro",
     blurb: "For designers and small teams.",
-    points: ["10,000 MCP calls a week per editor", "50 GB per editor", "All version history", "Video export"],
+    points: ["Agents over MCP, no weekly cap", "50 GB per editor", "All version history", "Video export"],
   },
   {
     id: "agency",
     blurb: "For studios working for clients.",
-    points: ["25,000 MCP calls a week per editor", "200 GB per editor", "Client workspaces", "All version history"],
+    points: ["Everything in Pro", "Client workspaces", "200 GB per editor", "All version history"],
   },
 ];
 
@@ -260,8 +260,10 @@ function Usage({ status }: { status: Status }) {
         <SeatPills used={status.seatsUsed} total={status.seats} />
       </Tray>
       <Tray
-        label="MCP calls this week"
-        foot={status.mcpWeekly === null ? "No weekly limit." : "Calls come back gradually through the week."}
+        label="Agent calls this week"
+        foot={
+          status.mcpWeekly === null ? "No weekly cap. Fair use applies." : "Calls come back gradually through the week."
+        }
       >
         <Figure value={status.mcpCalls} max={status.mcpWeekly} />
         <Meter value={status.mcpCalls} max={status.mcpWeekly} />
