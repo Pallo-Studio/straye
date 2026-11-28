@@ -75,6 +75,8 @@ export async function renderPageThumbnail(store: EditorStore): Promise<Blob | nu
           const original = store.elements.get(node.id);
           if (!original?.isConnected) return null;
           const copy = original.cloneNode(true) as HTMLElement;
+          // Clipping artboards skip drawing off screen (content-visibility); this copy is off screen and must draw.
+          copy.style.contentVisibility = "visible";
           world.appendChild(copy);
           // A cloned canvas comes out blank: shader fills are drawn again, at the size they take in the picture.
           await freezeShaderLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);

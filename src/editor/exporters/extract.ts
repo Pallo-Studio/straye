@@ -61,6 +61,8 @@ export function isolate(store: EditorStore, id: string): { copy: HTMLElement; di
   host.style.top = "0";
   host.style.pointerEvents = "none";
   const copy = element.cloneNode(true) as HTMLElement;
+  // A clipping artboard skips drawing off screen (content-visibility); the copy is off screen and must draw.
+  copy.style.contentVisibility = "visible";
   copy.style.position = "relative";
   copy.style.left = "0";
   copy.style.top = "0";
