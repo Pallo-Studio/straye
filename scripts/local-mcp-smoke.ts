@@ -1,6 +1,8 @@
 // Smoke test for the local MCP server (packages/cli): runs `straye mcp` over stdio as an MCP client would, lists the
-// tools, reads a file, makes an artboard in it and reads it back.
+// tools, reads a file, makes an artboard in it and reads it back, then screenshots it (a tool the local server hands
+// to the hosted one, since drawing needs the deployment's renderer). The picture is written to /tmp/straye-smoke.jpg.
 // `STRAYE_KEY=pk_... bun scripts/local-mcp-smoke.ts <fileId>` (STRAYE_URL defaults to the local backend's site).
+import { writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
@@ -39,10 +41,26 @@ const show = async (name: string, args: Record<string, unknown>) => {
 };
 await show("list_files", {});
 await show("get_basic_info", { fileId });
-await show("create_artboard", {
+const made = await show("create_artboard", {
   fileId,
   name: "Made by straye mcp",
   styles: { width: "400px", height: "300px", backgroundColor: "#EAF1FE" },
 });
 await show("get_basic_info", { fileId });
+const nodeId = /"id": "([a-z0-9]+)"/.exec(made.slice(made.indexOf("}\n{")))?.[1];
+if (nodeId) {
+  const started = Date.now();
+  const shot = (await client.callTool({ name: "get_screenshot", arguments: { fileId, nodeId } })) as {
+    isError?: boolean;
+    content: { type: string; data?: string; text?: string }[];
+  };
+  const image = shot.content.find((block) => block.type === "image");
+  console.log(
+    `\n### get_screenshot {"nodeId":"${nodeId}"} (${Date.now() - started} ms)${shot.isError ? " ERROR" : ""}`,
+  );
+  if (image?.data) {
+    writeFileSync("/tmp/straye-smoke.jpg", Buffer.from(image.data, "base64"));
+    console.log(`image, ${Buffer.from(image.data, "base64").byteLength} bytes: /tmp/straye-smoke.jpg`);
+  } else console.log(text(shot).slice(0, 300));
+}
 await client.close();
