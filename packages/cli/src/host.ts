@@ -112,9 +112,10 @@ const LOCAL_OPS: Record<string, (svc: Service, fileId: string, args: Record<stri
         outlineText: async (doc, id) =>
           outlineTextInWorker(doc, id, {
             teamFonts: await svc.request({ type: "fonts", fileId }),
-            // Team font files, from the service's public asset route (fonts are capability URLs, like images).
-            readAsset: async (key) => {
-              const response = await fetch(`${svc.url}/assets/${key}`);
+            // Team font files by their public URL (fonts are capability URLs, like images): this process doesn't
+            // know the deployment's asset origins, so it can't turn the URL into a storage key.
+            readUrl: async (url) => {
+              const response = await fetch(url);
               return response.ok ? await response.arrayBuffer() : null;
             },
           }),

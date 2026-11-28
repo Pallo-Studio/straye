@@ -35,6 +35,11 @@ export type FontSources = {
   teamFonts: RenderFont[];
   /** Reads an upload from R2 by its key (fonts/<teamId>/...). */
   readAsset?: (key: string) => Promise<ArrayBuffer | null>;
+  /**
+   * Reads a team font by its public URL instead, for callers that don't know this deployment's asset origins (the
+   * local MCP server, packages/cli). Wins over readAsset.
+   */
+  readUrl?: (url: string) => Promise<ArrayBuffer | null>;
   /** Fetches over the network; tests pass their own. */
   fetch?: typeof fetch;
 };
@@ -86,8 +91,10 @@ function teamFont(fonts: RenderFont[], family: string, weight: number, style: st
 async function facesFor(family: string, weight: number, style: "normal" | "italic", sources: FontSources) {
   const team = teamFont(sources.teamFonts, family, weight, style);
   if (team) {
-    const key = assetKeyFromUrl(team.url) ?? "";
-    const font = await parse(`team:${key}:${weight}`, () => sources.readAsset?.(key) ?? Promise.resolve(null), weight);
+    const { readUrl, readAsset } = sources;
+    const key = readUrl ? team.url : (assetKeyFromUrl(team.url) ?? "");
+    const read = readUrl ? () => readUrl(team.url) : () => readAsset?.(key) ?? Promise.resolve(null);
+    const font = await parse(`team:${key}:${weight}`, read, weight);
     return font ? [{ font: font as unknown as GlyphFont, unicodeRange: null }] : [];
   }
   const name = encodeURIComponent(family).replace(/%20/g, "+");
