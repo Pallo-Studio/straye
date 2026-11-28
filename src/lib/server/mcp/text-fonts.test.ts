@@ -99,6 +99,28 @@ describe("outline text in the Worker", () => {
     expect(bold).toBeGreaterThan(regular * 1.4);
   });
 
+  it("reads an upload by its URL where the asset origins aren't known (the local MCP server)", async () => {
+    // An origin no env var names, as the CLI sees a hosted deployment's font URLs.
+    const url = "https://assets.example.test/fonts/team/bbbbbbbbbbbbbbbbbbbbbbbb.woff2";
+    const read: string[] = [];
+    const byUrl: FontSources = {
+      teamFonts: [{ family: "Geist", weight: 400, style: "normal", url }],
+      readUrl: async (asked) => {
+        read.push(asked);
+        return asked === url ? geist.buffer.slice(geist.byteOffset, geist.byteOffset + geist.byteLength) : null;
+      },
+      fetch: sources.fetch,
+    };
+    const { doc, board } = setup();
+    const id = doc.createNode(
+      { type: "text", text: "Custom", styles: { position: "absolute", fontSize: 40 } },
+      { parentId: board },
+    );
+    const outline = await outlineTextInWorker(doc, id, byUrl);
+    expect(read).toEqual([url]);
+    expect(outline.d.length).toBeGreaterThan(20);
+  });
+
   it("says which characters its font can't draw", async () => {
     const { doc, board } = setup();
     const text = doc.createNode(

@@ -1,0 +1,11 @@
+{
+  "name": "straye",
+  "version": "0.1.0",
+  "description": "Straye from your terminal: a local MCP server for your agents.",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "bin": {
+    "straye": "src/index.ts"
+  },
+  "private": true
+}

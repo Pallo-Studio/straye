@@ -68,14 +68,21 @@ export const identify = internalMutation({
 
 /** Every tool call: checks the key or token, then counts the call and stamps the agent's last use. */
 export const begin = internalMutation({
-  args: { hash: v.string(), tool: v.string() },
+  args: {
+    hash: v.string(),
+    tool: v.string(),
+    /** A call the local server (`straye mcp`) runs on the person's own machine: counted, but free of the weekly cap. */
+    local: v.optional(v.boolean()),
+  },
   returns: identity,
-  handler: async (ctx, { hash }) => {
+  handler: async (ctx, { hash, local }) => {
     const access = await keyAccessRecording(ctx, hash);
     // A runaway agent loop stops at the burst limit; the workspace's plan sets how many calls a week it gets.
     // Refused calls aren't counted below (the mutation rolls back).
     await limitOrThrow(ctx, "mcpBurst", access.key?._id ?? access.grant?._id ?? access.team._id);
-    await spendMcpCall(ctx, access.team);
+    // Local calls run their doc work on the person's machine and cost the service a read and a write, so the weekly
+    // allowance (sized for the cloud path) doesn't apply to them.
+    if (!local) await spendMcpCall(ctx, access.team);
     const now = Date.now();
     const day = utcDay(now);
     if (access.key) {
