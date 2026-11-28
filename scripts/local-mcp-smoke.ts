@@ -1,0 +1,48 @@
+// Smoke test for the local MCP server (packages/cli): runs `straye mcp` over stdio as an MCP client would, lists the
+// tools, reads a file, makes an artboard in it and reads it back.
+// `STRAYE_KEY=pk_... bun scripts/local-mcp-smoke.ts <fileId>` (STRAYE_URL defaults to the local backend's site).
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+
+const repo = new URL("..", import.meta.url).pathname;
+const fileId = process.argv[2] as string;
+const key = process.env.STRAYE_KEY ?? "";
+if (!key || !fileId) throw new Error("Set STRAYE_KEY and pass a file id.");
+const transport = new StdioClientTransport({
+  command: "bun",
+  args: [`${repo}/packages/cli/src/index.ts`, "mcp"],
+  cwd: repo,
+  env: {
+    ...process.env,
+    STRAYE_KEY: key,
+    STRAYE_URL: process.env.STRAYE_URL ?? "http://127.0.0.1:3211",
+    STRAYE_APP: "http://localhost:5175",
+  } as Record<string, string>,
+  stderr: "inherit",
+});
+const client = new Client({ name: "proof-client", version: "1.0.0" });
+await client.connect(transport);
+const text = (result: unknown) =>
+  ((result as { content: { type: string; text?: string }[] }).content ?? [])
+    .map((block) => block.text ?? `[${block.type}]`)
+    .join("\n");
+const tools = await client.listTools();
+console.log(`tools/list: ${tools.tools.length} tools`);
+const show = async (name: string, args: Record<string, unknown>) => {
+  const started = Date.now();
+  const result = await client.callTool({ name, arguments: args });
+  console.log(
+    `\n### ${name} ${JSON.stringify(args).slice(0, 120)} (${Date.now() - started} ms)${(result as { isError?: boolean }).isError ? " ERROR" : ""}`,
+  );
+  console.log(text(result).slice(0, 700));
+  return text(result);
+};
+await show("list_files", {});
+await show("get_basic_info", { fileId });
+await show("create_artboard", {
+  fileId,
+  name: "Made by straye mcp",
+  styles: { width: "400px", height: "300px", backgroundColor: "#EAF1FE" },
+});
+await show("get_basic_info", { fileId });
+await client.close();

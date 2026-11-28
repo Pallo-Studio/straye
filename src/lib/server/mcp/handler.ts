@@ -83,9 +83,10 @@ function withTimeout(work: Promise<ToolResult>, deadline: number): Promise<ToolR
   ]).finally(() => clearTimeout(timer));
 }
 
-type Session = { backend: McpBackend; identity: Identity; hash: string };
+export type Session = { backend: McpBackend; identity: Identity; hash: string };
 
-function buildServer(session: Session): Server {
+/** One MCP server over a backend: the remote handler below builds one per request, the local CLI one per process. */
+export function buildServer(session: Session): Server {
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
   server.setRequestHandler("tools/list", async () => ({
     tools: toolsFor(session.identity.role).map((tool) => ({

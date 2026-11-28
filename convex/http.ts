@@ -10,6 +10,7 @@ import { blobStore } from "./lib/blobStore";
 import { isLocalSite, siteUrl } from "./lib/env";
 import { exportLinkValid } from "./lib/exportLinks";
 import { mcpPreflight, serveDiscovery, serveMcp } from "./lib/mcpHttp";
+import { serveLocal } from "./lib/mcpLocalHttp";
 import { HISTORY_MESSAGE } from "./lib/plans";
 import { handleProjectIcon } from "./lib/projectIcons";
 
@@ -51,6 +52,8 @@ http.route({
 for (const method of ["POST", "GET", "DELETE"] as const)
   http.route({ path: "/mcp", method, handler: httpAction((ctx, request) => serveMcp(ctx, request)) });
 http.route({ path: "/mcp", method: "OPTIONS", handler: httpAction(async () => mcpPreflight()) });
+// The local MCP server's requests (lib/mcpLocalHttp.ts): no browser calls it, so no CORS.
+http.route({ path: "/mcp/local", method: "POST", handler: httpAction((ctx, request) => serveLocal(ctx, request)) });
 
 for (const path of [
   "/.well-known/oauth-protected-resource",
