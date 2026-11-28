@@ -38,12 +38,36 @@ function privateV4(address: string): boolean {
   );
 }
 
+/** The eight 16-bit groups of an IPv6 address (with any dotted IPv4 tail folded in), or null when malformed. */
+function groupsOf(address: string): number[] | null {
+  let text = address.toLowerCase().split("%")[0] ?? "";
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(text)?.[1];
+  if (dotted) {
+    const [a = 0, b = 0, c = 0, d = 0] = dotted.split(".").map(Number);
+    text = `${text.slice(0, -dotted.length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head = "", tail] = text.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if (tail === undefined ? left.length !== 8 : missing < 0) return null;
+  const groups = [...left, ...Array(tail === undefined ? 0 : missing).fill("0"), ...right].map((g) => parseInt(g, 16));
+  return groups.some((g) => Number.isNaN(g)) ? null : groups;
+}
+
 function privateV6(address: string): boolean {
-  const lower = address.toLowerCase();
-  if (lower === "::" || lower === "::1") return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower)?.[1];
-  if (mapped) return privateV4(mapped);
-  return /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower) || lower.startsWith("ff");
+  const groups = groupsOf(address);
+  if (!groups) return true;
+  const [g0 = 0, , , , g4 = 0, g5 = 0, g6 = 0, g7 = 0] = groups;
+  const v4 = () => `${g6 >> 8}.${g6 & 255}.${g7 >> 8}.${g7 & 255}`;
+  // An IPv4 address in IPv6 clothing (mapped ::ffff:a.b.c.d, or the old compatible ::a.b.c.d), however written.
+  if (groups.slice(0, 4).every((g) => g === 0) && g4 === 0 && (g5 === 0xffff || g5 === 0)) {
+    if (g5 === 0 && g6 === 0 && g7 <= 1) return true; // :: and ::1
+    return privateV4(v4());
+  }
+  // NAT64 (64:ff9b::a.b.c.d) carries an IPv4 address too.
+  if (g0 === 0x64 && groups[1] === 0xff9b) return privateV4(v4());
+  return (g0 & 0xfe00) === 0xfc00 || (g0 & 0xffc0) === 0xfe80 || (g0 & 0xff00) === 0xff00;
 }
 
 /** Whether an address is one the renderer must not reach for a page. */

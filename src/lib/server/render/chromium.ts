@@ -66,8 +66,15 @@ class ChromiumPage implements RenderPage {
         // network, which the page itself is never let into (and Chrome refuses a public page anyway).
         if (onTrustedHost(url, this.trusted)) {
           const range = request.headers().range;
-          void fetch(url, range ? { headers: { Range: range } } : {})
+          // Redirects aren't followed here: the browser gets them, so every hop comes back through this check.
+          void fetch(url, { redirect: "manual", ...(range ? { headers: { Range: range } } : {}) })
             .then(async (answer) => {
+              const location = answer.headers.get("location");
+              if (answer.status >= 300 && answer.status < 400 && location) {
+                await answer.body?.cancel();
+                await request.respond({ status: answer.status, headers: { location: new URL(location, url).href } });
+                return;
+              }
               const headers: Record<string, string> = {};
               for (const name of ["content-type", "content-range", "accept-ranges", "content-length"]) {
                 const value = answer.headers.get(name);

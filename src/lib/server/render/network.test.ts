@@ -27,6 +27,20 @@ describe("what a render page may load", () => {
     expect(await mayLoad("http://unresolvable.example/", trusted, resolveTo([]))).toBe(false);
   });
 
+  it("sees IPv4 addresses hidden in IPv6 forms, however a URL writes them", async () => {
+    for (const host of [
+      "[::ffff:7f00:1]",
+      "[::ffff:a00:1]",
+      "[::ffff:127.0.0.1]",
+      "[::7f00:1]",
+      "[64:ff9b::a00:1]",
+      "[::]",
+    ])
+      expect(await mayLoad(`http://${host}:9222/json/version`, new Set()), host).toBe(false);
+    expect(await mayLoad("http://[::ffff:5db8:d822]/", new Set())).toBe(true);
+    expect(await mayLoad("http://[2606:4700::1111]/", new Set())).toBe(true);
+  });
+
   it("knows the private ranges", () => {
     expect(privateAddress("100.64.0.1")).toBe(true);
     expect(privateAddress("::ffff:10.0.0.1")).toBe(true);
