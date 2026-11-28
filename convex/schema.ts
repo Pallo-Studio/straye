@@ -116,6 +116,7 @@ export default defineSchema({
     billing: v.optional(billingState),
   })
     .index("by_kind", ["kind"])
+    .index("by_manager", ["managedBy"])
     .index("by_subscription", ["billing.subscriptionId"])
     .index("by_customer", ["billing.customerId"])
     .index("by_past_due", ["billing.pastDueSince"]),

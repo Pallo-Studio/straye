@@ -34,9 +34,11 @@ const WEEK_DAYS = 7;
 
 const actorOf = (controller: Controller) => ({ userId: controller.userId, name: controller.member.name });
 
-async function clientTeam(ctx: QueryCtx, teamId: Id<"teams">): Promise<Doc<"teams">> {
+/** One of this controller's own client workspaces; any other (another controller's) reads as gone. */
+async function clientTeam(ctx: QueryCtx, controller: Controller, teamId: Id<"teams">): Promise<Doc<"teams">> {
   const team = await ctx.db.get(teamId);
-  if (!team || teamKind(team) !== "client") refuse("That organisation no longer exists.");
+  if (!team || teamKind(team) !== "client" || team.managedBy !== controller.team._id)
+    refuse("That organisation no longer exists.");
   return team;
 }
 
@@ -120,7 +122,7 @@ export const list = controllerQuery({
   handler: async (ctx) => {
     const teams = await ctx.db
       .query("teams")
-      .withIndex("by_kind", (q) => q.eq("kind", "client"))
+      .withIndex("by_manager", (q) => q.eq("managedBy", ctx.controller.team._id))
       .collect();
     const views = await Promise.all(teams.map((team) => view(ctx, ctx.controller, team)));
     return views.sort((a, b) => a.name.localeCompare(b.name));
@@ -130,7 +132,7 @@ export const list = controllerQuery({
 export const get = controllerQuery({
   args: { teamId: v.id("teams") },
   returns: organisationView,
-  handler: async (ctx, { teamId }) => view(ctx, ctx.controller, await clientTeam(ctx, teamId)),
+  handler: async (ctx, { teamId }) => view(ctx, ctx.controller, await clientTeam(ctx, ctx.controller, teamId)),
 });
 
 // ---- Lifecycle ----
@@ -199,7 +201,7 @@ export const rename = controllerMutation({
   args: { teamId: v.id("teams"), name: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const team = await clientTeam(ctx, args.teamId);
+    const team = await clientTeam(ctx, ctx.controller, args.teamId);
     const name = cleanName(args.name, 60);
     if (!name) refuse("Give the organisation a name.");
     if (name === team.name) return null;
@@ -219,7 +221,7 @@ export const pause = controllerMutation({
   args: { teamId: v.id("teams") },
   returns: v.null(),
   handler: async (ctx, { teamId }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     if (team.suspendedAt !== undefined) return null;
     await ctx.db.patch(team._id, { suspendedAt: Date.now() });
     await recordEvent(ctx, { teamId, kind: "org.paused", actor: actorOf(ctx.controller) });
@@ -231,7 +233,7 @@ export const resume = controllerMutation({
   args: { teamId: v.id("teams") },
   returns: v.null(),
   handler: async (ctx, { teamId }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     if (team.suspendedAt === undefined) return null;
     await ctx.db.patch(team._id, { suspendedAt: undefined });
     await recordEvent(ctx, { teamId, kind: "org.resumed", actor: actorOf(ctx.controller) });
@@ -248,7 +250,7 @@ export const scheduleDelete = controllerMutation({
   args: { teamId: v.id("teams"), confirmName: v.string() },
   returns: v.number(),
   handler: async (ctx, { teamId, confirmName }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     if (confirmName.trim() !== team.name) refuse("Type the organisation's name exactly to delete it.");
     if (team.deleteAt !== undefined) return team.deleteAt;
     const deleteAt = Date.now() + DELETE_GRACE_MS;
@@ -268,7 +270,7 @@ export const cancelDelete = controllerMutation({
   args: { teamId: v.id("teams") },
   returns: v.null(),
   handler: async (ctx, { teamId }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     if (team.deleteAt === undefined) return null;
     await ctx.db.patch(team._id, { deleteAt: undefined });
     await recordEvent(ctx, { teamId, kind: "org.delete_cancelled", actor: actorOf(ctx.controller) });
@@ -332,7 +334,7 @@ export const enter = controllerMutation({
   args: { teamId: v.id("teams") },
   returns: v.null(),
   handler: async (ctx, { teamId }) => {
-    await enterAs(ctx, ctx.controller, await clientTeam(ctx, teamId));
+    await enterAs(ctx, ctx.controller, await clientTeam(ctx, ctx.controller, teamId));
     return null;
   },
 });
@@ -390,7 +392,7 @@ export const members = controllerQuery({
   args: { teamId: v.id("teams") },
   returns: v.array(memberView),
   handler: async (ctx, { teamId }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     return listMembers(ctx, { userId: ctx.controller.userId, member: ctx.controller.member, team });
   },
 });
@@ -411,7 +413,7 @@ export const settings = controllerQuery({
   args: { teamId: v.id("teams") },
   returns: settingsView,
   handler: async (ctx, { teamId }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     const from = ctx.controller.team._id;
     const shares = await ctx.db
       .query("teamShares")
@@ -442,7 +444,7 @@ export const settings = controllerQuery({
       agents: featureOn(team, "agents"),
       fontUploads: featureOn(team, "fontUploads"),
       seatLimit: team.seatLimit ?? null,
-      seatsTaken: await seatsTaken(ctx, team._id),
+      seatsTaken: await seatsTaken(ctx, team),
       libraries: libraries.sort((a, b) => a.name.localeCompare(b.name)),
       fontFamilies: families.map((family) => ({ family, shared: sharedFamilies.has(family) })),
     };
@@ -461,7 +463,7 @@ export const setFeatures = controllerMutation({
   },
   returns: v.null(),
   handler: async (ctx, { teamId, seatLimit, ...flags }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     const features = { ...team.features };
     for (const [key, value] of Object.entries(flags) as [keyof typeof features, boolean | undefined][]) {
       if (value !== undefined) features[key] = value;
@@ -488,7 +490,7 @@ export const setShare = controllerMutation({
   },
   returns: v.null(),
   handler: async (ctx, { teamId, libraryFileId, fontFamily, shared }) => {
-    const team = await clientTeam(ctx, teamId);
+    const team = await clientTeam(ctx, ctx.controller, teamId);
     const from = ctx.controller.team._id;
     if (!libraryFileId === !fontFamily) refuse("Share a library or a font family.");
     if (libraryFileId) {

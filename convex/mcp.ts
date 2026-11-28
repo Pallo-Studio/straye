@@ -9,6 +9,7 @@ import { cleanFileName, requireFile, visibleFile } from "./lib/files";
 import { type KeyAccess, keyAccess, keyAccessRecording, requireKeyRole, utcDay } from "./lib/keys";
 import { limitOrThrow, spendMcpCall } from "./lib/limits";
 import { peopleOf } from "./lib/people";
+import { readOnly } from "./lib/plans";
 import { seedShell } from "./lib/seed";
 import { role } from "./schema";
 
@@ -42,7 +43,8 @@ function identityOf(access: KeyAccess) {
     userName: access.member.name,
     teamId: access.team._id,
     teamName: access.team.name,
-    role: access.role,
+    // An unpaid workspace past its grace period is read only for agents too (lib/plans.ts readOnly).
+    role: access.role !== "viewer" && readOnly(access.team) ? ("viewer" as const) : access.role,
   };
 }
 

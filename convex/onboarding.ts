@@ -25,10 +25,10 @@ export async function join(
   const now = Date.now();
   const existing = await memberOn(ctx, user.userId, invite.teamId);
   const name = cleanName(user.name) || nameFromEmail(user.email);
-  if (!existing && invite.role !== "guest") {
+  if (!existing) {
     // The invite held a seat; this only refuses when the limit was lowered after it went out.
     const team = await ctx.db.get(invite.teamId);
-    if (team) await requireSeat(ctx, team, user.email);
+    if (team) await requireSeat(ctx, team, invite.role, user.email);
   }
   if (!existing) {
     await ctx.db.insert("members", {

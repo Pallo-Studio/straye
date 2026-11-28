@@ -24,6 +24,9 @@ import { plan as planValidator } from "./schema";
 // Creem has, whatever the browser did. A failed payment starts a 14 day grace period, after which the workspace is
 // read only until it pays (dunning, below).
 
+/** Subscription statuses that are over: the workspace is back on Free and may subscribe again. */
+const ENDED = new Set(["canceled", "expired"]);
+
 /** Days of failed payments before a workspace goes read only. */
 export const GRACE_DAYS = 14;
 const DAY = 24 * 60 * 60 * 1000;
@@ -62,7 +65,7 @@ export const status = memberQuery({
       enabled: billingOn(),
       plan: planOf(team),
       seats: Number.isFinite(seats) ? seats : null,
-      seatsUsed: await seatsTaken(ctx, team._id),
+      seatsUsed: await seatsTaken(ctx, team),
       interval: team.billing?.interval ?? null,
       status: team.billing?.status ?? null,
       periodEnd: team.billing?.periodEnd ?? null,
@@ -91,8 +94,10 @@ export const manager = internalQuery({
       teamId: access.team._id,
       email: access.member.email,
       customerId: access.team.billing?.customerId ?? null,
-      subscriptionId: access.team.billing?.subscriptionId ?? null,
-      seatsUsed: await seatsTaken(ctx, access.team._id),
+      // An ended subscription is kept for its history (stale events), but doesn't stop a new checkout.
+      subscriptionId:
+        access.team.billing && !ENDED.has(access.team.billing.status) ? access.team.billing.subscriptionId : null,
+      seatsUsed: await seatsTaken(ctx, access.team),
     };
   },
 });
@@ -220,7 +225,16 @@ export const applyEvent = internalMutation({
         plan: "free",
         seatLimit: PLAN_LIMITS.free.seats,
         ...(current
-          ? { billing: { ...current, status: change.status, updatedAt: change.updatedAt, readOnlySince: undefined } }
+          ? {
+              // Over and done: nothing is late any more, so neither the grace period nor read only carries on.
+              billing: {
+                ...current,
+                status: change.status,
+                updatedAt: change.updatedAt,
+                pastDueSince: undefined,
+                readOnlySince: undefined,
+              },
+            }
           : {}),
       });
       return `ended: back to free`;
@@ -271,7 +285,7 @@ export const dunning = internalMutation({
       .withIndex("by_past_due", (q) => q.gt("billing.pastDueSince", 0).lte("billing.pastDueSince", cutoff));
     for await (const team of due) {
       const billing = team.billing;
-      if (!billing || billing.readOnlySince !== undefined) continue;
+      if (!billing || billing.readOnlySince !== undefined || ENDED.has(billing.status)) continue;
       await ctx.db.patch(team._id, { billing: { ...billing, readOnlySince: Date.now() } });
       changed += 1;
     }

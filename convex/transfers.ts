@@ -18,7 +18,9 @@ const MAX_BATCH = 50;
 /** A workspace the controller may move or copy into or out of: its own team, or a client it manages. */
 async function workspaceFor(ctx: QueryCtx, controller: Controller, teamId: Id<"teams">): Promise<Doc<"teams">> {
   const team = await ctx.db.get(teamId);
-  const ours = team && (team._id === controller.team._id || teamKind(team) === "client");
+  const ours =
+    team &&
+    (team._id === controller.team._id || (teamKind(team) === "client" && team.managedBy === controller.team._id));
   if (!team || !ours) refuse("That workspace isn't one your team manages.");
   if (team.deleteAt !== undefined) refuse(`${team.name} is being deleted, so nothing can move into or out of it.`);
   return team;
@@ -58,7 +60,7 @@ export const destinations = controllerQuery({
   handler: async (ctx) => {
     const clients = await ctx.db
       .query("teams")
-      .withIndex("by_kind", (q) => q.eq("kind", "client"))
+      .withIndex("by_manager", (q) => q.eq("managedBy", ctx.controller.team._id))
       .collect();
     const out: (typeof destinationView.type)[] = [];
     for (const team of [ctx.controller.team, ...clients.sort((a, b) => a.name.localeCompare(b.name))]) {

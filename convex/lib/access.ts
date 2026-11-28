@@ -72,10 +72,18 @@ export async function chooseWorkspace(ctx: MutationCtx, userId: string, teamId: 
  * someone or changing their role takes effect on their next request, with no session to revoke. A paused workspace
  * still resolves here (auth.me tells the app to show the paused screen); requireRole is what keeps its members out.
  */
-export async function getAccess(ctx: QueryCtx): Promise<Access | null> {
+/**
+ * The signed-in account, once its address is confirmed (auth.ts emailVerification): every way into a workspace
+ * starts here, so an account made without an invite reaches nothing until it confirms.
+ */
+export async function confirmedUser(ctx: QueryCtx) {
   const user = await authComponent.safeGetAuthUser(ctx);
-  // An account made without an invite works once its address is confirmed (auth.ts emailVerification).
-  if (!user?.emailVerified) return null;
+  return user?.emailVerified ? user : null;
+}
+
+export async function getAccess(ctx: QueryCtx): Promise<Access | null> {
+  const user = await confirmedUser(ctx);
+  if (!user) return null;
   const member = await currentMembership(ctx, user._id);
   if (!member) return null;
   const team = await ctx.db.get(member.teamId);
@@ -139,7 +147,7 @@ export const isGuest = (access: Pick<Access, "member">) => access.member.role ==
  * same way, so neither can be told apart from outside.
  */
 export async function accessForFile(ctx: QueryCtx, fileId: Id<"files">): Promise<Access> {
-  const user = await authComponent.safeGetAuthUser(ctx);
+  const user = await confirmedUser(ctx);
   if (!user) forbidden();
   const file = await ctx.db.get(fileId);
   const member = file ? await memberOn(ctx, user._id, file.teamId) : null;
@@ -161,13 +169,33 @@ export type Controller = {
 };
 
 /**
- * The signed-in person's standing as a controller: an admin of a controller team. A property of the account, not
- * of the workspace they happen to be in, so it holds while they work inside a client workspace too.
+ * The signed-in person's standing as a controller: an admin of a controller team. It follows the workspace they
+ * are in: that workspace when it is a controller they run, the controller that manages it when it is a client
+ * workspace they run as that controller's admin, else the first controller they run. Every account has a workspace
+ * of its own (onboarding.ts), so there are many controllers, each managing only its own clients (managedBy).
  */
 export async function getController(ctx: QueryCtx): Promise<Controller | null> {
-  const user = await authComponent.safeGetAuthUser(ctx);
+  const user = await confirmedUser(ctx);
   if (!user) return null;
-  return controllerFor(ctx, user._id);
+  const current = await currentMembership(ctx, user._id);
+  const here = current ? await ctx.db.get(current.teamId) : null;
+  if (here && current && current.role === "admin" && teamKind(here) === "controller")
+    return { userId: user._id, member: current, team: here };
+  const over = here ? await controllerOver(ctx, user._id, here) : null;
+  return over ?? controllerFor(ctx, user._id);
+}
+
+/** The caller's standing over one client workspace: an admin of the controller that manages it, or null. */
+export async function controllerOver(
+  ctx: QueryCtx,
+  userId: string,
+  team: Pick<Doc<"teams">, "kind" | "managedBy">,
+): Promise<Controller | null> {
+  if (teamKind(team) !== "client" || !team.managedBy) return null;
+  const controllerTeam = await ctx.db.get(team.managedBy);
+  const member = controllerTeam ? await memberOn(ctx, userId, controllerTeam._id) : null;
+  if (!controllerTeam || !member || member.role !== "admin" || teamKind(controllerTeam) !== "controller") return null;
+  return { userId, member, team: controllerTeam };
 }
 
 export async function controllerFor(ctx: QueryCtx, userId: string): Promise<Controller | null> {
@@ -200,7 +228,7 @@ export async function requireController(ctx: QueryCtx): Promise<Controller> {
  * who the caller is, never `member._id`.
  */
 export async function orgAccess(ctx: QueryCtx, teamId: Id<"teams">): Promise<Access> {
-  const user = await authComponent.safeGetAuthUser(ctx);
+  const user = await confirmedUser(ctx);
   if (!user) forbidden();
   const team = await ctx.db.get(teamId);
   const own = team ? await memberOn(ctx, user._id, teamId) : null;
@@ -209,8 +237,9 @@ export async function orgAccess(ctx: QueryCtx, teamId: Id<"teams">): Promise<Acc
     if (pausedFor(access)) paused(team);
     if (own.role === "admin") return access;
   }
-  const controller = await controllerFor(ctx, user._id);
-  if (!team || !controller || teamKind(team) !== "client") {
+  // Only the controller that manages this client workspace, not any controller.
+  const controller = team ? await controllerOver(ctx, user._id, team) : null;
+  if (!team || !controller) {
     throw new ConvexError({ code: "not_allowed", message: ROLE_MESSAGE.admin });
   }
   return { userId: user._id, member: controller.member, team };
