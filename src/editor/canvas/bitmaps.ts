@@ -36,7 +36,7 @@ export class BoardPictures {
   private readonly unlisten: () => void;
 
   constructor(private readonly store: EditorStore) {
-    store.subscribeField("camera", () => {
+    const offCamera = store.subscribeField("camera", () => {
       this.cameraMovedAt = performance.now();
     });
     const note = () => {
@@ -61,6 +61,7 @@ export class BoardPictures {
     window.addEventListener("wheel", note, options);
     window.addEventListener("keydown", note, options);
     this.unlisten = () => {
+      offCamera();
       window.removeEventListener("pointerdown", down, options);
       window.removeEventListener("pointerup", up, options);
       window.removeEventListener("pointercancel", up, options);

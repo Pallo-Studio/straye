@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { EditorStore } from "../store";
+import { planBoards } from "./board-plan";
+import { paintedExtent } from "./paints-outside";
+
+const BOARD = { left: "3000px", top: "0px", width: "1440px", height: "900px" };
+
+function artboard(rootStyles: Record<string, string>, childStyles: Record<string, string>) {
+  const store = new EditorStore(new Y.Doc(), { readOnly: false });
+  const pageId = store.doc.ensurePage();
+  const [id] = store.doc.insertSpecs(
+    [
+      {
+        type: "frame",
+        name: "Board",
+        styles: { ...BOARD, ...rootStyles },
+        children: [{ type: "frame", name: "Child", styles: childStyles }],
+      },
+    ],
+    { parentId: null, pageId },
+  );
+  if (!id) throw new Error("Missing artboard");
+  return { store, id };
+}
+
+const FAR_CHILD = { position: "absolute", left: "-2900px", top: "100px", width: "200px", height: "200px" };
+
+describe("where an artboard paints", () => {
+  it("takes in a layer placed far outside an unclipped artboard", () => {
+    const { store, id } = artboard({}, FAR_CHILD);
+    expect(paintedExtent(store, id)).toEqual({ box: { x: 100, y: 0, width: 4340, height: 900 }, spills: true });
+  });
+
+  it("is the artboard's box when it clips", () => {
+    const { store, id } = artboard({ overflow: "hidden" }, FAR_CHILD);
+    expect(paintedExtent(store, id)).toEqual({ box: { x: 3000, y: 0, width: 1440, height: 900 }, spills: false });
+  });
+
+  it("is the artboard's box for layers placed inside it", () => {
+    const { store, id } = artboard(
+      {},
+      { position: "absolute", left: "40px", top: "40px", width: "72px", height: "40px" },
+    );
+    expect(paintedExtent(store, id)).toEqual({ box: { x: 3000, y: 0, width: 1440, height: 900 }, spills: false });
+  });
+
+  it("is unknown while a layer that may land outside has no box", () => {
+    const { store, id } = artboard({}, { transform: "translateX(-3000px)" });
+    expect(paintedExtent(store, id)).toBeNull();
+    const margin = artboard({}, { marginLeft: "-3000px" });
+    expect(paintedExtent(margin.store, margin.id)).toBeNull();
+  });
+
+  it("keeps the reviewer's case live: the artboard is off screen, the layer it places is on screen", () => {
+    const { store, id } = artboard({}, FAR_CHILD);
+    const plan = planBoards({
+      ids: [id],
+      camera: { x: 0, y: 0, zoom: 1 },
+      viewport: { width: 1000, height: 800 },
+      boxOf: (board) => paintedExtent(store, board)?.box ?? null,
+      active: new Set(),
+      pictureOf: () => undefined,
+      still: () => true,
+      previous: null,
+    });
+    expect(plan.live.has(id)).toBe(true);
+    // Its own box alone would have culled it.
+    const culled = planBoards({
+      ids: [id],
+      camera: { x: 0, y: 0, zoom: 1 },
+      viewport: { width: 1000, height: 800 },
+      boxOf: (board) => store.rect(board),
+      active: new Set(),
+      pictureOf: () => undefined,
+      still: () => true,
+      previous: null,
+    });
+    expect(culled.live.has(id)).toBe(false);
+  });
+});

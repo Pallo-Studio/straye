@@ -27,6 +27,7 @@ import { contains, type EditorStore, useChildIds, useEditor, useNode, useViewFie
 import { VideoLayer } from "../video-fill/layer";
 import { BoardPictures } from "./bitmaps";
 import { BITMAP_BELOW_ZOOM, type BoardPlan, planBoards } from "./board-plan";
+import { type PaintedExtent, paintedExtent } from "./paints-outside";
 import { TextEditor } from "./text-editor";
 
 // Nodes render as real DOM: a div per frame, rectangle and text, the SVG's own markup for SVG nodes, each with its
@@ -273,15 +274,33 @@ function BoardPlaceholder({ id }: { id: string }) {
   );
 }
 
-const pictureSets = new WeakMap<EditorStore, BoardPictures>();
+const pictureSets = new WeakMap<EditorStore, { pictures: BoardPictures; users: number }>();
 const woken = new WeakMap<EditorStore, string>();
 
-function picturesOf(store: EditorStore): BoardPictures {
-  let pictures = pictureSets.get(store);
-  if (!pictures) {
-    pictures = new BoardPictures(store);
-    pictureSets.set(store, pictures);
+/**
+ * The store's artboard pictures, shared by the canvases showing it. Let go one tick after the last of them unmounts
+ * (a remount, such as StrictMode's, keeps them): its listeners come off and the picture URLs are revoked.
+ */
+function usePictures(store: EditorStore): BoardPictures {
+  let set = pictureSets.get(store);
+  if (!set) {
+    set = { pictures: new BoardPictures(store), users: 0 };
+    pictureSets.set(store, set);
   }
+  const { pictures } = set;
+  useEffect(() => {
+    const entry = pictureSets.get(store);
+    if (entry?.pictures !== pictures) return;
+    entry.users += 1;
+    return () => {
+      entry.users -= 1;
+      setTimeout(() => {
+        if (entry.users > 0 || pictureSets.get(store) !== entry) return;
+        pictureSets.delete(store);
+        entry.pictures.dispose();
+      }, 0);
+    };
+  }, [store, pictures]);
   return pictures;
 }
 
@@ -297,9 +316,10 @@ const NO_PEERS: Peer[] = [];
 function useBoardPlan(ids: string[]): BoardPlan {
   const store = useEditor();
   const peers = usePresenceValue((presence) => presence.peers, NO_PEERS);
-  const pictures = picturesOf(store);
+  const pictures = usePictures(store);
   const previous = useRef<BoardPlan | null>(null);
   const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
+  const extentCache = useRef(new Map<string, { version: number; extent: PaintedExtent }>());
   const subscribe = useCallback(
     (listener: () => void) => {
       const offs = [
@@ -310,6 +330,8 @@ function useBoardPlan(ids: string[]): BoardPlan {
         store.subscribeField("gradientEdit", listener),
         store.subscribeField("meshEdit", listener),
         store.subscribeField("docTick", listener),
+        // Pictures are drawn per preview mode: switching it draws them again (bitmaps.ts key).
+        store.subscribeField("preview", listener),
         store.subscribeMounts(listener),
         pictures.subscribe(listener),
       ];
@@ -345,14 +367,32 @@ function useBoardPlan(ids: string[]): BoardPlan {
           if (box && contains(box, cursor)) active.add(id);
         }
     }
+    const extentOf = (id: string): PaintedExtent | null => {
+      const version = store.layout.version(id);
+      const known = extentCache.current.get(id);
+      if (known?.version === version) return known.extent;
+      // Live whatever the camera: not walked while it is being worked on, which would measure its layers every frame.
+      if (active.has(id)) {
+        const box = store.rect(id);
+        return known ? known.extent : box && { box, spills: false };
+      }
+      const extent = paintedExtent(store, id);
+      // Not kept while unknown: it is mounted to be measured, and read again once it is.
+      if (extent) extentCache.current.set(id, { version, extent });
+      return extent;
+    };
     const plan = planBoards({
       ids,
       camera: view.camera,
       viewport: store.viewportSize,
-      boxOf: (id) => store.rect(id),
+      // Culled by where it paints, layers hanging outside it included (paints-outside.ts).
+      boxOf: (id) => extentOf(id)?.box ?? null,
       active,
       pictureOf: (id) => pictures.current(id),
       still: (id) => {
+        // A picture is the artboard's box alone: one with layers hanging outside it, or not yet known, stays live.
+        const extent = extentOf(id);
+        if (!extent || extent.spills) return false;
         const version = store.layout.version(id);
         const known = stillCache.current.get(id);
         if (known?.version === version) return known.still;
