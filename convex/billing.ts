@@ -219,6 +219,10 @@ export const applyEvent = internalMutation({
     const current = team.billing;
     if (current && current.subscriptionId === change.subscriptionId && change.updatedAt < current.updatedAt)
       return "ignored: older than what is recorded";
+    // Another subscription than the recorded one takes over only with a newer state: a late event about one that was
+    // replaced (it ended, the workspace subscribed again) is older than its successor and changes nothing.
+    if (current && current.subscriptionId !== change.subscriptionId && change.updatedAt <= current.updatedAt)
+      return "ignored: about a subscription that was replaced";
     if (change.kind === "ended") {
       if (current && current.subscriptionId !== change.subscriptionId) return "ignored: not its current subscription";
       await ctx.db.patch(team._id, {

@@ -165,6 +165,39 @@ describe("a subscription that ends", () => {
   });
 });
 
+describe("subscribing again", () => {
+  it("never lets a late event about the old subscription replace the new one", async () => {
+    vi.stubEnv("CREEM_PRODUCT_AGENCY_MONTHLY", "prod_agency");
+    const t = setup();
+    const { teamId } = await team(t, { "owner@example.com": "admin" });
+    const event = (id: string, sub: string, type: string, status: string, updated: number, product: string) => ({
+      id,
+      eventType: type,
+      created_at: updated,
+      object: {
+        id: sub,
+        status,
+        customer: { id: "cust" },
+        product: { id: product },
+        items: [{ units: 2 }],
+        metadata: { teamId },
+        updated_at: updated,
+      },
+    });
+    const apply = (value: object) => t.mutation(internal.billing.applyEvent, { event: value });
+    await apply(event("old-active", "old", "subscription.active", "active", 1000, "prod_pro"));
+    await apply(event("old-ended", "old", "subscription.expired", "expired", 2000, "prod_pro"));
+    await apply(event("new-active", "new", "subscription.active", "active", 3000, "prod_agency"));
+    expect(await apply(event("old-delayed", "old", "subscription.update", "active", 1500, "prod_pro"))).toBe(
+      "ignored: about a subscription that was replaced",
+    );
+    expect(await t.run((ctx) => ctx.db.get(teamId))).toMatchObject({
+      plan: "agency",
+      billing: { subscriptionId: "new" },
+    });
+  });
+});
+
 describe("billing counts editors", () => {
   it("doesn't charge for viewers, and takes a seat when a viewer becomes an editor", async () => {
     const t = setup();
