@@ -11,7 +11,18 @@ import {
   Tooltip,
 } from "@straye/ui";
 import { Link, useRouter } from "@tanstack/react-router";
-import { type MouseEvent, type ReactNode, type SyntheticEvent, useLayoutEffect, useState } from "react";
+import {
+  createContext,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+  type SyntheticEvent,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { AgentMark } from "~/components/agent-mark";
 import { cancelWarm } from "~/editor/room-pass";
 import { edited, plural, relativeTime } from "~/lib/format";
@@ -48,8 +59,65 @@ function useOpenIntent(file: FileView) {
   };
 }
 
-/** Right-click anywhere on a file for its menu (for the whole selection when the file is part of one). */
+type MenuTarget = { file: FileView; selection?: FileView[] };
+
+/** The file a press or right-click inside a FileMenuArea last landed on. */
+const MenuTargetContext = createContext<RefObject<MenuTarget | null> | null>(null);
+
+/**
+ * One right-click menu for a whole list of files, showing the items of the file the click landed on. A menu per
+ * file costs every card and row its own menu state on each render, which was most of the time a long list took to
+ * appear. A right-click between files opens nothing.
+ */
+export function FileMenuArea({ children }: { children: ReactNode }) {
+  const target = useRef<MenuTarget | null>(null);
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<MenuTarget | null>(null);
+  // Capture runs from the area down to the file, so a file's own handler (WithFileMenu) has the last word.
+  const forget = () => {
+    target.current = null;
+  };
+  return (
+    <MenuTargetContext.Provider value={target}>
+      <ContextMenu
+        open={open}
+        onOpenChange={(next) => {
+          if (next) {
+            if (!target.current) return;
+            setShown(target.current);
+          }
+          setOpen(next);
+        }}
+      >
+        <ContextMenuTrigger
+          render={<div className="contents" />}
+          onContextMenuCapture={forget}
+          onPointerDownCapture={forget}
+        >
+          {children}
+        </ContextMenuTrigger>
+        <ContextMenuPopup>{shown && <FileMenuItems file={shown.file} selection={shown.selection} />}</ContextMenuPopup>
+      </ContextMenu>
+    </MenuTargetContext.Provider>
+  );
+}
+
+/**
+ * Right-click anywhere on a file for its menu (for the whole selection when the file is part of one): the list's
+ * shared menu inside a FileMenuArea, else a menu of its own.
+ */
 function WithFileMenu({ file, selection, children }: { file: FileView; selection?: FileView[]; children: ReactNode }) {
+  const area = useContext(MenuTargetContext);
+  if (area) {
+    const aim = () => {
+      area.current = { file, selection };
+    };
+    return (
+      <div className="contents" onContextMenuCapture={aim} onPointerDownCapture={aim}>
+        {children}
+      </div>
+    );
+  }
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div className="contents" />}>{children}</ContextMenuTrigger>
@@ -430,14 +498,58 @@ export function FileRow({
     </WithFileMenu>
   );
 }
+const rowMenuButton =
+  "grid size-7 cursor-pointer place-items-center rounded-[8px] text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-accent data-[popup-open]:bg-hover";
+
+/**
+ * A row's "more" menu. A plain button until a mouse comes near or it takes focus (or a tap opens it), so a long
+ * list renders no menu state for rows nobody reaches for.
+ */
 function RowMenu({ file, selection }: { file: FileView; selection?: FileView[] }) {
+  const [armed, setArmed] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Focus on the plain button moves to the real one that replaces it.
+  const refocus = useRef(false);
+  if (!armed) {
+    const near = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") setArmed(true);
+    };
+    return (
+      <span className="flex w-8 shrink-0 justify-center">
+        <button
+          type="button"
+          aria-label={`More for ${file.name}`}
+          aria-haspopup="menu"
+          onPointerEnter={near}
+          onFocus={() => {
+            refocus.current = true;
+            setArmed(true);
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            setArmed(true);
+            setOpen(true);
+          }}
+          className={rowMenuButton}
+        >
+          <DotsIcon />
+        </button>
+      </span>
+    );
+  }
   return (
     <span className="flex w-8 shrink-0 justify-center">
-      <Menu>
+      <Menu open={open} onOpenChange={setOpen}>
         <MenuTrigger
           aria-label={`More for ${file.name}`}
+          ref={(element: HTMLButtonElement | null) => {
+            if (element && refocus.current) {
+              refocus.current = false;
+              element.focus();
+            }
+          }}
           onClick={(event) => event.stopPropagation()}
-          className="grid size-7 cursor-pointer place-items-center rounded-[8px] text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-accent data-[popup-open]:bg-hover"
+          className={rowMenuButton}
         >
           <DotsIcon />
         </MenuTrigger>

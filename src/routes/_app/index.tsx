@@ -5,6 +5,7 @@ import { useFileSelection } from "~/components/files/file-selection";
 import {
   FileCard,
   FileGrid,
+  FileMenuArea,
   FileRow,
   ListHeader,
   lastEditedColumn,
@@ -64,36 +65,40 @@ function Recents() {
           ))}
         </FileGrid>
       ) : view === "grid" ? (
-        <FileGrid>
-          {files.map((file) => (
-            <FileCard
-              key={file._id}
-              file={file}
-              onPick={pick}
-              onOpen={actions.open}
-              selected={selected.has(file._id)}
-              selection={picked}
-              location={location(file.folderId)}
-            />
-          ))}
-        </FileGrid>
+        <FileMenuArea>
+          <FileGrid>
+            {files.map((file) => (
+              <FileCard
+                key={file._id}
+                file={file}
+                onPick={pick}
+                onOpen={actions.open}
+                selected={selected.has(file._id)}
+                selection={picked}
+                location={location(file.folderId)}
+              />
+            ))}
+          </FileGrid>
+        </FileMenuArea>
       ) : (
-        <div className="flex flex-col">
-          <ListHeader columns={columns} selectable={editable} />
-          {files.map((file) => (
-            <FileRow
-              key={file._id}
-              file={file}
-              columns={columns}
-              onPick={pick}
-              onOpen={actions.open}
-              selected={selected.has(file._id)}
-              selection={picked}
-              selectable={editable}
-              onToggle={editable && !file.isScratchpad ? toggle : undefined}
-            />
-          ))}
-        </div>
+        <FileMenuArea>
+          <div className="flex flex-col">
+            <ListHeader columns={columns} selectable={editable} />
+            {files.map((file) => (
+              <FileRow
+                key={file._id}
+                file={file}
+                columns={columns}
+                onPick={pick}
+                onOpen={actions.open}
+                selected={selected.has(file._id)}
+                selection={picked}
+                selectable={editable}
+                onToggle={editable && !file.isScratchpad ? toggle : undefined}
+              />
+            ))}
+          </div>
+        </FileMenuArea>
       )}
       <BatchBar
         files={picked}

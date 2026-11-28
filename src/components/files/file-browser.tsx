@@ -28,6 +28,7 @@ import {
   createdByColumn,
   FileCard,
   FileGrid,
+  FileMenuArea,
   FileRow,
   FolderTile,
   FolderTiles,
@@ -284,34 +285,38 @@ export function FileBrowser({ folderId }: { folderId?: Id<"folders"> }) {
           action={editable ? <NewFileButton onClick={() => actions.create(folderId)} /> : undefined}
         />
       ) : sorted.length === 0 ? null : view === "list" ? (
-        <div className="flex flex-col">
-          <ListHeader columns={columns} selectable={editable} />
-          {sorted.map((file) => (
-            <FileRow
-              key={file._id}
-              file={file}
-              columns={columns}
-              selected={selected.has(file._id)}
-              onPick={pick}
-              onOpen={actions.open}
-              onToggle={editable ? toggle : undefined}
-              selection={picked}
-            />
-          ))}
-        </div>
+        <FileMenuArea>
+          <div className="flex flex-col">
+            <ListHeader columns={columns} selectable={editable} />
+            {sorted.map((file) => (
+              <FileRow
+                key={file._id}
+                file={file}
+                columns={columns}
+                selected={selected.has(file._id)}
+                onPick={pick}
+                onOpen={actions.open}
+                onToggle={editable ? toggle : undefined}
+                selection={picked}
+              />
+            ))}
+          </div>
+        </FileMenuArea>
       ) : (
-        <FileGrid>
-          {sorted.map((file) => (
-            <FileCard
-              key={file._id}
-              file={file}
-              selected={selected.has(file._id)}
-              onPick={pick}
-              onOpen={actions.open}
-              selection={picked}
-            />
-          ))}
-        </FileGrid>
+        <FileMenuArea>
+          <FileGrid>
+            {sorted.map((file) => (
+              <FileCard
+                key={file._id}
+                file={file}
+                selected={selected.has(file._id)}
+                onPick={pick}
+                onOpen={actions.open}
+                selection={picked}
+              />
+            ))}
+          </FileGrid>
+        </FileMenuArea>
       )}
 
       <BatchBar
