@@ -1,7 +1,7 @@
 import { camelToKebab, splitTopLevel } from "./css";
 import type { CanvasDoc } from "./doc";
 import { mediaStack, splitsFills } from "./fills";
-import { escapeAttr } from "./html";
+import { escapeAttr, escapeStyleText } from "./html";
 import { nodeRuns } from "./rich-text";
 import { runsCanvasHtml } from "./rich-text-code";
 import { shaderDraw } from "./shader";
@@ -258,8 +258,8 @@ export function renderDocumentHtml(
   const world = { ...WORLD_STYLE, fontFamily: withFallback(WORLD_STYLE.fontFamily as string, fallback) };
   return `<!doctype html><html><head><meta charset="utf-8">${base}${fonts}<style>
 ${(options.fontFaces ?? "").replace(/<\//g, "<\\/")}
-html, body { margin: 0; padding: 0; background: ${options.background ?? "transparent"}; }
-#world, .world { position: relative; ${inline(world)}; ${tokens} }
+html, body { margin: 0; padding: 0; background: ${escapeStyleText(options.background ?? "transparent")}; }
+#world, .world { position: relative; ${escapeStyleText(inline(world))}; ${escapeStyleText(tokens)} }
 .straye-svg > svg { display: block; width: 100%; height: 100%; }
 </style></head><body><div id="world">${body}</div></body></html>`;
 }

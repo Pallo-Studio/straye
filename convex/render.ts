@@ -19,6 +19,7 @@ import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, internalAction } from "./_generated/server";
 import { storeThumbnail } from "./assets";
 import { runDocOp } from "./docOps";
+import { assetBases } from "./lib/assets";
 import type { DrawResult } from "./thumbnailWork";
 
 // The deployment's renderer, for the MCP tools (mcpTools.ts) and server-drawn thumbnails, in Node
@@ -128,7 +129,9 @@ export async function makeRenderer(ctx: ActionCtx): Promise<Renderer | null> {
   if (config.kind === "cloudflare") return cloudflareRenderer((call) => sendRetried(ctx, call));
   // Loaded only here: puppeteer-core is Node only and heavy, and most actions never draw.
   const { chromiumRenderer } = await import("../src/lib/server/render/chromium");
-  return chromiumRenderer(config.url);
+  // The deployment's own origins may sit inside the renderer's network (a self-hosted stack); everything else a page
+  // asks for must be on the public internet (render/network.ts).
+  return chromiumRenderer(config.url, [siteOrigin(), ...assetBases()].filter(Boolean));
 }
 
 /** The Convex site, where render pages resolve relative URLs (uploads are absolute already). */

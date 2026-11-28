@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { mayLoad, onTrustedHost, RENDER_CSP, RENDER_URL, trustedHosts } from "./network";
 import {
   expression,
   type PageScript,
@@ -28,14 +29,67 @@ export async function debuggerUrl(url: string): Promise<string> {
 }
 
 class ChromiumPage implements RenderPage {
-  constructor(private readonly page: Page) {}
+  private intercepting = false;
+  private html = "";
+
+  constructor(
+    private readonly page: Page,
+    private readonly trusted: Set<string>,
+  ) {}
 
   async setViewport(viewport: { width: number; height: number; deviceScaleFactor: number }) {
     await this.page.setViewport(viewport);
   }
 
+  /**
+   * Serves the page at RENDER_URL from here (an https address, so the page is a secure context) with RENDER_CSP,
+   * and lets it load only what `mayLoad` allows: the page is agent-written HTML.
+   */
   async setContent(html: string) {
-    await this.page.setContent(html, { waitUntil: "load", timeout: 20_000 });
+    this.html = html;
+    if (!this.intercepting) {
+      this.intercepting = true;
+      await this.page.setRequestInterception(true);
+      this.page.on("request", (request) => {
+        if (request.isInterceptResolutionHandled()) return;
+        const url = request.url();
+        if (url === RENDER_URL) {
+          void request.respond({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            headers: { "Content-Security-Policy": RENDER_CSP, "Cache-Control": "no-store" },
+            body: this.html,
+          });
+          return;
+        }
+        // The deployment's own assets are fetched here and handed to the page: they may sit inside the renderer's
+        // network, which the page itself is never let into (and Chrome refuses a public page anyway).
+        if (onTrustedHost(url, this.trusted)) {
+          const range = request.headers().range;
+          void fetch(url, range ? { headers: { Range: range } } : {})
+            .then(async (answer) => {
+              const headers: Record<string, string> = {};
+              for (const name of ["content-type", "content-range", "accept-ranges", "content-length"]) {
+                const value = answer.headers.get(name);
+                if (value) headers[name] = value;
+              }
+              headers["access-control-allow-origin"] = "*";
+              await request.respond({
+                status: answer.status,
+                headers,
+                body: Buffer.from(await answer.arrayBuffer()),
+              });
+            })
+            .catch(() => request.abort("failed"));
+          return;
+        }
+        void mayLoad(url, this.trusted).then(
+          (ok) => (ok ? request.continue() : request.abort("blockedbyclient")),
+          () => request.abort("blockedbyclient"),
+        );
+      });
+    }
+    await this.page.goto(RENDER_URL, { waitUntil: "load", timeout: 20_000 });
     // As networkidle0 waits after a navigation: fonts, images and clips the page asked for have come in.
     await this.page.waitForNetworkIdle({ idleTime: 500, timeout: 20_000 }).catch(() => {});
   }
@@ -74,7 +128,8 @@ class ChromiumPage implements RenderPage {
   }
 }
 
-export function chromiumRenderer(url: string): Renderer {
+export function chromiumRenderer(url: string, trustedOrigins: string[] = []): Renderer {
+  const trusted = trustedHosts(trustedOrigins);
   let browser: Promise<Browser> | null = null;
   const connect = () => {
     browser ??= debuggerUrl(url).then((browserURL) => puppeteer.connect({ browserURL, defaultViewport: null }));
@@ -96,7 +151,7 @@ export function chromiumRenderer(url: string): Renderer {
       // Each render gets its own context, so cookies and storage never leak from one file's page to another's.
       const context = await connected.createBrowserContext();
       const page = await context.newPage();
-      const tab = new ChromiumPage(page);
+      const tab = new ChromiumPage(page, trusted);
       const close = tab.close.bind(tab);
       tab.close = async () => {
         await close();
