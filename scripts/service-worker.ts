@@ -47,7 +47,9 @@ function workerSource(build: string, precache: string[]) {
 const BUILD = ${JSON.stringify(build)};
 const PRECACHE = ${JSON.stringify(precache)};
 const ASSETS = "straye-assets-" + BUILD;
-const SHELL = "straye-shell";
+// Each build keeps its own index.html, next to the hashed files it names: a shell is only ever served with its
+// own scripts in the cache.
+const SHELL = "straye-shell-" + BUILD;
 const SHELL_KEY = "/index.html";
 
 self.addEventListener("install", (event) => {
@@ -77,6 +79,9 @@ self.addEventListener("activate", (event) => {
       // This build's files and the previous build's (a tab still on it may load one of its chunks); older go.
       const builds = (await caches.keys()).filter((name) => name.startsWith("straye-assets-") && name !== ASSETS).sort();
       await Promise.all(builds.slice(0, -1).map((name) => caches.delete(name)));
+      // Older builds' shells go: this worker only serves its own.
+      const shells = (await caches.keys()).filter((name) => name.startsWith("straye-shell") && name !== SHELL);
+      await Promise.all(shells.map((name) => caches.delete(name)));
       await self.clients.claim();
     })(),
   );
@@ -115,20 +120,19 @@ function assetCache() {
   return assets;
 }
 
+/**
+ * This build's shell, cached at install with every file it names. A newer deploy isn't fetched into it: its HTML
+ * would name scripts this worker never cached, which a later deploy may delete. Instead each navigation asks the
+ * browser to look for a newer worker, which installs that build's shell and files together and then takes over, so
+ * the next load is the new build, whole.
+ */
 async function shell(event) {
-  const cache = await caches.open(SHELL);
-  const kept = await cache.match(SHELL_KEY);
-  const fresh = fetch(event.request)
-    .then(async (response) => {
-      const type = response.headers.get("content-type") || "";
-      if (response.ok && type.includes("text/html")) await cache.put(SHELL_KEY, response.clone());
-      return response;
-    });
+  const kept = await (await caches.open(SHELL)).match(SHELL_KEY);
   if (kept) {
-    event.waitUntil(fresh.catch(() => {}));
+    event.waitUntil(self.registration.update().catch(() => {}));
     return kept;
   }
-  return fresh;
+  return fetch(event.request);
 }
 `;
 }

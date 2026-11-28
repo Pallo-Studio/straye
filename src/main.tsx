@@ -15,6 +15,19 @@ import "~/styles/app.css";
 // (lib/session.ts) and every page renders here.
 const router = createAppRouter({ convexClient, convexAuth, session: bootSession });
 
+// A deploy removed a chunk this tab's build still asks for (a lazy page or tool loaded for the first time after the
+// deploy): load the new build rather than leave the feature broken. Once per minute at most, so a missing file on
+// the new build too can't loop.
+window.addEventListener("vite:preloadError", (event) => {
+  try {
+    const last = Number(sessionStorage.getItem("straye-reloaded-at") ?? 0);
+    if (Date.now() - last < 60_000) return;
+    sessionStorage.setItem("straye-reloaded-at", String(Date.now()));
+  } catch {}
+  event.preventDefault();
+  window.location.reload();
+});
+
 /** The longest the first render waits for the cached dashboard to come out of IndexedDB. */
 const RESTORE_WAIT_MS = 200;
 
