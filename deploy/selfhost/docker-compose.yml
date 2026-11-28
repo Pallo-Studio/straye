@@ -1,0 +1,99 @@
+# Self-hosted Straye: `docker compose up -d` in this directory, after copying .env.example to .env.
+# README.md has the walkthrough. Optional services are profiles: --profile chromium, --profile mail.
+name: straye
+
+# The public URLs, from the host names in .env. Inside this network the same names lead to Caddy (its aliases
+# below), so the backend reaches its own HTTP site the way browsers do: Better Auth's token check fetches its keys
+# from API_URL.
+x-urls: &urls
+  APP_URL: ${SCHEME:-https}://${APP_HOST:?Set APP_HOST in .env}${PUBLIC_PORT:-}
+  SYNC_URL: ${SCHEME:-https}://${SYNC_HOST:?Set SYNC_HOST in .env}${PUBLIC_PORT:-}
+  API_URL: ${SCHEME:-https}://${API_HOST:?Set API_HOST in .env}${PUBLIC_PORT:-}
+
+services:
+  backend:
+    image: ghcr.io/convex/convex-backend:${CONVEX_BACKEND_TAG:-latest}
+    restart: unless-stopped
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    volumes:
+      - data:/convex/data
+    environment:
+      # Where browsers reach the backend, through Caddy. Functions see the second as CONVEX_SITE_URL.
+      CONVEX_CLOUD_ORIGIN: ${SCHEME:-https}://${SYNC_HOST}${PUBLIC_PORT:-}
+      CONVEX_SITE_ORIGIN: ${SCHEME:-https}://${API_HOST}${PUBLIC_PORT:-}
+      DISABLE_BEACON: ${DISABLE_BEACON:-true}
+      DOCUMENT_RETENTION_DELAY: ${DOCUMENT_RETENTION_DELAY:-172800}
+      RUST_LOG: ${RUST_LOG:-info}
+    healthcheck:
+      test: curl -f http://localhost:3210/version
+      interval: 5s
+      start_period: 10s
+
+  setup:
+    build:
+      context: ../..
+      dockerfile: deploy/selfhost/Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - data:/convex/data
+      - app:/srv/app
+    environment:
+      <<: *urls
+      SIGNUP: ${SIGNUP:-invite}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      PASSKEY_RP_ID: ${PASSKEY_RP_ID:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      CHROMIUM_URL: ${CHROMIUM_URL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      ASSET_ORIGIN: ${ASSET_ORIGIN:-}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    ports:
+      - "${HTTP_PORT:-80}:${HTTP_PORT:-80}"
+      - "${HTTPS_PORT:-443}:${HTTPS_PORT:-443}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - app:/srv/app:ro
+      - caddy:/data
+    environment:
+      <<: *urls
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    networks:
+      default:
+        aliases:
+          - ${APP_HOST}
+          - ${SYNC_HOST}
+          - ${API_HOST}
+
+  # Screenshots, exports and server-drawn thumbnails (CHROMIUM_URL=http://chromium:9222).
+  chromium:
+    image: chromedp/headless-shell:${CHROMIUM_TAG:-latest}
+    profiles: [chromium]
+    restart: unless-stopped
+    shm_size: 1gb
+
+  # A mail catcher for trying Straye out: SMTP_URL=smtp://mail:1025, the inbox on 127.0.0.1:8025.
+  mail:
+    image: axllent/mailpit:${MAILPIT_TAG:-latest}
+    profiles: [mail]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+
+volumes:
+  data:
+  app:
+  caddy:
