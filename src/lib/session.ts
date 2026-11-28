@@ -4,21 +4,17 @@ import { ConvexHttpClient } from "convex/browser";
 import type { ConvexReactClient } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { forgetPrimedPasses } from "~/editor/room-pass";
-import { authClient, storedAuthCookie } from "~/lib/auth-client";
+import { authClient } from "~/lib/auth-client";
 import { api } from "../../convex/_generated/api";
+import { forgetPersistedQueries } from "./query-persist";
+import { clearSessionSnapshot } from "./session-snapshot";
+import { storedConvexToken, storedSessionToken } from "./stored-auth";
 
 type MeResult = FunctionReturnType<typeof api.auth.me>;
 
-/** Better Auth's cookie holding the person's current Convex token (see @convex-dev/better-auth's convex plugin). */
-const JWT_COOKIE = ".convex_jwt";
-const SESSION_COOKIE = ".session_token";
-
-/** Tokens closer to expiry than this are fetched fresh, so the socket never starts on one about to lapse. */
-const MIN_TOKEN_LIFE_S = 120;
-
 /** Whether this browser holds a Better Auth session at all. Without one nobody is signed in, and nothing is asked. */
 export function hasStoredSession(): boolean {
-  return storedAuthCookie(SESSION_COOKIE) !== null;
+  return storedSessionToken() !== null;
 }
 
 /**
@@ -34,7 +30,7 @@ export function hasStoredSession(): boolean {
  */
 async function readSession(): Promise<{ me: MeResult; token: string | null }> {
   if (!hasStoredSession()) return { me: null, token: null };
-  const cached = cachedConvexToken();
+  const cached = storedConvexToken();
   if (cached) {
     const me = await meAs(cached).catch(() => null);
     if (me) return { me, token: cached };
@@ -52,35 +48,6 @@ function meAs(token: string): Promise<MeResult> {
   return client.query(api.auth.me, {});
 }
 
-/**
- * The Convex token Better Auth left in stored cookies, when it still has a while to live. Only a shortcut: Convex
- * checks the token's signature and expiry on every use, and a refused or missing one falls back to a fresh one.
- */
-function cachedConvexToken(): string | null {
-  const token = storedAuthCookie(JWT_COOKIE);
-  if (!token) return null;
-  const exp = jwtExpiry(token);
-  if (exp === null || exp - Date.now() / 1000 < MIN_TOKEN_LIFE_S) return null;
-  return token;
-}
-
-function jwtExpiry(token: string): number | null {
-  try {
-    const payload = token.split(".")[1];
-    if (!payload) return null;
-    const json = atob(
-      payload
-        .replace(/-/g, "+")
-        .replace(/_/g, "/")
-        .padEnd(Math.ceil(payload.length / 4) * 4, "="),
-    );
-    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
-    return typeof exp === "number" ? exp : null;
-  } catch {
-    return null;
-  }
-}
-
 export type Session = NonNullable<MeResult>;
 
 /**
@@ -96,6 +63,15 @@ export const sessionQuery = queryOptions({
   staleTime: 5 * 60_000,
   gcTime: Number.POSITIVE_INFINITY,
 });
+
+/**
+ * Starts the session from the copy the last load kept (lib/session-snapshot.ts), read synchronously by src/boot.ts,
+ * so route checks pass without a round trip. It counts as stale: the first check verifies it in the background, and
+ * router.tsx sends the person to sign-in if the session turns out to be gone.
+ */
+export function seedSession(queryClient: QueryClient, me: Session) {
+  queryClient.setQueryData(sessionQuery.queryKey, { me, token: storedConvexToken() }, { updatedAt: 0 });
+}
 
 async function ensureSession(queryClient: QueryClient) {
   try {
@@ -127,7 +103,8 @@ export async function requireSession(queryClient: QueryClient, href: string): Pr
 /**
  * Call on every sign-in, sign-up, passkey change and sign-out, so the next route check reads the new session. What
  * was read as the person goes too: pages answer from cached Convex results while the socket signs in (lib/live.ts),
- * and room passes are primed ahead of opening a file, so neither may outlive whoever they were read for.
+ * those results and the session are kept for the next load (lib/query-persist.ts, lib/session-snapshot.ts), and room
+ * passes are primed ahead of opening a file, so none of them may outlive whoever they were read for.
  */
 export function forgetSession(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: sessionQuery.queryKey });
@@ -136,6 +113,8 @@ export function forgetSession(queryClient: QueryClient) {
 
 /** Drops cached Convex results and primed room passes, which belong to whoever was signed in. */
 export function forgetPersonalData(queryClient: QueryClient) {
+  void forgetPersistedQueries();
+  clearSessionSnapshot();
   queryClient.removeQueries({ queryKey: ["convexQuery"] });
   forgetPrimedPasses();
 }

@@ -1,11 +1,12 @@
 import { useToast } from "@straye/ui";
 import { useMutation } from "convex/react";
-import { type DragEvent, type MouseEvent, useRef, useState } from "react";
+import { type DragEvent, type MouseEvent, useMemo, useRef, useState } from "react";
 import { errorMessage } from "~/lib/format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { canEdit, useMe } from "../signed-in";
 import type { FileView } from "./file-actions";
+import * as optimistic from "./optimistic";
 
 export const ITEM_TYPE = "application/x-straye-items";
 type DragItem = { fileIds: Id<"files">[] } | { folderId: Id<"folders"> };
@@ -80,8 +81,11 @@ export function useFileDrag(file: FileView, selection?: FileView[]) {
 export function useProjectDrop(folderId: Id<"folders"> | undefined, name: string) {
   const editable = canEdit(useMe());
   const notify = useToast();
-  const moveFiles = useMutation(api.files.move);
-  const moveFolder = useMutation(api.folders.move);
+  // Dropped items show in their new place at once (optimistic.ts).
+  const moveFilesNow = useMutation(api.files.move);
+  const moveFolderNow = useMutation(api.folders.move);
+  const moveFiles = useMemo(() => moveFilesNow.withOptimisticUpdate(optimistic.moveFiles), [moveFilesNow]);
+  const moveFolder = useMemo(() => moveFolderNow.withOptimisticUpdate(optimistic.moveFolder), [moveFolderNow]);
   const [over, setOver] = useState(false);
   return {
     over,

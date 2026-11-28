@@ -6,6 +6,22 @@ import { PAGE_CONNECTIONS, PagedRoom, pageStore, shellStore, WARM_DELAY_MS } fro
 const nodesOf = (ydoc: Y.Doc | null) => ydoc?.getMap("nodes").size ?? 0;
 
 describe("a paged file's rooms in the browser", () => {
+  it("opens at once from a warmed shell and first page, with nothing from IndexedDB or the sockets yet", () => {
+    const server = fileOnServer(3);
+    const warm = {
+      shell: Y.encodeStateAsUpdate(server.room("shell")),
+      pages: new Map([["p1", Y.encodeStateAsUpdate(server.room("page:p1"))]]),
+    };
+    server.online = false;
+    const room = new PagedRoom("f1", server.connect(), { warm });
+    // Synchronously: the first page is open and drawn from the warmed state.
+    expect(room.current).toBe("p1");
+    expect(room.ready).toBe(true);
+    expect(room.synced).toBe(false);
+    expect(nodesOf(room.page("p1"))).toBe(1);
+    room.destroy();
+  });
+
   it("opens the shell, then its first page, and is ready once both are here", async () => {
     const server = fileOnServer(3);
     const room = new PagedRoom("f1", server.connect());

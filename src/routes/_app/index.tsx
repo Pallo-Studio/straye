@@ -2,7 +2,15 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { EmptyState, Skeleton } from "~/components/empty-state";
 import { useFileActions } from "~/components/files/file-actions";
 import { useFileSelection } from "~/components/files/file-selection";
-import { FileCard, FileGrid, FileRow, ListHeader, lastEditedColumn } from "~/components/files/file-views";
+import {
+  FileCard,
+  FileGrid,
+  FileMenuArea,
+  FileRow,
+  ListHeader,
+  lastEditedColumn,
+  useFilesPaintedMark,
+} from "~/components/files/file-views";
 import { BatchBar, NewFileButton, Page, PageHeader, useView, ViewToggle } from "~/components/files/page-bits";
 import { canEdit, useMe } from "~/components/signed-in";
 import { useQuery } from "~/lib/live";
@@ -28,6 +36,7 @@ function Recents() {
   const folders = useQuery(api.folders.catalog, {});
   const actions = useFileActions();
   const [view, setView] = useView("recents", "grid");
+  useFilesPaintedMark(files?.length);
 
   const editable = canEdit(me);
   const { selected, picked, pick, toggle, clear } = useFileSelection(files, editable, actions.open);
@@ -56,36 +65,40 @@ function Recents() {
           ))}
         </FileGrid>
       ) : view === "grid" ? (
-        <FileGrid>
-          {files.map((file) => (
-            <FileCard
-              key={file._id}
-              file={file}
-              onPick={pick}
-              onOpen={actions.open}
-              selected={selected.has(file._id)}
-              selection={picked}
-              location={location(file.folderId)}
-            />
-          ))}
-        </FileGrid>
+        <FileMenuArea>
+          <FileGrid>
+            {files.map((file) => (
+              <FileCard
+                key={file._id}
+                file={file}
+                onPick={pick}
+                onOpen={actions.open}
+                selected={selected.has(file._id)}
+                selection={picked}
+                location={location(file.folderId)}
+              />
+            ))}
+          </FileGrid>
+        </FileMenuArea>
       ) : (
-        <div className="flex flex-col">
-          <ListHeader columns={columns} selectable={editable} />
-          {files.map((file) => (
-            <FileRow
-              key={file._id}
-              file={file}
-              columns={columns}
-              onPick={pick}
-              onOpen={actions.open}
-              selected={selected.has(file._id)}
-              selection={picked}
-              selectable={editable}
-              onToggle={editable && !file.isScratchpad ? toggle : undefined}
-            />
-          ))}
-        </div>
+        <FileMenuArea>
+          <div className="flex flex-col">
+            <ListHeader columns={columns} selectable={editable} />
+            {files.map((file) => (
+              <FileRow
+                key={file._id}
+                file={file}
+                columns={columns}
+                onPick={pick}
+                onOpen={actions.open}
+                selected={selected.has(file._id)}
+                selection={picked}
+                selectable={editable}
+                onToggle={editable && !file.isScratchpad ? toggle : undefined}
+              />
+            ))}
+          </div>
+        </FileMenuArea>
       )}
       <BatchBar
         files={picked}

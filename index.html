@@ -2,6 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      // Signed in on this browser (lib/session-snapshot.ts kept a session): start reading the dashboard's cached data
+      // from IndexedDB now, while the app's code loads. src/boot.ts picks the read up (lib/query-store.ts names the
+      // same database, store and key).
+      (() => {
+        try {
+          if (!localStorage.getItem("straye:session") || !window.indexedDB) return;
+          window.__strayeCache = new Promise((resolve) => {
+            const open = indexedDB.open("straye-query-cache");
+            open.onupgradeneeded = () => open.result.createObjectStore("queries");
+            open.onerror = () => resolve(undefined);
+            open.onsuccess = () => {
+              try {
+                const read = open.result.transaction("queries", "readonly").objectStore("queries").get("dashboard");
+                read.onsuccess = () => resolve(read.result);
+                read.onerror = () => resolve(undefined);
+              } catch {
+                resolve(undefined);
+              }
+            };
+          });
+        } catch {
+          // Storage blocked: the app reads the cache itself, or does without.
+        }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Straye</title>
     <meta name="robots" content="noindex, nofollow" />
@@ -11,6 +37,7 @@
     <!-- Files load their Google fonts as they open: a warm connection saves those requests two round trips each. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <!-- convex-preconnect -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />

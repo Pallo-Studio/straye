@@ -1,4 +1,5 @@
-import { type CSSProperties, useEffect, useMemo, useRef } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { MARKS, markPaintOnce } from "~/lib/perf";
 import { CommentsLayer } from "../comments/layer";
 import { openCanvasMenu } from "../panels/layer-menu";
 import { useEditor, useTokens, useView } from "../store";
@@ -85,6 +86,24 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
       if (settle) clearTimeout(settle);
     };
   }, [store]);
+
+  // The first frame that paints a layer of the open page (lib/perf.ts MARKS.canvasFirstPaint): what the perf suite
+  // times a file's opening by.
+  useLayoutEffect(() => {
+    const element = world.current;
+    if (!element) return;
+    const painted = () => {
+      if (!element.querySelector("[data-node-id]")) return false;
+      markPaintOnce(MARKS.canvasFirstPaint);
+      return true;
+    };
+    if (painted()) return;
+    const observer = new MutationObserver(() => {
+      if (painted()) observer.disconnect();
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
 
   // Tokens are CSS variables on the world, with the light or dark value the preview asks for.
   const worldStyle = useMemo(() => {

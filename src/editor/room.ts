@@ -9,6 +9,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { SAVE_ALONE_MS, SAVE_TOGETHER_MS } from "../../convex/lib/syncWire";
 import { type PagedConnect, PagedRoom } from "./paged-room";
+import { takeWarmFile } from "./warm-file";
 
 // A file's live doc in the browser: a shell doc plus one doc per page (packages/doc shell.ts), each synced through
 // Convex (src/lib/sync/convex-connect.ts), which paged-room.ts opens. IndexedDB first (a reload paints at once, and edits made offline
@@ -165,6 +166,8 @@ function useFileRoom(fileId: Id<"files">, pass: (fresh?: boolean) => Promise<Pas
     paged = new PagedRoom(fileId, convexConnect(client, pass), {
       ydoc,
       awareness,
+      // Hovering the file fetched its shell and first page (warm-file.ts): the first open shows them at once.
+      warm: generation === 0 ? takeWarmFile(fileId) : null,
       onShellRefused: (reason) => {
         if (!alive || !paged) return;
         alive = false;
