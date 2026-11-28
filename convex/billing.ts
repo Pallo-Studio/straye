@@ -13,6 +13,8 @@ import { action, internalMutation, internalQuery, type MutationCtx } from "./_ge
 import { memberQuery, publicFunction, refuse, requireRole, teamKind } from "./lib/access";
 import { siteUrl } from "./lib/env";
 import { seatsTaken } from "./lib/features";
+import { utcDay } from "./lib/keys";
+import { weeklyMcpCalls } from "./lib/limits";
 import { billingOn, PLAN_LIMITS, planOf, readOnly, seatsOf } from "./lib/plans";
 import { plan as planValidator } from "./schema";
 
@@ -57,10 +59,27 @@ export const status = memberQuery({
     readOnly: v.boolean(),
     /** Who may change it: admins of a workspace that isn't a client workspace (those are billed to their controller). */
     canManage: v.boolean(),
+    /** MCP calls in the last 7 days, and the plan's weekly allowance (null: unlimited). */
+    mcpCalls: v.number(),
+    mcpWeekly: v.union(v.null(), v.number()),
+    /** Days of version history the plan keeps (null: all of it). */
+    historyDays: v.union(v.null(), v.number()),
   }),
   handler: async (ctx) => {
     const team = ctx.access.team;
     const seats = seatsOf(team);
+    const weekly = weeklyMcpCalls(team);
+    const history = PLAN_LIMITS[planOf(team)].historyDays;
+    // The last 7 UTC days of the usage rows the MCP server writes (mcp.ts begin): one per key or connection a day.
+    let mcpCalls = 0;
+    for (let back = 0; back < 7; back++) {
+      const day = utcDay(Date.now() - back * DAY);
+      const rows = await ctx.db
+        .query("mcpUsage")
+        .withIndex("by_team_day", (q) => q.eq("teamId", team._id).eq("day", day))
+        .collect();
+      for (const row of rows) mcpCalls += row.count;
+    }
     return {
       enabled: billingOn(),
       plan: planOf(team),
@@ -73,6 +92,9 @@ export const status = memberQuery({
       pastDueSince: team.billing?.pastDueSince ?? null,
       readOnly: readOnly(team),
       canManage: ctx.access.member.role === "admin" && teamKind(team) !== "client" && billingOn(),
+      mcpCalls,
+      mcpWeekly: Number.isFinite(weekly) ? weekly : null,
+      historyDays: Number.isFinite(history) ? history : null,
     };
   },
 });
