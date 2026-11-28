@@ -1,5 +1,6 @@
 import { httpRouter } from "convex/server";
 import { ConvexError } from "convex/values";
+import { creemConfig, validSignature } from "../ee/billing/creem";
 import { MANIFEST_FORMAT } from "../src/lib/server/version-manifest";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
@@ -16,6 +17,33 @@ const http = httpRouter();
 // Better Auth's endpoints (/api/auth/*), called by the app from its own origin (SITE_URL) in cross-domain mode
 // (convex/auth.ts): CORS lets the trusted origins send the Better-Auth-Cookie header and read Set-Better-Auth-Cookie.
 authComponent.registerRoutes(http, createAuth, { cors: true });
+
+// ---- Creem's webhooks: <CONVEX_SITE_URL>/creem/webhook (billing.ts) ----
+
+// Verified against the raw body before anything is read from it. Any 2xx tells Creem the event arrived, so a
+// repeat (billing.ts skips it) and an event that changes nothing both answer 200; only a bad signature or billing
+// being off doesn't, and Creem tries again later.
+http.route({
+  path: "/creem/webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const creem = creemConfig();
+    if (!creem) return new Response("Billing is off.", { status: 404 });
+    const body = await request.text();
+    if (!(await validSignature(body, request.headers.get("creem-signature"), creem.webhookSecret)))
+      return new Response("Invalid signature.", { status: 401 });
+    let event: unknown;
+    try {
+      event = JSON.parse(body);
+    } catch {
+      return new Response("Not JSON.", { status: 400 });
+    }
+    const outcome = await ctx.runMutation(internal.billing.applyEvent, { event });
+    const { id, eventType } = event as { id?: string; eventType?: string };
+    console.log(`[billing] ${eventType} ${id}: ${outcome}`);
+    return Response.json({ ok: true, outcome });
+  }),
+});
 
 // ---- The MCP server: <CONVEX_SITE_URL>/mcp, and its OAuth discovery documents (lib/mcpHttp.ts) ----
 

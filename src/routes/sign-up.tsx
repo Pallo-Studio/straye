@@ -29,7 +29,7 @@ const HaveAccount = () => (
 function SignUp() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const mode = useQuery(api.auth.signUpMode, {});
+  const mode = useQuery(api.onboarding.signUpMode, {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

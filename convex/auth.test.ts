@@ -75,7 +75,9 @@ describe("open sign-up", () => {
     const member = await memberFor(t, "rin@example.com");
     expect(member).toMatchObject({ role: "admin", name: "Rin Tanaka" });
     const workspace = await t.run((ctx) => ctx.db.get(member?.teamId as never));
-    expect(workspace).toMatchObject({ name: "Rin's workspace", seatLimit: 2, kind: "controller" });
+    // Billing is off in tests (no Creem keys), so the workspace has no seat limit.
+    expect(workspace).toMatchObject({ name: "Rin's workspace", kind: "controller" });
+    expect(workspace).not.toHaveProperty("seatLimit");
 
     // Not confirmed yet: signed in, but no workspace access.
     const rin = await asSignedUp(t, "rin@example.com");
@@ -92,6 +94,15 @@ describe("open sign-up", () => {
       verified: true,
       team: { id: member?.teamId, name: "Rin's workspace", role: "admin" },
     });
+  });
+
+  it("gives a new workspace the Free plan's two seats where billing is on", async () => {
+    vi.stubEnv("CREEM_API_KEY", "creem_test_x");
+    vi.stubEnv("CREEM_WEBHOOK_SECRET", "whsec_x");
+    const t = setup();
+    expect((await signUp(t, { email: "ana@example.com", password, name: "Ana" })).status).toBe(200);
+    const member = await memberFor(t, "ana@example.com");
+    expect(await t.run((ctx) => ctx.db.get(member?.teamId as never))).toMatchObject({ seatLimit: 2 });
   });
 
   it("doesn't spend an invite for an address nobody has confirmed", async () => {

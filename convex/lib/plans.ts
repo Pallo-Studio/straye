@@ -1,0 +1,81 @@
+import type { Doc } from "../_generated/dataModel";
+
+// What each plan allows. Billing (ee/billing, convex/billing.ts) decides which plan a workspace is on; core code
+// only reads the limits here. Where billing is off (no Creem keys, as on a self-hosted Straye) every workspace is
+// "unlimited" and none of this applies.
+
+export type Plan = "free" | "pro" | "agency";
+
+export type Limits = {
+  /** Editor seats a workspace on the plan starts with; paid plans buy more per seat. */
+  seats: number;
+  /** MCP calls a week, per editor seat, pooled across the workspace. */
+  mcpCallsPerWeekPerSeat: number;
+  /** File and asset storage, per editor seat, pooled across the workspace. */
+  storageBytesPerSeat: number;
+  /** How far back version history goes. Infinity: all of it. */
+  historyDays: number;
+  /** Whether it may make client workspaces (Organisations). */
+  clientWorkspaces: boolean;
+};
+
+const GB = 1024 ** 3;
+
+export const PLAN_LIMITS: Record<Plan | "unlimited", Limits> = {
+  free: {
+    seats: 2,
+    // Free's 250 calls a week are the workspace's, not per seat.
+    mcpCallsPerWeekPerSeat: 125,
+    storageBytesPerSeat: GB / 2,
+    historyDays: 7,
+    clientWorkspaces: false,
+  },
+  pro: {
+    seats: 1,
+    mcpCallsPerWeekPerSeat: 10_000,
+    storageBytesPerSeat: 50 * GB,
+    historyDays: Number.POSITIVE_INFINITY,
+    clientWorkspaces: false,
+  },
+  agency: {
+    seats: 1,
+    mcpCallsPerWeekPerSeat: 25_000,
+    storageBytesPerSeat: 200 * GB,
+    historyDays: Number.POSITIVE_INFINITY,
+    clientWorkspaces: true,
+  },
+  unlimited: {
+    seats: Number.POSITIVE_INFINITY,
+    mcpCallsPerWeekPerSeat: Number.POSITIVE_INFINITY,
+    storageBytesPerSeat: Number.POSITIVE_INFINITY,
+    historyDays: Number.POSITIVE_INFINITY,
+    clientWorkspaces: true,
+  },
+};
+
+/** Whether this deployment bills: Creem's API key and webhook secret are set (ee/billing/creem.ts). */
+export function billingOn(): boolean {
+  return Boolean(process.env.CREEM_API_KEY?.trim() && process.env.CREEM_WEBHOOK_SECRET?.trim());
+}
+
+/** The plan whose limits apply to a workspace: its own, Free when it never paid, unlimited where billing is off. */
+export function planOf(team: Pick<Doc<"teams">, "plan">): Plan | "unlimited" {
+  if (!billingOn()) return "unlimited";
+  return team.plan ?? "free";
+}
+
+/** Seats a workspace on its plan has: what it pays for, or the plan's own. */
+export function seatsOf(team: Pick<Doc<"teams">, "plan" | "billing">): number {
+  const plan = planOf(team);
+  if (plan === "unlimited") return Number.POSITIVE_INFINITY;
+  if (plan !== "free" && team.billing) return Math.max(team.billing.seats, PLAN_LIMITS[plan].seats);
+  return PLAN_LIMITS[plan].seats;
+}
+
+/** Read only after 14 days of failed payments (convex/billing.ts dunning): it opens, but nothing in it changes. */
+export function readOnly(team: Pick<Doc<"teams">, "billing">): boolean {
+  return billingOn() && team.billing?.readOnlySince !== undefined;
+}
+
+export const READ_ONLY_MESSAGE =
+  "This workspace is read only because its payment failed. An admin can update the card in Settings, Billing.";

@@ -214,13 +214,6 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
 
 export const createAuth = (ctx: GenericCtx<DataModel>) => betterAuth(createAuthOptions(ctx));
 
-/** Whether anyone may make an account here, for the sign-in page's footer and the sign-up page. */
-export const signUpMode = query({
-  args: {},
-  returns: v.object({ open: v.boolean() }),
-  handler: async () => ({ open: openSignUp() }),
-});
-
 /**
  * The signed-in person and the workspace they're working in, or null when signed out. `team` is null for an
  * account on no workspace at all (removed, or the team was deleted): the app shows a "no access" screen for it.

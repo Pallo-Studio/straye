@@ -4,10 +4,12 @@ import { internalMutation, type MutationCtx, mutation, query } from "./_generate
 import { authComponent } from "./auth";
 import { chooseWorkspace, forbidden, memberOn, publicFunction, refuse } from "./lib/access";
 import { sha256Hex } from "./lib/crypto";
+import { openSignUp } from "./lib/env";
 import { recordEvent } from "./lib/events";
 import { requireSeat } from "./lib/features";
 import { ensureScratchpad } from "./lib/files";
 import { isLive, liveInvitesFor } from "./lib/invites";
+import { billingOn, PLAN_LIMITS } from "./lib/plans";
 import { cleanName, nameFromEmail, normalizeEmail } from "./lib/text";
 import { role } from "./schema";
 
@@ -88,9 +90,6 @@ export const acceptInvite = internalMutation({
   },
 });
 
-/** Seats on a new account's own workspace: the Free plan's editors (ee/billing raises it with a paid plan). */
-export const FREE_SEATS = 2;
-
 /** The name a new account's own workspace starts with: "Maya's workspace", from the first word of their name. */
 export function personalWorkspaceName(name: string, email: string): string {
   const first = (cleanName(name) || nameFromEmail(email)).split(/\s+/)[0] || "My";
@@ -113,7 +112,8 @@ export const createPersonalWorkspace = internalMutation({
       defaultFileAccess: "team",
       kind: "controller",
       createdBy: userId,
-      seatLimit: FREE_SEATS,
+      // The Free plan's seats where billing is on; a paid plan raises it (convex/billing.ts). No limit otherwise.
+      ...(billingOn() ? { seatLimit: PLAN_LIMITS.free.seats } : {}),
     });
     await ctx.db.insert("members", { teamId, userId, email, name: memberName, role: "admin", lastSeenAt: now });
     await recordEvent(ctx, { teamId, kind: "member.joined", actor: { userId, name: memberName }, detail: "admin" });
@@ -194,5 +194,14 @@ export const acceptPending = publicFunction(
       await join(ctx, invite, { userId: user._id, email, name: user.name });
       return invite.teamId;
     },
+  }),
+);
+
+/** Whether anyone may make an account here, for the sign-in page's footer and the sign-up page. */
+export const signUpMode = publicFunction(
+  query({
+    args: {},
+    returns: v.object({ open: v.boolean() }),
+    handler: async () => ({ open: openSignUp() }),
   }),
 );
