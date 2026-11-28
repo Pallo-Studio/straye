@@ -8,6 +8,9 @@ import { ROOM_LAYER_LIMIT, type RoomOutcome } from "./mcp/room-tools";
 import { FakePagedFile } from "./paged-fakes";
 import { globPrefix, mergeOutcomes, nodeIdsOf, renderGroups, routeCall, runPagedCall } from "./paged-mcp";
 
+/** Tests that fill a page up to its layer limit: thousands of layers, slow on a busy machine. */
+const FILL_TIMEOUT_MS = 30_000;
+
 // The MCP server on a file stored per page, against an in-memory shell and page docs (paged-fakes.ts) that run the
 // same page-ops.ts functions the rooms run.
 
@@ -370,28 +373,35 @@ describe("moving and duplicating between pages", () => {
     expect(file.read(home).childIds(null, home)).toHaveLength(3);
   });
 
-  it("refuses moves and duplicates onto a page that is full, leaving the layer where it was", async () => {
-    const { file, home, about, team } = fixture();
-    const nodes = file.pages.get(home)?.getMap("nodes");
-    if (!nodes) throw new Error("home");
-    for (let i = 0; nodes.size < ROOM_LAYER_LIMIT; i++) {
-      const filler = new Y.Map<unknown>();
-      filler.set("pageId", "filler");
-      nodes.set(`filler${i}`, filler);
-    }
-    const moved = json<{ errors?: { error: string }[] }>(
-      await runPagedCall(file.host(), call("move_nodes", { moves: [{ nodeId: team, parentId: `root_node_${home}` }] })),
-    );
-    expect(moved.errors?.[0]?.error).toMatch(/^This page holds 12,000 layers/);
-    expect(file.read(about).node(team)).not.toBeNull();
-    expect(file.read(home).node(team)).toBeNull();
+  it(
+    "refuses moves and duplicates onto a page that is full, leaving the layer where it was",
+    async () => {
+      const { file, home, about, team } = fixture();
+      const nodes = file.pages.get(home)?.getMap("nodes");
+      if (!nodes) throw new Error("home");
+      for (let i = 0; nodes.size < ROOM_LAYER_LIMIT; i++) {
+        const filler = new Y.Map<unknown>();
+        filler.set("pageId", "filler");
+        nodes.set(`filler${i}`, filler);
+      }
+      const moved = json<{ errors?: { error: string }[] }>(
+        await runPagedCall(
+          file.host(),
+          call("move_nodes", { moves: [{ nodeId: team, parentId: `root_node_${home}` }] }),
+        ),
+      );
+      expect(moved.errors?.[0]?.error).toMatch(/^This page holds 12,000 layers/);
+      expect(file.read(about).node(team)).not.toBeNull();
+      expect(file.read(home).node(team)).toBeNull();
 
-    // A refusal from another page's room comes back as a ToolError, which the MCP handler answers as the tool's error.
-    await expect(
-      runPagedCall(file.host(), call("duplicate_nodes", { nodes: [{ id: team, parentId: `root_node_${home}` }] })),
-    ).rejects.toThrow(/^This page holds 12,000 layers/);
-    expect(nodes.size).toBe(ROOM_LAYER_LIMIT);
-  });
+      // A refusal from another page's room comes back as a ToolError, which the MCP handler answers as the tool's error.
+      await expect(
+        runPagedCall(file.host(), call("duplicate_nodes", { nodes: [{ id: team, parentId: `root_node_${home}` }] })),
+      ).rejects.toThrow(/^This page holds 12,000 layers/);
+      expect(nodes.size).toBe(ROOM_LAYER_LIMIT);
+    },
+    FILL_TIMEOUT_MS,
+  );
 });
 
 describe("the combined PDF on a paged file", () => {

@@ -5,15 +5,29 @@ import {
   mediaStack,
   type NodeData,
   nodeRuns,
+  px,
   sanitizeSvg,
   shaderOverlayStyle,
   svgRootAttrs,
   type TextRun,
 } from "@straye/doc";
-import { type CSSProperties, Fragment, memo, useCallback, useLayoutEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { type Peer, usePresenceValue } from "../presence";
 import { ShaderClock, ShaderLayer } from "../shaders/layer";
-import { useChildIds, useEditor, useNode, useViewField } from "../store";
+import { contains, type EditorStore, useChildIds, useEditor, useNode, useViewField } from "../store";
 import { VideoLayer } from "../video-fill/layer";
+import { BoardPictures } from "./bitmaps";
+import { BITMAP_BELOW_ZOOM, type BoardPlan, planBoards } from "./board-plan";
+import { type PaintedExtent, paintedExtent } from "./paints-outside";
 import { TextEditor } from "./text-editor";
 
 // Nodes render as real DOM: a div per frame, rectangle and text, the SVG's own markup for SVG nodes, each with its
@@ -21,7 +35,20 @@ import { TextEditor } from "./text-editor";
 // rules live in @straye/doc (render.ts), shared with the server's render page that MCP screenshots are taken from.
 
 function renderStyle(node: NodeData): CSSProperties {
-  return docRenderStyle(node) as CSSProperties;
+  const style = docRenderStyle(node) as CSSProperties;
+  // An artboard that clips its content can skip drawing its layers while off screen: the browser keeps its box
+  // (contain-intrinsic-size, from the model's size) and skips the rest. Only clipped ones: the paint containment it
+  // brings would cut off anything hanging over the edge of an artboard that doesn't clip.
+  if (node.parentId === null && node.type === "frame" && !node.hidden) {
+    const overflow = node.styles.overflow;
+    const width = px(node.styles.width);
+    const height = px(node.styles.height);
+    if ((overflow === "hidden" || overflow === "clip") && width !== null && height !== null) {
+      style.contentVisibility = "auto";
+      style.containIntrinsicSize = `${width}px ${height}px`;
+    }
+  }
+  return style;
 }
 
 export const NodeView = memo(function NodeView({ id }: { id: string }) {
@@ -186,15 +213,218 @@ function FillLayers({ node }: { node: NodeData }) {
   );
 }
 
-/** Every top-level node of the current page, inside the transformed world layer. */
+/** Every top-level node of the current page in view, inside the transformed world layer (board-plan.ts). */
 export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string }) {
   const ids = useChildIds(null, pageId);
+  const plan = useBoardPlan(ids);
   return (
     <>
       <ShaderClock />
-      {ids.map((id) => (
-        <NodeView key={id} id={id} />
-      ))}
+      {ids.map((id) => {
+        if (plan.live.has(id)) return <NodeView key={id} id={id} />;
+        const picture = plan.pictures.get(id);
+        if (picture) return <BoardPicture key={id} id={id} url={picture} />;
+        return plan.placeholders.has(id) ? <BoardPlaceholder key={id} id={id} /> : null;
+      })}
     </>
   );
 });
+
+/**
+ * An artboard drawn from its picture at low zoom. The pointer going over it brings the live layers back (so a click
+ * picks a layer inside, as it always has), and it stays live until the pointer is over another picture.
+ */
+function BoardPicture({ id, url }: { id: string; url: string }) {
+  const store = useEditor();
+  const box = store.rect(id);
+  if (!box) return null;
+  return (
+    <img
+      alt=""
+      src={url}
+      draggable={false}
+      data-board-picture={id}
+      onPointerEnter={() => wakeBoard(store, id)}
+      style={{ position: "absolute", left: box.x, top: box.y, width: box.width, height: box.height, maxWidth: "none" }}
+    />
+  );
+}
+
+/** An artboard at low zoom whose picture isn't drawn yet: its box and fill, the way it reads from far away. */
+function BoardPlaceholder({ id }: { id: string }) {
+  const store = useEditor();
+  const node = useNode(id);
+  const box = store.rect(id);
+  if (!box || !node) return null;
+  const { background, backgroundColor, borderRadius } = node.styles;
+  return (
+    <div
+      data-board-placeholder={id}
+      onPointerEnter={() => wakeBoard(store, id)}
+      style={{
+        position: "absolute",
+        left: box.x,
+        top: box.y,
+        width: box.width,
+        height: box.height,
+        background: background ?? backgroundColor ?? "#ffffff",
+        borderRadius,
+      }}
+    />
+  );
+}
+
+const pictureSets = new WeakMap<EditorStore, { pictures: BoardPictures; users: number }>();
+const woken = new WeakMap<EditorStore, string>();
+
+/**
+ * The store's artboard pictures, shared by the canvases showing it. Let go one tick after the last of them unmounts
+ * (a remount, such as StrictMode's, keeps them): its listeners come off and the picture URLs are revoked.
+ */
+function usePictures(store: EditorStore): BoardPictures {
+  let set = pictureSets.get(store);
+  if (!set) {
+    set = { pictures: new BoardPictures(store), users: 0 };
+    pictureSets.set(store, set);
+  }
+  const { pictures } = set;
+  useEffect(() => {
+    const entry = pictureSets.get(store);
+    if (entry?.pictures !== pictures) return;
+    entry.users += 1;
+    return () => {
+      entry.users -= 1;
+      setTimeout(() => {
+        if (entry.users > 0 || pictureSets.get(store) !== entry) return;
+        pictureSets.delete(store);
+        entry.pictures.dispose();
+      }, 0);
+    };
+  }, [store, pictures]);
+  return pictures;
+}
+
+function wakeBoard(store: EditorStore, id: string) {
+  if (woken.get(store) === id) return;
+  woken.set(store, id);
+  store.mountsChanged();
+}
+
+const NO_PEERS: Peer[] = [];
+
+/** Which top-level nodes are live, drawn from a picture, or left out, following the camera (board-plan.ts). */
+function useBoardPlan(ids: string[]): BoardPlan {
+  const store = useEditor();
+  const peers = usePresenceValue((presence) => presence.peers, NO_PEERS);
+  const pictures = usePictures(store);
+  const previous = useRef<BoardPlan | null>(null);
+  const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
+  const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent }>());
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const offs = [
+        store.subscribeField("camera", listener),
+        store.subscribeField("selection", listener),
+        store.subscribeField("editingText", listener),
+        store.subscribeField("pathEdit", listener),
+        store.subscribeField("gradientEdit", listener),
+        store.subscribeField("meshEdit", listener),
+        store.subscribeField("docTick", listener),
+        // Pictures are drawn per preview mode: switching it draws them again (bitmaps.ts key).
+        store.subscribeField("preview", listener),
+        // Fonts and images that change sizes: boxes are read again, and with them where artboards paint.
+        store.subscribeField("layoutTick", listener),
+        store.subscribeMounts(listener),
+        pictures.subscribe(listener),
+      ];
+      return () => {
+        for (const off of offs) off();
+      };
+    },
+    [store, pictures],
+  );
+  const read = () => {
+    const view = store.view;
+    const active = new Set(store.pinnedRoots());
+    const root = (id: string | null | undefined) => (id && store.node(id) ? store.layout.rootOf(id) : null);
+    for (const id of view.selection) {
+      const r = root(id);
+      if (r) active.add(r);
+    }
+    for (const id of [view.editingText, view.pathEdit?.id, view.gradientEdit?.id, view.meshEdit, woken.get(store)]) {
+      const r = root(id);
+      if (r) active.add(r);
+    }
+    // Collaborators' and agents' selections and work keep their artboards live; so does a cursor over one.
+    for (const peer of peers) {
+      if (peer.state.page !== undefined && peer.state.page !== view.pageId) continue;
+      for (const id of [...(peer.state.selection ?? []), ...(peer.state.working?.nodeIds ?? [])]) {
+        const r = root(id);
+        if (r) active.add(r);
+      }
+      const cursor = peer.state.cursor;
+      if (cursor)
+        for (const id of ids) {
+          const box = store.rect(id);
+          if (box && contains(box, cursor)) active.add(id);
+        }
+    }
+    const extentOf = (id: string): PaintedExtent | null => {
+      // Its content, and every box on the canvas (tokens, fonts, the preview drop them all).
+      const version = `${store.layout.version(id)}:${store.layout.geometry}`;
+      const known = extentCache.current.get(id);
+      if (known?.version === version) return known.extent;
+      // Live whatever the camera: not walked while it is being worked on, which would measure its layers every frame.
+      if (active.has(id)) {
+        const box = store.rect(id);
+        return known ? known.extent : box && { box, spills: false };
+      }
+      const extent = paintedExtent(store, id);
+      // Not kept while unknown (it is mounted to be measured) or read from a DOM that hasn't caught up yet.
+      if (extent && store.layout.fresh(id)) extentCache.current.set(id, { version, extent });
+      return extent;
+    };
+    const plan = planBoards({
+      ids,
+      camera: view.camera,
+      viewport: store.viewportSize,
+      // Culled by where it paints, layers hanging outside it included (paints-outside.ts).
+      boxOf: (id) => extentOf(id)?.box ?? null,
+      active,
+      pictureOf: (id) => pictures.current(id),
+      still: (id) => {
+        // A picture is the artboard's box alone: one with layers hanging outside it, or not yet known, stays live.
+        const extent = extentOf(id);
+        if (!extent || extent.spills) return false;
+        const version = store.layout.version(id);
+        const known = stillCache.current.get(id);
+        if (known?.version === version) return known.still;
+        const still = !hasMedia(store, id);
+        stillCache.current.set(id, { version, still });
+        return still;
+      },
+      previous: previous.current,
+    });
+    previous.current = plan;
+    return plan;
+  };
+  const plan = useSyncExternalStore(subscribe, read, read);
+  // At low zoom, artboards that could be pictures get one drawn while the browser is idle: placeholders first.
+  useEffect(() => {
+    if (store.view.camera.zoom >= BITMAP_BELOW_ZOOM) return;
+    for (const id of plan.placeholders) pictures.request(id);
+    for (const id of plan.live) pictures.request(id);
+  });
+  return plan;
+}
+
+/** Whether an artboard holds a shader or video fill, which moves and so is never drawn as a picture. */
+function hasMedia(store: EditorStore, id: string): boolean {
+  const stack = [id];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const node = store.node(next);
+    if (node?.shader || node?.video) return true;
+    for (const child of store.childIds(next)) stack.push(child);
+  }
+  return false;
+}

@@ -34,6 +34,9 @@ export const WARM_NEIGHBOURS = 2;
 /** The origin of a page state applied from HTTP (`state`), not from IndexedDB or the page's socket. */
 export const SEED_ORIGIN = Symbol("page-seed");
 
+/** A file's shell state and some of its pages' states, each as one update (warm-file.ts). */
+export type WarmState = { shell: Uint8Array; pages: Map<string, Uint8Array> };
+
 /** A socket to one room: RoomProvider's surface. */
 export type Connection = {
   status: SyncStatus;
@@ -115,6 +118,8 @@ export class PagedRoom implements PageSource {
   private readonly shellConnection: Connection;
   private readonly shellLocal: Local;
   private shellLocalLoaded = false;
+  /** The shell's state came from a warmed copy (options.warm), with pages in it. */
+  private shellSeeded = false;
   private readonly pages = new Map<string, PageEntry>();
   private readonly listeners = new Set<() => void>();
   private clock = 0;
@@ -145,10 +150,24 @@ export class PagedRoom implements PageSource {
       onShellRefused?: (reason: string) => void;
       /** A page's room dropped a change: that page was rolled back to the room's copy. */
       onPageRolledBack?: (reason: string) => void;
+      /**
+       * The shell's and some pages' states, fetched ahead of opening (hovering the file, warm-file.ts): the file
+       * shows from them at once, while IndexedDB and the sockets bring anything newer.
+       */
+      warm?: WarmState | null;
     } = {},
   ) {
     const ydoc = options.ydoc ?? new Y.Doc();
     this.shell = new ShellDoc(ydoc);
+    if (options.warm) {
+      try {
+        Y.applyUpdate(ydoc, options.warm.shell, SEED_ORIGIN);
+        this.shellSeeded = this.shell.pagesArray.length > 0;
+        for (const [pageId, state] of options.warm.pages) this.seeds.set(pageId, state);
+      } catch {
+        // A bad copy: IndexedDB and the shell's socket bring the file anyway.
+      }
+    }
     this.shellLocal = connect.local(shellStore(fileId), ydoc);
     void this.shellLocal.whenSynced.then(() => {
       if (this.destroyed) return;
@@ -174,6 +193,8 @@ export class PagedRoom implements PageSource {
       unsubscribe();
       ydoc.off("update", onShell);
     };
+    // A warmed shell opens its first page now, from its warmed state when it has one.
+    if (this.shellSeeded) this.changed();
   }
 
   // ---- State, combined over the shell's socket and the open page's ----
@@ -201,7 +222,8 @@ export class PagedRoom implements PageSource {
   /** The shell and the open page have loaded, from IndexedDB or their rooms. Stays true once it is. */
   get ready(): boolean {
     if (this.everReady) return true;
-    const shellReady = this.shellConnection.synced || (this.shellLocalLoaded && this.shell.pagesArray.length > 0);
+    const shellReady =
+      this.shellConnection.synced || this.shellSeeded || (this.shellLocalLoaded && this.shell.pagesArray.length > 0);
     this.everReady = shellReady && !!this.current && this.page(this.current) !== null;
     return this.everReady;
   }
@@ -216,7 +238,7 @@ export class PagedRoom implements PageSource {
     if (!this.current) {
       const pages = this.shell.pages();
       const first = pages.find((page) => page.id === this.options.initialPage) ?? pages[0];
-      const shellReady = this.shellConnection.synced || this.shellLocalLoaded;
+      const shellReady = this.shellConnection.synced || this.shellLocalLoaded || this.shellSeeded;
       if (first && shellReady) {
         this.open(first.id);
         return;

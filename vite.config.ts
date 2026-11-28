@@ -1,9 +1,18 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { themeBootScript } from "./packages/ui/src/theme";
+import { routePreload } from "./scripts/route-preload";
+import { serviceWorker } from "./scripts/service-worker";
+
+/**
+ * This build's id: the service worker's cache names and the persisted dashboard cache's buster
+ * (src/lib/query-persist.ts) carry it, so a deploy never shows data shaped for the one before. Base 36 of the build
+ * time, which sorts in build order (the service worker keeps the newest two builds' files).
+ */
+const BUILD_ID = Date.now().toString(36);
 
 // The app is a static single-page app: `vite build` writes index.html and hashed assets to dist/, served as they are
 // from a CDN (deploy/cloudflare). There is no server render and no Worker for pages; the browser reads the session
@@ -24,7 +33,6 @@ const deps = [
   "convex/values",
   // Reads uploaded font files in the browser.
   "fontkit",
-  "motion/react",
   "@base-ui/react/alert-dialog",
   "@base-ui/react/context-menu",
   "@base-ui/react/dialog",
@@ -77,7 +85,29 @@ function themeBoot(): Plugin {
   };
 }
 
-export default defineConfig({
+/**
+ * Warms connections to Convex while the app's code downloads: the socket (VITE_CONVEX_URL) and Better Auth on the
+ * Convex site (VITE_CONVEX_SITE_URL). Requests to both are CORS without credentials, hence `crossorigin`.
+ */
+function convexPreconnect(mode: string): Plugin {
+  const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
+  const origins = [env.VITE_CONVEX_URL, env.VITE_CONVEX_SITE_URL].flatMap((url) => {
+    try {
+      return url ? [new URL(url).origin] : [];
+    } catch {
+      return [];
+    }
+  });
+  const links = [...new Set(origins)]
+    .map((origin) => `<link rel="preconnect" href="${origin}" crossorigin="anonymous" />`)
+    .join("\n    ");
+  return {
+    name: "straye-convex-preconnect",
+    transformIndexHtml: (html) => html.replace("<!-- convex-preconnect -->", links),
+  };
+}
+
+export default defineConfig(({ mode }) => ({
   plugins: [
     // File routes in src/routes, generated into src/routeTree.gen.ts. Each route's component is split into a chunk of
     // its own, as TanStack Start did, and the editor is a further lazy chunk (src/editor/load-editor.ts).
@@ -86,7 +116,11 @@ export default defineConfig({
     tailwindcss(),
     viteReact(),
     themeBoot(),
+    convexPreconnect(mode),
+    routePreload(),
+    serviceWorker(BUILD_ID),
   ],
+  define: { "import.meta.env.VITE_STRAYE_BUILD": JSON.stringify(BUILD_ID) },
   // Yjs checks its own identity at import time, so a second copy (a nested install, or a dep that Vite discovers
   // mid-session and re-bundles) breaks the doc with "Yjs was already imported". Pin one copy everywhere.
   resolve: {
@@ -107,4 +141,4 @@ export default defineConfig({
     watch: { ignored: ["**/.claude/**", "**/.convex-tmp/**"] },
   },
   preview: { port: 5174, strictPort: true },
-});
+}));

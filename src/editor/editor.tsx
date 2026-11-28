@@ -232,7 +232,10 @@ export function Editor({
     },
     [room, convex],
   );
-  const flushThumbnail = useThumbnails(store, uploadThumbnail, staleThumbnail, thumbnailUrl);
+  const requestServerThumbnail = useCallback(async () => {
+    await convex.mutation(api.thumbnailWork.request, { pass: (await room.pass()).token });
+  }, [room, convex]);
+  const flushThumbnail = useThumbnails(store, uploadThumbnail, staleThumbnail, thumbnailUrl, requestServerThumbnail);
 
   useShortcuts(active, interactions, collab);
   useTouchGestures(active, phone);

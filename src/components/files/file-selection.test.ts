@@ -14,7 +14,9 @@ vi.mock("../signed-in", () => ({
   useMe: () => ({ role: mocks.role }),
   canEdit: (me: { role: string }) => me.role !== "viewer",
 }));
-vi.mock("convex/react", () => ({ useMutation: () => mocks.move }));
+vi.mock("convex/react", () => ({
+  useMutation: () => Object.assign(mocks.move, { withOptimisticUpdate: () => mocks.move }),
+}));
 vi.mock("convex-helpers/react/cache/hooks", () => ({ useQuery: () => [] }));
 vi.mock("@straye/ui", async (original) => ({ ...(await original<object>()), useToast: () => mocks.notify }));
 

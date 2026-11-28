@@ -136,11 +136,10 @@ export class Presence {
   }
 
   private visibleWorld() {
-    const element = this.store.viewport;
-    if (!element) return null;
+    if (!this.store.viewport) return null;
     const { x, y, zoom } = this.store.view.camera;
-    const width = element.clientWidth;
-    const height = element.clientHeight;
+    // Kept by the canvas as it resizes: reading clientWidth here, on every store change, forced a layout mid-frame.
+    const { width, height } = this.store.viewportSize;
     if (!width || !height) return null;
     const round = (value: number) => Math.round(value * 10) / 10;
     return { x: round(-x / zoom), y: round(-y / zoom), width: round(width / zoom), height: round(height / zoom) };

@@ -1,4 +1,5 @@
-import { type CSSProperties, useEffect, useMemo, useRef } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { MARKS, markPaintOnce } from "~/lib/perf";
 import { CommentsLayer } from "../comments/layer";
 import { openCanvasMenu } from "../panels/layer-menu";
 import { useEditor, useTokens, useView } from "../store";
@@ -37,12 +38,26 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     // Web fonts finishing their load change text sizes without a doc change.
     const onFonts = () => store.set((view) => ({ layoutTick: view.layoutTick + 1 }));
     document.fonts?.addEventListener?.("loadingdone", onFonts);
-    const resize = new ResizeObserver(onFonts);
+    // The viewport's size decides which artboards are mounted (board-plan.ts); read here, never per frame.
+    const measureViewport = () => {
+      // The panels around the canvas only move it by resizing it (or the window), so its corner is read again then.
+      store.viewportMoved();
+      const { width, height } = store.viewportSize;
+      if (width === element.clientWidth && height === element.clientHeight) return;
+      store.viewportSize = { width: element.clientWidth, height: element.clientHeight };
+      store.mountsChanged();
+    };
+    measureViewport();
+    const resize = new ResizeObserver(() => {
+      measureViewport();
+      onFonts();
+    });
     resize.observe(element);
     // So do images loading inside layers that hug their content; a page of them bumps the layout once a frame.
     let imageFrame = 0;
     const onImage = (event: Event) => {
-      if (!(event.target instanceof HTMLImageElement) || imageFrame) return;
+      // An artboard's own picture (low zoom) is drawn at its box: loading it moves nothing.
+      if (!(event.target instanceof HTMLImageElement) || event.target.dataset.boardPicture || imageFrame) return;
       imageFrame = requestAnimationFrame(() => {
         imageFrame = 0;
         onFonts();
@@ -52,8 +67,14 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     // A settings toggle saves a moment later; a reload in that moment still keeps it.
     const onHide = () => store.flushSettings();
     window.addEventListener("pagehide", onHide);
+    const onWindow = () => store.viewportMoved();
+    window.addEventListener("resize", onWindow);
+    window.addEventListener("scroll", onWindow, true);
     return () => {
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("resize", onWindow);
+      window.removeEventListener("scroll", onWindow, true);
+      store.viewportMoved();
       store.flushSettings();
       cancelAnimationFrame(imageFrame);
       element.removeEventListener("load", onImage, true);
@@ -85,6 +106,24 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
       if (settle) clearTimeout(settle);
     };
   }, [store]);
+
+  // The first frame that paints a layer of the open page (lib/perf.ts MARKS.canvasFirstPaint): what the perf suite
+  // times a file's opening by.
+  useLayoutEffect(() => {
+    const element = world.current;
+    if (!element) return;
+    const painted = () => {
+      if (!element.querySelector("[data-node-id]")) return false;
+      markPaintOnce(MARKS.canvasFirstPaint);
+      return true;
+    };
+    if (painted()) return;
+    const observer = new MutationObserver(() => {
+      if (painted()) observer.disconnect();
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
 
   // Tokens are CSS variables on the world, with the light or dark value the preview asks for.
   const worldStyle = useMemo(() => {

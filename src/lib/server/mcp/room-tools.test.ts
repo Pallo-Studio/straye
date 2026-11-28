@@ -1,6 +1,10 @@
 import { CanvasDoc } from "@straye/doc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+
+/** Tests that fill a page up to its layer limit: thousands of layers, slow on a busy machine. */
+const FILL_TIMEOUT_MS = 30_000;
+
 import {
   commentContext,
   inertStyles,
@@ -757,20 +761,24 @@ describe("a room near its memory limit", () => {
     });
   }
 
-  it("refuses tools that add layers past the limit, saying what to do instead", async () => {
-    const { ydoc, doc, board } = setup();
-    fill(ydoc, ROOM_LAYER_LIMIT);
-    for (const [tool, args] of [
-      ["write_html", { html: "<div>more</div>", targetNodeId: board, mode: "insert-children" }],
-      ["create_artboard", { name: "Another" }],
-      ["duplicate_nodes", { nodes: [{ id: board }] }],
-    ] as const) {
-      const refused = await run(doc, tool, args);
-      expect(refused.isError).toBe(true);
-      expect(refused.text).toMatch(/holds 12,000 layers.*another page \(create_page\)/);
-    }
-    expect(doc.nodesMap.size).toBe(ROOM_LAYER_LIMIT);
-  });
+  it(
+    "refuses tools that add layers past the limit, saying what to do instead",
+    async () => {
+      const { ydoc, doc, board } = setup();
+      fill(ydoc, ROOM_LAYER_LIMIT);
+      for (const [tool, args] of [
+        ["write_html", { html: "<div>more</div>", targetNodeId: board, mode: "insert-children" }],
+        ["create_artboard", { name: "Another" }],
+        ["duplicate_nodes", { nodes: [{ id: board }] }],
+      ] as const) {
+        const refused = await run(doc, tool, args);
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toMatch(/holds 12,000 layers.*another page \(create_page\)/);
+      }
+      expect(doc.nodesMap.size).toBe(ROOM_LAYER_LIMIT);
+    },
+    FILL_TIMEOUT_MS,
+  );
 
   it("still lets the agent read, restyle and delete, so it can make room", async () => {
     const { ydoc, doc, board } = setup();
@@ -782,17 +790,21 @@ describe("a room near its memory limit", () => {
     expect((await run(doc, "delete_nodes", { nodeIds: [board] })).isError).toBe(false);
   });
 
-  it("takes new layers below the limit", async () => {
-    const { ydoc, doc, board } = setup();
-    fill(ydoc, ROOM_LAYER_LIMIT - 10);
-    const wrote = await run(doc, "write_html", {
-      html: "<div>fits</div>",
-      targetNodeId: board,
-      mode: "insert-children",
-    });
-    expect(wrote.isError).toBe(false);
-    expect(roomFull(doc)).toBeNull();
-  });
+  it(
+    "takes new layers below the limit",
+    async () => {
+      const { ydoc, doc, board } = setup();
+      fill(ydoc, ROOM_LAYER_LIMIT - 10);
+      const wrote = await run(doc, "write_html", {
+        html: "<div>fits</div>",
+        targetNodeId: board,
+        mode: "insert-children",
+      });
+      expect(wrote.isError).toBe(false);
+      expect(roomFull(doc)).toBeNull();
+    },
+    FILL_TIMEOUT_MS,
+  );
 
   it("names a page or a file by the room it is", () => {
     expect(roomFull({ nodesMap: { size: ROOM_LAYER_LIMIT }, pageId: "p1" })).toMatch(/^This page/);

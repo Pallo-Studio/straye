@@ -1,14 +1,15 @@
 import { useToast } from "@straye/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useConvex, useMutation } from "convex/react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Skeleton } from "~/components/empty-state";
+import * as optimistic from "~/components/files/optimistic";
 import { canEdit, isGuest, type Me, SignedIn, useMe } from "~/components/signed-in";
 import { type EditorComponent, LazyEditor, loadEditor, loadedEditor } from "~/editor/load-editor";
 import { FileHeader } from "~/editor/panels/file-header";
 import { isOpen, type Room, useRoom } from "~/editor/room";
-import { primeRoomPass } from "~/editor/room-pass";
+import { primeRoomPass, scheduleWarm } from "~/editor/room-pass";
 import { thumbnailStale } from "~/editor/thumbnail-stale";
 import { errorMessage } from "~/lib/format";
 import { useLiveReady, useQuery } from "~/lib/live";
@@ -16,6 +17,7 @@ import { portraitFor } from "~/lib/people";
 import { hasMod } from "~/lib/platform";
 import { prefetchLive } from "~/lib/prefetch";
 import { adoptLiveSession, requireSession } from "~/lib/session";
+import type { SyncClient } from "~/lib/sync/convex-connect";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { FileView } from "../../convex/files";
@@ -30,12 +32,22 @@ export const Route = createFileRoute("/file/$fileId")({
   // Everything the editor waits on starts here, side by side (hovering a file's card or row preloads this route, and
   // a click runs it): the editor's code, the file and the room pass start loading at once, so the header shows the
   // file's name the moment it opens and the room connects without first asking Convex for a pass.
-  loader: ({ context, params }) => {
+  loader: ({ context, params, preload }) => {
     const fileId = params.fileId as Id<"files">;
     if (context.me.team.paused) return;
     void loadEditor();
-    primeRoomPass(fileId, () => context.convexQueryClient.convexClient.action(api.rooms.token, { fileId }));
+    const convex = context.convexQueryClient.convexClient;
+    const mint = () => convex.action(api.rooms.token, { fileId });
+    primeRoomPass(fileId, mint);
     prefetchLive(context.queryClient, api.files.get, { fileId });
+    // Hovered, not opened: once the pointer rests, fetch the file's shell and first page too, so the click shows
+    // the design from memory (editor/warm-file.ts, loaded with the editor's code).
+    if (preload)
+      scheduleWarm(fileId, () => {
+        void import("~/editor/warm-file").then(({ warmFile }) =>
+          warmFile(fileId, convex as unknown as SyncClient, mint),
+        );
+      });
   },
   head: () => ({ meta: [{ title: "Straye" }] }),
   pendingComponent: () => <Loading />,
@@ -108,9 +120,25 @@ function backTarget(file: FileView | null | undefined) {
     : ({ to: "/" } as const);
 }
 
+/**
+ * The file as a list the dashboard showed it in has it (kept from the last visit, lib/query-persist.ts), for the
+ * editor to open with before its own lookup has answered over the socket. The lookup replaces it as soon as it does.
+ */
+function listedFile(queryClient: QueryClient, fileId: Id<"files">): FileView | undefined {
+  for (const name of ["files:recents", "files:inFolder", "files:search", "files:archived"]) {
+    for (const [, files] of queryClient.getQueriesData<FileView[]>({ queryKey: ["convexQuery", name] })) {
+      const file = files?.find((row) => row._id === fileId);
+      if (file) return file;
+    }
+  }
+  return undefined;
+}
+
 function FileEditor({ fileId, switching }: { fileId: Id<"files">; switching: boolean }) {
   const me = useMe();
-  const file = useQuery(api.files.get, { fileId });
+  const queryClient = useQueryClient();
+  const looked = useQuery(api.files.get, { fileId });
+  const file = looked === undefined ? listedFile(queryClient, fileId) : looked;
   // The room starts with the file lookup, not after it: the local copy in IndexedDB, the room pass and the socket
   // all load while the file is found, so a file opened before paints as soon as its name is known. A file that
   // isn't there gets its pass refused ("no longer exists"), which stops the room trying.
@@ -229,7 +257,9 @@ function LiveFile({
 
 /** The file's name as a field in the editor's header: Enter or leaving it saves, Escape keeps the old name. */
 function RenameFile({ file, onDone }: { file: FileView; onDone: () => void }) {
-  const rename = useMutation(api.files.rename);
+  const renameNow = useMutation(api.files.rename);
+  // The header, the dashboard's lists and favorites show the new name at once.
+  const rename = useMemo(() => renameNow.withOptimisticUpdate(optimistic.renameFile), [renameNow]);
   const toast = useToast();
   const done = useRef(false);
   const finish = (value: string | null) => {

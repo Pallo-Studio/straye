@@ -1,9 +1,10 @@
 import { Button } from "@straye/ui";
 import { createFileRoute } from "@tanstack/react-router";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { AuthFrame, FormError } from "~/components/auth-frame";
 import { authClient } from "~/lib/auth-client";
+import { useConvexAuth } from "~/lib/convex-auth";
 import { pendingOAuthQuery } from "~/lib/oauth-query";
 import { loadSession } from "~/lib/session";
 import { api } from "../../convex/_generated/api";

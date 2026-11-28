@@ -67,10 +67,20 @@ const names = (files: FileView[]) => {
 export function FileActionsProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const notify = useToast();
-  const createFile = useMutation(api.files.create);
-  const duplicateFiles = useMutation(api.files.duplicate);
-  const unarchiveFiles = useMutation(api.files.unarchive);
-  // These show their result in the tab at once (optimistic.ts) and the server's answer replaces it.
+  // Every action shows its result in the tab at once (optimistic.ts) and the server's answer replaces it; a refusal
+  // puts things back as they were and says why.
+  const createFileNow = useMutation(api.files.create);
+  const duplicateFilesNow = useMutation(api.files.duplicate);
+  const unarchiveFilesNow = useMutation(api.files.unarchive);
+  const createFile = useMemo(() => createFileNow.withOptimisticUpdate(optimistic.createFile), [createFileNow]);
+  const duplicateFiles = useMemo(
+    () => duplicateFilesNow.withOptimisticUpdate(optimistic.duplicateFiles),
+    [duplicateFilesNow],
+  );
+  const unarchiveFiles = useMemo(
+    () => unarchiveFilesNow.withOptimisticUpdate(optimistic.unarchiveFiles),
+    [unarchiveFilesNow],
+  );
   const renameFileNow = useMutation(api.files.rename);
   const toggleFavoriteNow = useMutation(api.favorites.toggle);
   const moveFilesNow = useMutation(api.files.move);
@@ -84,10 +94,14 @@ export function FileActionsProvider({ children }: { children: ReactNode }) {
   const moveFiles = useMemo(() => moveFilesNow.withOptimisticUpdate(optimistic.moveFiles), [moveFilesNow]);
   const archiveFiles = useMemo(() => archiveFilesNow.withOptimisticUpdate(optimistic.archiveFiles), [archiveFilesNow]);
   const removeFiles = useMemo(() => removeFilesNow.withOptimisticUpdate(optimistic.removeFiles), [removeFilesNow]);
-  const createFolder = useMutation(api.folders.create);
-  const renameFolder = useMutation(api.folders.rename);
-  const removeFolder = useMutation(api.folders.remove);
-  const moveFolder = useMutation(api.folders.move);
+  const createFolderNow = useMutation(api.folders.create);
+  const renameFolderNow = useMutation(api.folders.rename);
+  const removeFolderNow = useMutation(api.folders.remove);
+  const moveFolderNow = useMutation(api.folders.move);
+  const createFolder = useMemo(() => createFolderNow.withOptimisticUpdate(optimistic.createFolder), [createFolderNow]);
+  const renameFolder = useMemo(() => renameFolderNow.withOptimisticUpdate(optimistic.renameFolder), [renameFolderNow]);
+  const removeFolder = useMemo(() => removeFolderNow.withOptimisticUpdate(optimistic.removeFolder), [removeFolderNow]);
+  const moveFolder = useMemo(() => moveFolderNow.withOptimisticUpdate(optimistic.moveFolder), [moveFolderNow]);
 
   const [renaming, setRenaming] = useState<
     { kind: "file"; file: FileView } | { kind: "folder"; folder: FolderView } | null
@@ -111,8 +125,13 @@ export function FileActionsProvider({ children }: { children: ReactNode }) {
         fail,
       );
     return {
-      open: (file) => void navigate({ to: "/file/$fileId", params: { fileId: file._id } }),
-      openInNewTab: (file) => window.open(`/file/${file._id}`, "_blank", "noopener"),
+      // A file still being made (a placeholder, optimistic.ts) opens once the server has it.
+      open: (file) => {
+        if (!optimistic.isPending(file._id)) void navigate({ to: "/file/$fileId", params: { fileId: file._id } });
+      },
+      openInNewTab: (file) => {
+        if (!optimistic.isPending(file._id)) window.open(`/file/${file._id}`, "_blank", "noopener");
+      },
       copyLink: (file) =>
         void navigator.clipboard.writeText(fileUrl(file._id)).then(
           () =>

@@ -14,3 +14,8 @@ dist
 .convex-tmp
 .gstack
 .convex
+# The perf suite (perf/): its seed and session, Playwright's output, and the latest results.
+perf/.cache
+perf/test-results
+playwright-report
+perf-results.json

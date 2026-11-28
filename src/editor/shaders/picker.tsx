@@ -4,6 +4,7 @@ import { Tooltip } from "@straye/ui";
 import { useEffect, useMemo, useState } from "react";
 import { focusOnMount } from "../panels/controls";
 import { type EditorStore, useEditor, useView } from "../store";
+import { useShaderLibrary } from "./library";
 import { ShaderPreview } from "./shader-editor";
 
 // The Shaders picker (09 Shaders, "Shaders picker"; the S key): every shader by group with a still
@@ -91,6 +92,8 @@ export function ShadersButton() {
   const readOnly = useView((view) => view.readOnly);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // The list is the library's: asked for when the picker opens, listed once it is here.
+  useShaderLibrary(open);
   useEffect(() => {
     const show = () => setOpen(true);
     window.addEventListener(OPEN_SHADERS, show);

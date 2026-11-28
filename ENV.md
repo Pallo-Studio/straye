@@ -88,6 +88,41 @@ VITE_CONVEX_URL=https://<prod>.convex.cloud VITE_CONVEX_SITE_URL=https://api.str
 Locally, `bunx wrangler dev -c deploy/cloudflare/wrangler.jsonc --port 5177 --var CONVEX_URL:<VITE_CONVEX_URL>`
 serves a build the way production does, share previews included.
 
+## Load performance
+
+A repeat open paints from the browser before the network answers; Convex then brings it up to date.
+
+- **Service worker** (`scripts/service-worker.ts` writes `dist/sw.js` at build time; `src/lib/service-worker.ts`
+  registers it once the first load is idle, and never in `bun run dev`, which unregisters any left on the origin).
+  Hashed `/assets/*` are cache-first forever (fetched at install, except files over 1 MB, which are kept on first
+  use); page loads get the cached `index.html` at once and the network copy replaces it for the next load, so a new
+  deploy shows on the load after. Convex and the asset origin are not touched. `/sw.js` is served `no-cache`
+  (`public/_headers`).
+- **Boot before React** (`src/boot.ts`, the first import of `main.tsx`): makes the Convex client and signs its socket in
+  with the Convex token Better Auth stored (`lib/stored-auth.ts`, `lib/convex-auth.ts`), so the handshake overlaps the
+  rest of the bundle evaluating. `useConvexAuth` comes from `~/lib/convex-auth`, not `convex/react`.
+- **Cached session**: the last `auth.me` is kept in localStorage (`straye:session`), tagged with the Better Auth
+  session it was read under (`lib/session-snapshot.ts`). Route checks pass from it at once; it is verified in the
+  background, and a session that is gone or changed re-runs the route checks (sign-in, or the new team).
+- **Persisted queries**: the dashboard's and sidebar's Convex queries (`PERSISTED` in `lib/query-persist.ts`) are kept
+  in IndexedDB (`straye-query-cache`), busted by build id + user + team, deleted on sign-out. `index.html` starts
+  reading them while the bundle loads; the first render waits for them (200 ms at most).
+- **Preloads**: `index.html` preconnects to `VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL`, and when a session is
+  stored, modulepreloads the chunks of the page being opened (`scripts/route-preload.ts`): the dashboard's routes, or
+  the file route and the editor.
+- **Files**: hovering a file card warms the editor chunk, the room pass, and after 120 ms the file's shell and first
+  page (`src/editor/warm-file.ts`), which the room opens from. A doc's connection loads from Convex and IndexedDB side by
+  side and sends offline edits once both are in (`lib/sync/convex-connect.ts`).
+
+Performance marks (`performance.getEntriesByName(name, "mark")`, `src/lib/perf.ts`), each set once per page load:
+
+| Mark | When |
+|---|---|
+| `straye:boot` | `src/boot.ts` starts running |
+| `straye:cache-restored` | the persisted queries are back in memory (or there were none) |
+| `straye:dashboard-grid-painted` | the frame Recents or Files first paints with files in it (`detail.files`: how many) |
+| `straye:canvas-first-paint` | the frame the editor's canvas first paints a layer of the open page |
+
 ## Files and email
 
 Everything people upload and every email goes through Convex.

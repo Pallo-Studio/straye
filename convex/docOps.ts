@@ -9,6 +9,7 @@ import {
   type PageSnapshot,
   ShellDoc,
 } from "@straye/doc";
+import { installDocEngines } from "@straye/doc/engines";
 import { ConvexError, v } from "convex/values";
 import { ToolError } from "../src/lib/server/mcp/results";
 import { type McpRoomCall, type RenderFont, renderRoomHtml } from "../src/lib/server/mcp/room-rpc";
@@ -44,6 +45,9 @@ import { publicFunction } from "./lib/access";
 import { blobStore } from "./lib/blobStore";
 import { type LoadedDoc, loadDoc, saveDocs } from "./lib/docLoad";
 import { SHELL } from "./lib/syncAccess";
+
+// Booleans (paper.js) and shader fills load up front here; the editor loads them only when a file needs them.
+installDocEngines();
 
 // What the MCP server (src/lib/server/paged-host.ts) and the editor ask of a file's docs on the server, in Node:
 // each operation loads the docs it needs from Convex (lib/docLoad.ts), runs the same pure functions the rooms ran

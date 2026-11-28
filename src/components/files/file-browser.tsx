@@ -28,11 +28,13 @@ import {
   createdByColumn,
   FileCard,
   FileGrid,
+  FileMenuArea,
   FileRow,
   FolderTile,
   FolderTiles,
   ListHeader,
   lastEditedColumn,
+  useFilesPaintedMark,
 } from "./file-views";
 import { BatchBar, NewFileButton, Page, PageHeader, useView, ViewToggle } from "./page-bits";
 import { ProjectIcon } from "./project-icon";
@@ -89,6 +91,7 @@ export function FileBrowser({ folderId }: { folderId?: Id<"folders"> }) {
   const [sharing, setSharing] = useState(false);
 
   const sorted = useMemo(() => sortFiles(files ?? [], sort, order), [files, sort, order]);
+  useFilesPaintedMark(files?.length);
   const children = useMemo(
     () =>
       (folders ?? [])
@@ -282,34 +285,38 @@ export function FileBrowser({ folderId }: { folderId?: Id<"folders"> }) {
           action={editable ? <NewFileButton onClick={() => actions.create(folderId)} /> : undefined}
         />
       ) : sorted.length === 0 ? null : view === "list" ? (
-        <div className="flex flex-col">
-          <ListHeader columns={columns} selectable={editable} />
-          {sorted.map((file) => (
-            <FileRow
-              key={file._id}
-              file={file}
-              columns={columns}
-              selected={selected.has(file._id)}
-              onPick={pick}
-              onOpen={actions.open}
-              onToggle={editable ? toggle : undefined}
-              selection={picked}
-            />
-          ))}
-        </div>
+        <FileMenuArea>
+          <div className="flex flex-col">
+            <ListHeader columns={columns} selectable={editable} />
+            {sorted.map((file) => (
+              <FileRow
+                key={file._id}
+                file={file}
+                columns={columns}
+                selected={selected.has(file._id)}
+                onPick={pick}
+                onOpen={actions.open}
+                onToggle={editable ? toggle : undefined}
+                selection={picked}
+              />
+            ))}
+          </div>
+        </FileMenuArea>
       ) : (
-        <FileGrid>
-          {sorted.map((file) => (
-            <FileCard
-              key={file._id}
-              file={file}
-              selected={selected.has(file._id)}
-              onPick={pick}
-              onOpen={actions.open}
-              selection={picked}
-            />
-          ))}
-        </FileGrid>
+        <FileMenuArea>
+          <FileGrid>
+            {sorted.map((file) => (
+              <FileCard
+                key={file._id}
+                file={file}
+                selected={selected.has(file._id)}
+                onPick={pick}
+                onOpen={actions.open}
+                selection={picked}
+              />
+            ))}
+          </FileGrid>
+        </FileMenuArea>
       )}
 
       <BatchBar

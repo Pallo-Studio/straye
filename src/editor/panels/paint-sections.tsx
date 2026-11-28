@@ -3,6 +3,7 @@ import { type CanvasDoc, type NodeData, newShaderFill, px, type ShaderFill, type
 import { useRef, useState } from "react";
 import { formatColor, parseColor } from "../color";
 import { CornersIcon, MinusIcon, PlusIcon, TokensIcon } from "../icons";
+import { withShaderLibrary } from "../shaders/library";
 import { ShaderRow } from "../shaders/shader-editor";
 import { useVideoPicker, VideoRow } from "../video-fill/video-row";
 import { ColorField, useResolve } from "./color-picker";
@@ -180,31 +181,35 @@ export function FillSection() {
         }
         if (current === "video") {
           // From a video to another fill: the video goes, the new fill takes its place.
-          store.edit((doc) => {
-            const ids = nodes.map((node) => node.id);
-            doc.setVideo(ids, null);
-            if (type === "solid" && !solid) doc.updateStyles(ids, { backgroundColor: "#D9D9D9" });
-            if (type === "shader") doc.setShader(ids, placed(newShaderFill("mesh-gradient"), videoPosition));
-            if (type === "gradient") {
-              const gradient: Gradient = {
-                kind: "linear",
-                angle: 180,
-                stops: [
-                  { color: "#FFFFFF", at: 0 },
-                  { color: "#000000", at: 100 },
-                ],
-              };
-              const at = Math.min(videoPosition, layers.length);
-              doc.updateStyles(ids, {
-                backgroundImage: formatLayers([
-                  ...layers.slice(0, at),
-                  { kind: "gradient", gradient, raw: formatGradient(gradient) },
-                  ...layers.slice(at),
-                ]),
-              });
-              shiftMedia(doc, ids, at, 1, "video");
-            }
-          });
+          withShaderLibrary(
+            () =>
+              store.edit((doc) => {
+                const ids = nodes.map((node) => node.id);
+                doc.setVideo(ids, null);
+                if (type === "solid" && !solid) doc.updateStyles(ids, { backgroundColor: "#D9D9D9" });
+                if (type === "shader") doc.setShader(ids, placed(newShaderFill("mesh-gradient"), videoPosition));
+                if (type === "gradient") {
+                  const gradient: Gradient = {
+                    kind: "linear",
+                    angle: 180,
+                    stops: [
+                      { color: "#FFFFFF", at: 0 },
+                      { color: "#000000", at: 100 },
+                    ],
+                  };
+                  const at = Math.min(videoPosition, layers.length);
+                  doc.updateStyles(ids, {
+                    backgroundImage: formatLayers([
+                      ...layers.slice(0, at),
+                      { kind: "gradient", gradient, raw: formatGradient(gradient) },
+                      ...layers.slice(at),
+                    ]),
+                  });
+                  shiftMedia(doc, ids, at, 1, "video");
+                }
+              }),
+            type === "shader",
+          );
           if (type === "image") fileInput.current?.click();
           return;
         }
@@ -212,15 +217,17 @@ export function FillSection() {
           // In the converted fill's place: under the layers above it (a solid sits under every layer), and over a
           // video right under that fill, which then shares its place.
           const at = current === "solid" ? layers.length : (layerIndex ?? 0);
-          const fill = overVideo(placed(newShaderFill("mesh-gradient"), at), !!videoFill && videoPosition === at + 1);
-          store.edit((doc) => {
-            const ids = nodes.map((node) => node.id);
-            doc.setShader(ids, fill);
-            if (current === "solid") doc.updateStyles(ids, { backgroundColor: null });
-            else if (layerIndex !== undefined) {
-              doc.updateStyles(ids, { backgroundImage: formatLayers(layers.filter((_, i) => i !== layerIndex)) });
-              shiftMedia(doc, ids, layerIndex, -1, "shader");
-            }
+          withShaderLibrary(() => {
+            const fill = overVideo(placed(newShaderFill("mesh-gradient"), at), !!videoFill && videoPosition === at + 1);
+            store.edit((doc) => {
+              const ids = nodes.map((node) => node.id);
+              doc.setShader(ids, fill);
+              if (current === "solid") doc.updateStyles(ids, { backgroundColor: null });
+              else if (layerIndex !== undefined) {
+                doc.updateStyles(ids, { backgroundImage: formatLayers(layers.filter((_, i) => i !== layerIndex)) });
+                shiftMedia(doc, ids, layerIndex, -1, "shader");
+              }
+            });
           });
           return;
         }

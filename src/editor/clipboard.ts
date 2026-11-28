@@ -1,4 +1,4 @@
-import { escapeAttr, htmlToSpecs, type NodeSpec, px, type StyleInput, toHtml } from "@straye/doc";
+import { escapeAttr, htmlToSpecs, loadShaderLibrary, type NodeSpec, px, type StyleInput, toHtml } from "@straye/doc";
 import { zoomToSelection } from "./actions";
 import { contentOrigin, flexDrop, frameAt } from "./canvas/layout";
 import { FigmaPasteError, hasFigmaPayload } from "./figma/marker";
@@ -149,6 +149,8 @@ export async function pasteContent(store: EditorStore, content: ClipboardContent
 
 /** The clipboard as node specs: the controller's own nodes, else Figma's, else images (uploaded), else HTML, else text. */
 async function readSpecs(store: EditorStore, content: ClipboardContent): Promise<NodeSpec[]> {
+  // Shader fills in pasted HTML are checked against the shader library, which loads on first need.
+  if (content.html.includes("data-shader") || content.text.includes("data-shader")) await loadShaderLibrary();
   const own = content.html ? readOwnSpecs(content.html) : null;
   if (own) return own;
   const figma = hasFigmaPayload(content.html);

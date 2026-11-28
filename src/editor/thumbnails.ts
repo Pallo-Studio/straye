@@ -1,12 +1,5 @@
 import { useEffect, useRef } from "react";
-import {
-  fitExtent,
-  pageExtent,
-  type Rect,
-  THUMBNAIL_BOX,
-  THUMBNAIL_DENSITY,
-  thumbnailNodes,
-} from "~/lib/page-thumbnail";
+import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY, thumbnailNodes } from "~/lib/page-thumbnail";
 import { freezeShaderLayers } from "./shaders/scheduler";
 import type { EditorStore } from "./store";
 import { freezeVideoLayers } from "./video-fill/freeze";
@@ -17,54 +10,61 @@ import { freezeVideoLayers } from "./video-fill/freeze";
 
 const QUIET_MS = 8_000;
 const MIN_GAP_MS = 60_000;
+/**
+ * Above this many layers on the first page, the card is drawn on the server (convex/thumbnailWork.ts request)
+ * instead: copying a page that size in the browser takes seconds of main-thread work and stalls the canvas.
+ */
+export const SERVER_DRAWN_LAYERS = 1_500;
+
+/** How many layers the first page holds, from its meta in the shell (published by the server). */
+function firstPageLayers(store: EditorStore): number {
+  const [firstPage] = store.pages();
+  return (firstPage && store.shell?.pageMeta(firstPage.id)?.nodeCount) || 0;
+}
 
 export { thumbnailStale } from "./thumbnail-stale";
 
-/** The first page's visible top-level nodes as they sit on the canvas, in stacking order. Null when it isn't open. */
-function firstPageNodes(store: EditorStore): { pageId: string; nodes: { element: HTMLElement; rect: Rect }[] } | null {
+/** The first page's visible top-level nodes, in stacking order. Null when it isn't open. */
+function firstPageIds(store: EditorStore): { pageId: string; ids: string[] } | null {
   const [firstPage] = store.pages();
   if (!firstPage || store.view.pageId !== firstPage.id) return null;
-  const zoom = store.view.camera.zoom || 1;
-  const nodes: { element: HTMLElement; rect: Rect }[] = [];
-  let world: DOMRect | null = null;
-  for (const id of store.childIds(null, firstPage.id)) {
-    if (store.node(id)?.hidden) continue;
-    const element = store.elements.get(id);
-    if (!element?.isConnected) return null;
-    world ??= element.closest<HTMLElement>("[data-world]")?.getBoundingClientRect() ?? null;
-    if (!world) return null;
-    // Measured on screen, so rotation and auto sizes count, then taken back to canvas pixels.
-    const box = element.getBoundingClientRect();
-    nodes.push({
-      element,
-      rect: {
-        x: (box.left - world.left) / zoom,
-        y: (box.top - world.top) / zoom,
-        width: box.width / zoom,
-        height: box.height / zoom,
-      },
-    });
-  }
-  return { pageId: firstPage.id, nodes };
+  return { pageId: firstPage.id, ids: store.childIds(null, firstPage.id).filter((id) => !store.node(id)?.hidden) };
 }
 
 /**
  * Draws the first page as the dashboard card shows it: every visible top-level node in its place, the group fit to
  * THUMBNAIL_BOX and centred, on the page's background (transparent for the canvas colour). Null when the page is
  * empty or not open.
+ *
+ * Artboards off screen aren't mounted (canvas/board-plan.ts). Ones whose box only the DOM knows are mounted first to
+ * be measured; the ones drawn are mounted a few at a time, copied, and let go again, so drawing a thumbnail of a big
+ * page never mounts every layer of it at once.
  */
 export async function renderPageThumbnail(store: EditorStore): Promise<Blob | null> {
-  const page = firstPageNodes(store);
-  if (!page) return null;
-  const extent = pageExtent(page.nodes.map((node) => node.rect));
+  const page = firstPageIds(store);
+  if (!page?.ids.length) return null;
+  const unknown = page.ids.filter((id) => !store.rect(id));
+  for (let at = 0; at < unknown.length; at += MOUNT_BATCH) {
+    const release = await store.mounted(unknown.slice(at, at + MOUNT_BATCH));
+    // Measured while mounted; the layout cache keeps the box once it is read.
+    for (const id of unknown.slice(at, at + MOUNT_BATCH)) store.rect(id);
+    release();
+  }
+  // Boxes in world units, so rotation and auto sizes count as they are drawn.
+  const nodes = page.ids.flatMap((id) => {
+    const rect = store.rect(id);
+    return rect ? [{ id, rect }] : [];
+  });
+  if (nodes.length !== page.ids.length) return null;
+  const extent = pageExtent(nodes.map((node) => node.rect));
   if (!extent) return null;
+  const drawn = thumbnailNodes(nodes.map((node) => ({ ...node, area: node.rect.width * node.rect.height })));
   const fit = fitExtent(extent);
-  const drawn = thumbnailNodes(page.nodes.map((node) => ({ ...node, area: node.rect.width * node.rect.height })));
   const [{ domToBlob }] = await Promise.all([import("modern-screenshot"), document.fonts?.ready]);
 
   // Draw copies outside the canvas, in a world of their own that carries the canvas world's tokens and base type
   // but the thumbnail's transform. Top-level nodes are absolutely placed, so each copy keeps its place.
-  const source = drawn[0]?.element.closest<HTMLElement>("[data-world]");
+  const source = store.viewport?.querySelector<HTMLElement>("[data-world]");
   const background = store.pages().find((candidate) => candidate.id === page.pageId)?.background ?? "";
   const host = document.createElement("div");
   host.style.cssText = `position: fixed; left: -100000px; top: 0; width: ${THUMBNAIL_BOX.width}px; height: ${THUMBNAIL_BOX.height}px; overflow: hidden; pointer-events: none; background: ${background || "transparent"};`;
@@ -75,19 +75,29 @@ export async function renderPageThumbnail(store: EditorStore): Promise<Blob | nu
   world.style.top = "0";
   world.style.transformOrigin = "0 0";
   world.style.transform = `translate(${fit.x}px, ${fit.y}px) scale(${fit.scale})`;
-  const copies = drawn.map((node) => ({ original: node.element, copy: node.element.cloneNode(true) as HTMLElement }));
-  for (const { copy } of copies) world.appendChild(copy);
   host.appendChild(world);
   document.body.appendChild(host);
   try {
-    // A cloned canvas comes out blank: shader fills are drawn again, at the size they take in the picture.
-    await Promise.all(
-      copies.map(({ original, copy }) => freezeShaderLayers(original, copy, fit.scale * THUMBNAIL_DENSITY)),
-    );
-    // Video fills draw their poster (video-fill/freeze.ts).
-    await Promise.all(
-      copies.map(({ original, copy }) => freezeVideoLayers(original, copy, fit.scale * THUMBNAIL_DENSITY)),
-    );
+    for (let at = 0; at < drawn.length; at += MOUNT_BATCH) {
+      const batch = drawn.slice(at, at + MOUNT_BATCH);
+      const release = await store.mounted(batch.map((node) => node.id));
+      try {
+        for (const node of batch) {
+          const original = store.elements.get(node.id);
+          if (!original?.isConnected) return null;
+          const copy = original.cloneNode(true) as HTMLElement;
+          // Clipping artboards skip drawing off screen (content-visibility); this copy is off screen and must draw.
+          copy.style.contentVisibility = "visible";
+          world.appendChild(copy);
+          // A cloned canvas comes out blank: shader fills are drawn again, at the size they take in the picture.
+          await freezeShaderLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
+          // Video fills draw their poster (video-fill/freeze.ts).
+          await freezeVideoLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
+        }
+      } finally {
+        release();
+      }
+    }
     const blob = await domToBlob(host, {
       width: THUMBNAIL_BOX.width,
       height: THUMBNAIL_BOX.height,
@@ -102,6 +112,9 @@ export async function renderPageThumbnail(store: EditorStore): Promise<Blob | nu
     host.remove();
   }
 }
+
+/** Artboards mounted at once while a thumbnail is drawn. */
+const MOUNT_BATCH = 4;
 
 /** Whether a stored thumbnail no longer loads (deleted from storage, or never written): then it is drawn again. */
 async function thumbnailMissing(url: string): Promise<boolean> {
@@ -124,12 +137,16 @@ export function useThumbnails(
   upload: (blob: Blob) => Promise<void>,
   stale = false,
   thumbnailUrl: string | null = null,
+  /** Asks the server to draw the card instead (big pages). */
+  requestServer?: () => Promise<void>,
 ): () => Promise<void> {
   const flush = useRef<() => Promise<void>>(async () => {});
   // The upload function is rebuilt whenever the editor re-renders (a new room object comes with every Convex
   // update, and every edit brings one). Read it through a ref, so a re-render never tears down the pending capture.
   const uploadRef = useRef(upload);
   uploadRef.current = upload;
+  const requestRef = useRef(requestServer);
+  requestRef.current = requestServer;
   const staleAtOpen = useRef(stale);
   const urlAtOpen = useRef(thumbnailUrl);
   useEffect(() => {
@@ -149,11 +166,15 @@ export function useThumbnails(
         return;
       }
       // The first page has to be open to be drawn: try again once it is. An empty page keeps the card as it is.
-      if (!firstPageNodes(store)?.nodes.length) return;
+      if (!firstPageIds(store)?.ids.length) return;
       running = true;
       dirty = false;
       last = Date.now();
       try {
+        if (requestRef.current && firstPageLayers(store) > SERVER_DRAWN_LAYERS) {
+          await requestRef.current();
+          return;
+        }
         const blob = await renderPageThumbnail(store);
         if (blob) await uploadRef.current(blob);
       } catch (error) {

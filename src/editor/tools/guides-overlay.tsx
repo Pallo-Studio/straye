@@ -1,4 +1,5 @@
 import { guideRects } from "@straye/doc";
+import { useMemo } from "react";
 import { quadOf } from "../canvas/geometry";
 import { useEditor, useView } from "../store";
 
@@ -11,10 +12,20 @@ export function GuidesOverlay() {
   const camera = useView((view) => view.camera);
   const pageId = useView((view) => view.pageId);
   useView((view) => view.layoutTick);
-  if (!on) return null;
-  const frames = Array.from(store.allNodes()).filter(
-    (node) => node.pageId === pageId && node.type === "frame" && node.guides?.length && !node.hidden,
+  const docTick = useView((view) => view.docTick);
+  // Which frames have guides changes with the doc, not with the camera: one pass over the page's layers per edit
+  // instead of one per frame of a pan or drag.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: docTick follows the doc.
+  const frames = useMemo(
+    () =>
+      on
+        ? Array.from(store.allNodes()).filter(
+            (node) => node.pageId === pageId && node.type === "frame" && node.guides?.length && !node.hidden,
+          )
+        : [],
+    [store, on, pageId, docTick],
   );
+  if (!on) return null;
   return (
     <>
       {frames.map((frame) => {

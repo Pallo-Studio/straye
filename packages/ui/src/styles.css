@@ -225,3 +225,18 @@
   background-color: var(--color-inset);
   background-image: repeating-linear-gradient(135deg, var(--color-border) 0 1px, transparent 1px 10px);
 }
+
+/* A toast arriving (toast.tsx): rises and sharpens into place; still, for people who ask for less motion. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    filter: blur(4px);
+  }
+}
+@utility toast-in {
+  animation: toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}

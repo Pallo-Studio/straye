@@ -7,6 +7,7 @@ import {
   pagePathOf,
   resolveSeo,
   SemanticCode,
+  type SemanticSource,
   type SemanticsPatch,
   setSemantics,
   TAG_LABELS,
@@ -40,7 +41,9 @@ export function SemanticsSection() {
   const { store, ids, nodes, readOnly } = useSelection();
   const first = nodes[0];
   if (!first) return null;
-  const code = new SemanticCode(store.doc, "html");
+  // Read through the editor's cache: the inspector renders on every edit to the selection (each frame of a drag),
+  // and the doc's own reads rebuild its child index after every change.
+  const code = new SemanticCode(cachedSource(store), "html");
   const element = code.element(first.id);
   const sem = first.semantics ?? {};
   const svg = nodes.every((node) => node.type === "svg");
@@ -141,7 +144,11 @@ export function SemanticsSection() {
 
 /** The tag a layer gets on Auto: what the code writes with its stored tag left out. */
 function autoTagOf(store: EditorStore, node: NodeData): string {
-  return new SemanticCode(store.doc, "html", node.id).element(node.id).tag;
+  return new SemanticCode(cachedSource(store), "html", node.id).element(node.id).tag;
+}
+
+function cachedSource(store: EditorStore): SemanticSource {
+  return { node: (id) => store.node(id) ?? null, childIds: (parentId, pageId) => store.childIds(parentId, pageId) };
 }
 
 /** What the code writes for the layer's opening tag. */
