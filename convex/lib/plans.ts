@@ -27,8 +27,13 @@ export type Limits = {
 
 const GB = 1024 ** 3;
 
-/** Paid plans' fair-use guard on agent calls, per editor a week: no weekly cap a person working with agents meets. */
-export const FAIR_USE_MCP_CALLS = 50_000;
+/**
+ * Paid plans' fair-use guard on agent calls, per editor a week: no weekly cap a person working with agents meets
+ * (2,800 calls a day). Set so the worst case costs about what the seat earns (a cloud MCP call is about $0.00015 on
+ * Convex, so 20,000 a week is about $13 a month against $12 to $25); raise it once the MCP cost work and the local
+ * server (calls on the person's own machine cost nothing) bring that down.
+ */
+export const FAIR_USE_MCP_CALLS = 20_000;
 
 export const PLAN_LIMITS: Record<Plan | "unlimited", Limits> = {
   free: {

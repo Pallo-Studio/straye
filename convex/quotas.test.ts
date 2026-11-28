@@ -77,8 +77,8 @@ describe("the weekly MCP quota", () => {
     const { weeklyMcpCalls } = await import("./lib/limits");
     expect(weeklyMcpCalls({ plan: "free" })).toBe(250);
     // Paid plans have no weekly cap; this is the fair-use guard, per editor.
-    expect(weeklyMcpCalls({ plan: "pro", billing: { seats: 3 } as never })).toBe(150_000);
-    expect(weeklyMcpCalls({ plan: "agency", billing: { seats: 2 } as never })).toBe(100_000);
+    expect(weeklyMcpCalls({ plan: "pro", billing: { seats: 3 } as never })).toBe(60_000);
+    expect(weeklyMcpCalls({ plan: "agency", billing: { seats: 2 } as never })).toBe(40_000);
   });
 
   it("doesn't limit anything where billing is off", async () => {
