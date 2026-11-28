@@ -1,12 +1,5 @@
 import { useEffect, useRef } from "react";
-import {
-  fitExtent,
-  pageExtent,
-  type Rect,
-  THUMBNAIL_BOX,
-  THUMBNAIL_DENSITY,
-  thumbnailNodes,
-} from "~/lib/page-thumbnail";
+import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY, thumbnailNodes } from "~/lib/page-thumbnail";
 import { freezeShaderLayers } from "./shaders/scheduler";
 import type { EditorStore } from "./store";
 import { freezeVideoLayers } from "./video-fill/freeze";
@@ -30,52 +23,38 @@ function firstPageIds(store: EditorStore): { pageId: string; ids: string[] } | n
 /**
  * Draws the first page as the dashboard card shows it: every visible top-level node in its place, the group fit to
  * THUMBNAIL_BOX and centred, on the page's background (transparent for the canvas colour). Null when the page is
- * empty or not open. Artboards off screen aren't mounted (canvas/board-plan.ts): the ones drawn are mounted while
- * they are copied, and ones whose box only the DOM knows are mounted first to be measured.
+ * empty or not open.
+ *
+ * Artboards off screen aren't mounted (canvas/board-plan.ts). Ones whose box only the DOM knows are mounted first to
+ * be measured; the ones drawn are mounted a few at a time, copied, and let go again, so drawing a thumbnail of a big
+ * page never mounts every layer of it at once.
  */
 export async function renderPageThumbnail(store: EditorStore): Promise<Blob | null> {
   const page = firstPageIds(store);
   if (!page?.ids.length) return null;
   const unknown = page.ids.filter((id) => !store.rect(id));
-  const releaseUnknown = unknown.length ? await store.mounted(unknown) : () => {};
-  let releaseDrawn = () => {};
-  try {
-    // Boxes in world units, so rotation and auto sizes count as they are drawn.
-    const nodes = page.ids.flatMap((id) => {
-      const rect = store.rect(id);
-      return rect ? [{ id, rect }] : [];
-    });
-    if (nodes.length !== page.ids.length) return null;
-    const extent = pageExtent(nodes.map((node) => node.rect));
-    if (!extent) return null;
-    const picked = thumbnailNodes(nodes.map((node) => ({ ...node, area: node.rect.width * node.rect.height })));
-    releaseDrawn = await store.mounted(picked.map((node) => node.id));
-    releaseUnknown();
-    const drawn = picked.flatMap((node) => {
-      const element = store.elements.get(node.id);
-      return element?.isConnected ? [{ ...node, element }] : [];
-    });
-    if (drawn.length !== picked.length) return null;
-    return await drawThumbnail(store, page.pageId, extent, drawn);
-  } finally {
-    releaseUnknown();
-    releaseDrawn();
+  for (let at = 0; at < unknown.length; at += MOUNT_BATCH) {
+    const release = await store.mounted(unknown.slice(at, at + MOUNT_BATCH));
+    // Measured while mounted; the layout cache keeps the box once it is read.
+    for (const id of unknown.slice(at, at + MOUNT_BATCH)) store.rect(id);
+    release();
   }
-}
-
-async function drawThumbnail(
-  store: EditorStore,
-  pageId: string,
-  extent: Rect,
-  drawn: { element: HTMLElement; rect: Rect }[],
-): Promise<Blob | null> {
+  // Boxes in world units, so rotation and auto sizes count as they are drawn.
+  const nodes = page.ids.flatMap((id) => {
+    const rect = store.rect(id);
+    return rect ? [{ id, rect }] : [];
+  });
+  if (nodes.length !== page.ids.length) return null;
+  const extent = pageExtent(nodes.map((node) => node.rect));
+  if (!extent) return null;
+  const drawn = thumbnailNodes(nodes.map((node) => ({ ...node, area: node.rect.width * node.rect.height })));
   const fit = fitExtent(extent);
   const [{ domToBlob }] = await Promise.all([import("modern-screenshot"), document.fonts?.ready]);
 
   // Draw copies outside the canvas, in a world of their own that carries the canvas world's tokens and base type
   // but the thumbnail's transform. Top-level nodes are absolutely placed, so each copy keeps its place.
-  const source = drawn[0]?.element.closest<HTMLElement>("[data-world]");
-  const background = store.pages().find((candidate) => candidate.id === pageId)?.background ?? "";
+  const source = store.viewport?.querySelector<HTMLElement>("[data-world]");
+  const background = store.pages().find((candidate) => candidate.id === page.pageId)?.background ?? "";
   const host = document.createElement("div");
   host.style.cssText = `position: fixed; left: -100000px; top: 0; width: ${THUMBNAIL_BOX.width}px; height: ${THUMBNAIL_BOX.height}px; overflow: hidden; pointer-events: none; background: ${background || "transparent"};`;
   const world = document.createElement("div");
@@ -85,19 +64,27 @@ async function drawThumbnail(
   world.style.top = "0";
   world.style.transformOrigin = "0 0";
   world.style.transform = `translate(${fit.x}px, ${fit.y}px) scale(${fit.scale})`;
-  const copies = drawn.map((node) => ({ original: node.element, copy: node.element.cloneNode(true) as HTMLElement }));
-  for (const { copy } of copies) world.appendChild(copy);
   host.appendChild(world);
   document.body.appendChild(host);
   try {
-    // A cloned canvas comes out blank: shader fills are drawn again, at the size they take in the picture.
-    await Promise.all(
-      copies.map(({ original, copy }) => freezeShaderLayers(original, copy, fit.scale * THUMBNAIL_DENSITY)),
-    );
-    // Video fills draw their poster (video-fill/freeze.ts).
-    await Promise.all(
-      copies.map(({ original, copy }) => freezeVideoLayers(original, copy, fit.scale * THUMBNAIL_DENSITY)),
-    );
+    for (let at = 0; at < drawn.length; at += MOUNT_BATCH) {
+      const batch = drawn.slice(at, at + MOUNT_BATCH);
+      const release = await store.mounted(batch.map((node) => node.id));
+      try {
+        for (const node of batch) {
+          const original = store.elements.get(node.id);
+          if (!original?.isConnected) return null;
+          const copy = original.cloneNode(true) as HTMLElement;
+          world.appendChild(copy);
+          // A cloned canvas comes out blank: shader fills are drawn again, at the size they take in the picture.
+          await freezeShaderLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
+          // Video fills draw their poster (video-fill/freeze.ts).
+          await freezeVideoLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
+        }
+      } finally {
+        release();
+      }
+    }
     const blob = await domToBlob(host, {
       width: THUMBNAIL_BOX.width,
       height: THUMBNAIL_BOX.height,
@@ -112,6 +99,9 @@ async function drawThumbnail(
     host.remove();
   }
 }
+
+/** Artboards mounted at once while a thumbnail is drawn. */
+const MOUNT_BATCH = 4;
 
 /** Whether a stored thumbnail no longer loads (deleted from storage, or never written): then it is drawn again. */
 async function thumbnailMissing(url: string): Promise<boolean> {

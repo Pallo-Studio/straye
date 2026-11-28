@@ -27,6 +27,13 @@ export type BoardPlan = {
   pictures: ReadonlyMap<string, string>;
   /** Artboards drawn as a plain box while their picture is drawn. */
   placeholders: ReadonlySet<string>;
+  /**
+   * Live artboards that were on screen when the zoom went below BITMAP_BELOW_ZOOM: they stay live until their picture
+   * is ready, rather than turning into a box in between. Others mounted at low zoom only for a while (an export, a
+   * thumbnail, the pointer) go back to their box when let go.
+   */
+  held: ReadonlySet<string>;
+  zoom: number;
 };
 
 export type PlanInput = {
@@ -65,14 +72,25 @@ export function planBoards(input: PlanInput): BoardPlan {
   const live = new Set<string>();
   const pictures = new Map<string, string>();
   const placeholders = new Set<string>();
+  const held = new Set<string>();
+  const result = () =>
+    same(previous, live, pictures, placeholders, held, camera.zoom) ?? {
+      live,
+      pictures,
+      placeholders,
+      held,
+      zoom: camera.zoom,
+    };
   // Before the canvas has measured its viewport nothing is known to be in view: nothing mounts yet (a frame later
   // it does), rather than mounting every artboard of the page for one frame.
-  if (!viewport.width || !viewport.height)
-    return same(previous, live, pictures, placeholders) ?? { live, pictures, placeholders };
+  if (!viewport.width || !viewport.height) return result();
   const view = worldViewport(camera, viewport);
   const near = expanded(view, MOUNT_MARGIN);
   const far = expanded(view, UNMOUNT_MARGIN);
   const low = camera.zoom < BITMAP_BELOW_ZOOM;
+  // Zooming out past the line: what was live then is held live until its picture is drawn.
+  const zoomedOut = !!previous && previous.zoom >= BITMAP_BELOW_ZOOM;
+  const holding = (id: string) => (zoomedOut ? !!previous?.live.has(id) : !!previous?.held.has(id));
   for (const id of ids) {
     const box = boxOf(id);
     const shown = previous?.live.has(id) || previous?.pictures.has(id) || previous?.placeholders.has(id);
@@ -88,14 +106,15 @@ export function planBoards(input: PlanInput): BoardPlan {
         pictures.set(id, picture);
         continue;
       }
-      if (!previous?.live.has(id)) {
+      if (!holding(id)) {
         placeholders.add(id);
         continue;
       }
+      held.add(id);
     }
     live.add(id);
   }
-  return same(previous, live, pictures, placeholders) ?? { live, pictures, placeholders };
+  return result();
 }
 
 /** The previous plan when nothing changed, so what renders it doesn't. */
@@ -104,14 +123,19 @@ function same(
   live: Set<string>,
   pictures: Map<string, string>,
   placeholders: Set<string>,
+  held: Set<string>,
+  zoom: number,
 ): BoardPlan | null {
   if (
     !previous ||
+    previous.zoom < BITMAP_BELOW_ZOOM !== zoom < BITMAP_BELOW_ZOOM ||
     previous.live.size !== live.size ||
     previous.pictures.size !== pictures.size ||
-    previous.placeholders.size !== placeholders.size
+    previous.placeholders.size !== placeholders.size ||
+    previous.held.size !== held.size
   )
     return null;
+  for (const id of held) if (!previous.held.has(id)) return null;
   for (const id of live) if (!previous.live.has(id)) return null;
   for (const id of placeholders) if (!previous.placeholders.has(id)) return null;
   for (const [id, url] of pictures) if (previous.pictures.get(id) !== url) return null;

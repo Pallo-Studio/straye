@@ -119,7 +119,9 @@ export class BoardPictures {
     const { copy, dispose } = isolate(element, width, height);
     let blob: Blob | null = null;
     try {
-      blob = await domToBlob(copy, { width, height, scale, type: "image/png" });
+      // No fonts embedded: at a quarter of the size and below, text is a few pixels tall, and embedding fetches every
+      // font the artboard uses for each picture.
+      blob = await domToBlob(copy, { width, height, scale, type: "image/png", font: false });
     } catch {
       // A picture that can't be drawn (a cross-origin image) leaves the artboard live.
       blob = null;

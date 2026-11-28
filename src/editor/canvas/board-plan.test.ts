@@ -69,9 +69,16 @@ describe("which artboards the canvas mounts", () => {
     expect(result.live.has("b1")).toBe(true);
     expect(result.live.has("b2")).toBe(true);
     expect(result.placeholders.has("b3")).toBe(true);
-    // One already live (zooming out from it) stays live until its picture is ready.
-    const next = plan({ camera, viewport, previous: { ...result, live: new Set([...result.live, "b4"]) } });
-    expect(next.live.has("b4")).toBe(true);
+    // One live when the zoom went below the line stays live until its picture is ready...
+    const before = plan({ camera: { x: 0, y: 0, zoom: 0.3 }, viewport });
+    expect(before.live.has("b0")).toBe(true);
+    const zoomedOut = plan({ camera, viewport, previous: before });
+    expect(zoomedOut.live.has("b0")).toBe(true);
+    expect(plan({ camera: { ...camera, x: -1 }, viewport, previous: zoomedOut }).live.has("b0")).toBe(true);
+    // ...while one mounted at low zoom only for a while (pinned by an export) goes back to its box when let go.
+    const pinned = plan({ camera, viewport, previous: zoomedOut, active: new Set(["b5"]) });
+    expect(pinned.live.has("b5")).toBe(true);
+    expect(plan({ camera, viewport, previous: pinned }).placeholders.has("b5")).toBe(true);
   });
 
   it("hands back the same plan when nothing changed, so nothing re-renders", () => {
