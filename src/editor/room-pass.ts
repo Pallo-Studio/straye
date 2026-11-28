@@ -47,6 +47,49 @@ export async function takePrimedPass(fileId: string): Promise<Pass | null> {
   return pass && pass.expiresAt - Date.now() > MIN_LIFE_MS ? pass : null;
 }
 
+/**
+ * The primed pass for a file without taking it (warming the file ahead of opening it reads with it, and the room
+ * still takes it when it opens). Null when none is primed, or it is too close to running out.
+ */
+export async function peekPrimedPass(fileId: string): Promise<Pass | null> {
+  const primed = primedPasses.get(fileId);
+  if (!primed) return null;
+  const asked = generation;
+  const pass = await primed.pass;
+  if (asked !== generation) return null;
+  return pass && pass.expiresAt - Date.now() > MIN_LIFE_MS ? pass : null;
+}
+
+// ---- Warming a file's docs ahead of opening it (editor/warm-file.ts does the work, in the editor's code) ----
+
+const warmTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** How long a pointer rests on a file before its docs are fetched: one passing over on its way elsewhere doesn't. */
+export const WARM_HOVER_MS = 120;
+
+/** Starts warming a file after a short rest, unless cancelled first (the pointer left). */
+export function scheduleWarm(fileId: string, start: () => void, delay = WARM_HOVER_MS) {
+  if (warmTimers.has(fileId)) return;
+  warmTimers.set(
+    fileId,
+    setTimeout(() => {
+      warmTimers.delete(fileId);
+      start();
+    }, delay),
+  );
+}
+
+/** The pointer left before the rest was up: nothing is fetched. A warm already under way finishes (it's cheap). */
+export function cancelWarm(fileId: string) {
+  const timer = warmTimers.get(fileId);
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  warmTimers.delete(fileId);
+}
+
+/** Bumped whenever the primed passes are forgotten (someone else signed in): warmed copies from before are dropped. */
+export const passGeneration = () => generation;
+
 /** Drops every primed pass: they were minted for whoever was signed in, so they go when that changes. */
 export function forgetPrimedPasses() {
   generation++;

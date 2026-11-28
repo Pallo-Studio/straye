@@ -9,7 +9,7 @@ import { canEdit, isGuest, type Me, SignedIn, useMe } from "~/components/signed-
 import { type EditorComponent, LazyEditor, loadEditor, loadedEditor } from "~/editor/load-editor";
 import { FileHeader } from "~/editor/panels/file-header";
 import { isOpen, type Room, useRoom } from "~/editor/room";
-import { primeRoomPass } from "~/editor/room-pass";
+import { primeRoomPass, scheduleWarm } from "~/editor/room-pass";
 import { thumbnailStale } from "~/editor/thumbnail-stale";
 import { errorMessage } from "~/lib/format";
 import { useLiveReady, useQuery } from "~/lib/live";
@@ -17,6 +17,7 @@ import { portraitFor } from "~/lib/people";
 import { hasMod } from "~/lib/platform";
 import { prefetchLive } from "~/lib/prefetch";
 import { adoptLiveSession, requireSession } from "~/lib/session";
+import type { SyncClient } from "~/lib/sync/convex-connect";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { FileView } from "../../convex/files";
@@ -31,12 +32,22 @@ export const Route = createFileRoute("/file/$fileId")({
   // Everything the editor waits on starts here, side by side (hovering a file's card or row preloads this route, and
   // a click runs it): the editor's code, the file and the room pass start loading at once, so the header shows the
   // file's name the moment it opens and the room connects without first asking Convex for a pass.
-  loader: ({ context, params }) => {
+  loader: ({ context, params, preload }) => {
     const fileId = params.fileId as Id<"files">;
     if (context.me.team.paused) return;
     void loadEditor();
-    primeRoomPass(fileId, () => context.convexQueryClient.convexClient.action(api.rooms.token, { fileId }));
+    const convex = context.convexQueryClient.convexClient;
+    const mint = () => convex.action(api.rooms.token, { fileId });
+    primeRoomPass(fileId, mint);
     prefetchLive(context.queryClient, api.files.get, { fileId });
+    // Hovered, not opened: once the pointer rests, fetch the file's shell and first page too, so the click shows
+    // the design from memory (editor/warm-file.ts, loaded with the editor's code).
+    if (preload)
+      scheduleWarm(fileId, () => {
+        void import("~/editor/warm-file").then(({ warmFile }) =>
+          warmFile(fileId, convex as unknown as SyncClient, mint),
+        );
+      });
   },
   head: () => ({ meta: [{ title: "Straye" }] }),
   pendingComponent: () => <Loading />,

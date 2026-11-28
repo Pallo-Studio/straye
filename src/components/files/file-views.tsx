@@ -13,6 +13,7 @@ import {
 import { Link, useRouter } from "@tanstack/react-router";
 import { type MouseEvent, type ReactNode, type SyntheticEvent, useLayoutEffect, useState } from "react";
 import { AgentMark } from "~/components/agent-mark";
+import { cancelWarm } from "~/editor/room-pass";
 import { edited, plural, relativeTime } from "~/lib/format";
 import { THUMBNAIL_BOX } from "~/lib/page-thumbnail";
 import { portraitFor } from "~/lib/people";
@@ -37,6 +38,8 @@ function useOpenIntent(file: FileView) {
       if (isPending(file._id)) return;
       void router?.preloadRoute({ to: "/file/$fileId", params: { fileId: file._id } }).catch(() => {});
     },
+    /** The pointer moved on before resting: the file's docs aren't fetched after all (room-pass.ts scheduleWarm). */
+    leave: () => cancelWarm(file._id),
     openInNewTab: (event: MouseEvent) => {
       if (event.button !== 1) return;
       event.preventDefault();
@@ -90,6 +93,7 @@ export function FileCard({
         onClick={(event) => onPick(file, event)}
         onAuxClick={intent.openInNewTab}
         onPointerEnter={intent.preloadEditor}
+        onPointerLeave={intent.leave}
         onKeyDown={(event) => {
           if (onOpen && event.key === "Enter") {
             event.preventDefault();
@@ -400,6 +404,7 @@ export function FileRow({
             onClick={(event) => onPick(file, event)}
             onAuxClick={intent.openInNewTab}
             onPointerEnter={intent.preloadEditor}
+            onPointerLeave={intent.leave}
             onKeyDown={(event) => {
               if (onOpen && event.key === "Enter") {
                 event.preventDefault();
