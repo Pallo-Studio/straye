@@ -24,6 +24,9 @@ type Picture = { key: string; url: string };
 export class BoardPictures {
   private readonly pictures = new Map<string, Picture>();
   private readonly queue = new Set<string>();
+  /** Artboards to mount for a moment so every layer's box is read (paints-outside.ts exact). */
+  private readonly toMeasure = new Set<string>();
+  private readonly measures = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
   private running = false;
   private disposed = false;
@@ -88,6 +91,18 @@ export class BoardPictures {
     this.pump();
   }
 
+  /** How many times an artboard has been measured: where it paints is worked out again after each. */
+  measured(id: string): number {
+    return this.measures.get(id) ?? 0;
+  }
+
+  /** Asks for every layer of an artboard to be measured when the browser is next idle, as pictures are drawn. */
+  measure(id: string) {
+    if (this.disposed) return;
+    this.toMeasure.add(id);
+    this.pump();
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -99,12 +114,13 @@ export class BoardPictures {
     this.disposed = true;
     this.unlisten();
     this.queue.clear();
+    this.toMeasure.clear();
     for (const picture of this.pictures.values()) URL.revokeObjectURL(picture.url);
     this.pictures.clear();
   }
 
   private pump() {
-    if (this.running || !this.queue.size) return;
+    if (this.running || (!this.queue.size && !this.toMeasure.size)) return;
     this.running = true;
     const idle =
       typeof requestIdleCallback === "function"
@@ -116,7 +132,7 @@ export class BoardPictures {
         setTimeout(() => this.pump(), CAMERA_REST_MS);
         return;
       }
-      void this.drawNext().finally(() => {
+      void (this.toMeasure.size ? this.measureNext() : this.drawNext()).finally(() => {
         this.running = false;
         this.pump();
       });
@@ -142,6 +158,31 @@ export class BoardPictures {
     } finally {
       release();
     }
+  }
+
+  private async measureNext() {
+    const [id] = this.toMeasure;
+    if (id === undefined) return;
+    this.toMeasure.delete(id);
+    if (this.disposed || !this.store.node(id)) return;
+    const release = await this.store.mounted([id]);
+    try {
+      // Read once the frame that mounted it is drawn: the layout cache keeps boxes only from a DOM that is current.
+      await new Promise((done) => requestAnimationFrame(done));
+      if (this.moving() || !this.store.layout.fresh(id)) {
+        this.toMeasure.add(id);
+        return;
+      }
+      const stack = [...this.store.childIds(id)];
+      for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+        this.store.rect(next);
+        for (const child of this.store.childIds(next)) stack.push(child);
+      }
+      this.measures.set(id, this.measured(id) + 1);
+    } finally {
+      release();
+    }
+    if (!this.disposed) for (const listener of this.listeners) listener();
   }
 
   /** Whether drawing a picture now would land in the middle of something the person is doing. */
