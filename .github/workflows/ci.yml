@@ -32,3 +32,48 @@ jobs:
         env:
           VITE_CONVEX_URL: https://example.convex.cloud
           VITE_CONVEX_SITE_URL: https://example.convex.site
+
+  # Straye's speed targets (perf/, playwright.config.ts) against a real local Convex backend and the built app, both
+  # started by `bun run perf` (perf/run.ts). Budgets are Straye's targets; a slower runner can loosen them all with the
+  # PERF_BUDGET_SCALE repository variable (e.g. 1.5) instead of editing the tests. Setup steps retry inside
+  # perf/run.ts; measurements never retry, and each target's warm-up runs are thrown away.
+  perf:
+    needs: check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERF_BUDGET_SCALE: ${{ vars.PERF_BUDGET_SCALE || '1' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      # The local backend binary `convex dev` downloads in anonymous mode.
+      - name: Cache Convex local backend
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/convex
+          key: convex-backend-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: convex-backend-${{ runner.os }}-
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      # Downloads Chromium only when the cache missed; the system libraries it needs are installed either way.
+      - name: Install Chromium
+        run: bunx playwright install --with-deps chromium
+      - name: Perf suite
+        run: bun run perf
+      - name: Upload perf results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: |
+            perf-results.json
+            perf/test-results/
+          if-no-files-found: warn
+          retention-days: 30

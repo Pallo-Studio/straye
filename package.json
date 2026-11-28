@@ -15,7 +15,9 @@
     "typecheck:convex": "tsc --noEmit -p convex",
     "test": "vitest run",
     "lint": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "perf": "bun perf/run.ts",
+    "perf:seed": "bun scripts/seed-perf.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -67,6 +69,7 @@
     "@biomejs/biome": "^2.5.14",
     "@edge-runtime/vm": "^5.0.0",
     "@modelcontextprotocol/client": "^2.2.0",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/router-plugin": "^1.168.41",
     "@types/fontkit": "^2.0.9",
