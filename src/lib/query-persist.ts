@@ -1,10 +1,5 @@
-import {
-  type PersistedClient,
-  type Persister,
-  persistQueryClientRestore,
-  persistQueryClientSubscribe,
-} from "@tanstack/query-persist-client-core";
-import type { Query, QueryClient } from "@tanstack/react-query";
+import { type PersistedClient, type Persister, persistQueryClientSubscribe } from "@tanstack/query-persist-client-core";
+import { hydrate, type Query, type QueryClient } from "@tanstack/react-query";
 import { del, set } from "idb-keyval";
 import { PERSIST_KEY, queryStore, readPersisted } from "./query-store";
 
@@ -85,18 +80,31 @@ function persister(initial?: Promise<PersistedClient | undefined>): Persister & 
   };
 }
 
-/** Puts the kept copy (read ahead by boot.ts, when given) into the cache, if it is this build's and this person's. */
+/**
+ * Moves on whenever the cache stops belonging to the person who started a restore (signed out, or someone else
+ * signed in): a restore still reading IndexedDB then lands nowhere.
+ */
+let generation = 0;
+
+/**
+ * Puts the kept copy (read ahead by boot.ts, when given) into the cache, if it is this build's and this person's,
+ * and only if nobody signed out or switched account while it was being read.
+ */
 export async function restoreQueries(
   queryClient: QueryClient,
   userId: string,
   initial?: Promise<PersistedClient | undefined>,
 ): Promise<void> {
-  await persistQueryClientRestore({
-    queryClient,
-    persister: persister(initial),
-    buster: busterFor(userId),
-    maxAge: PERSIST_MAX_AGE_MS,
-  }).catch(() => {});
+  const started = generation;
+  let client: PersistedClient | undefined;
+  try {
+    client = await persister(initial).restoreClient();
+  } catch {
+    return;
+  }
+  if (!client || started !== generation) return;
+  if (client.buster !== busterFor(userId) || Date.now() - client.timestamp > PERSIST_MAX_AGE_MS) return;
+  hydrate(queryClient, client.clientState);
 }
 
 let persisting: { userId: string; stop: () => void } | null = null;
@@ -123,6 +131,8 @@ export function persistQueries(queryClient: QueryClient, userId: string) {
 
 /** Stops keeping the cache and deletes the copy (signed out, or someone else signed in). */
 export function forgetPersistedQueries(): Promise<void> {
+  // A restore still reading the old copy must not land after this.
+  generation += 1;
   persisting?.stop();
   persisting = null;
   try {
