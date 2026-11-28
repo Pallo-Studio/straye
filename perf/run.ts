@@ -9,6 +9,7 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { convexRun, localEnv, retry, seedPerf } from "../scripts/seed-perf";
 import { baseURL, email, port, root } from "./config";
 
@@ -63,7 +64,8 @@ function startUntil(name: string, command: string, args: string[], ready: RegExp
       const text = chunk.toString();
       output += text;
       if (process.env.PERF_VERBOSE) process.stdout.write(`[${name}] ${text}`);
-      if (ready.test(output)) {
+      // CI forces colour, which puts escape codes inside the words a ready line is matched on.
+      if (ready.test(stripVTControlCharacters(output))) {
         clearTimeout(timer);
         done(child);
       }
