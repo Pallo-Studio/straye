@@ -1,13 +1,12 @@
 import { OAUTH_SCOPES } from "../../../../convex/lib/oauth";
-import type { ConvexEnv } from "./convex";
 
 // OAuth discovery for the MCP server ("sign in with your Straye account"), per the MCP authorization spec. A client
-// that gets a 401 from /mcp reads the WWW-Authenticate header, fetches the protected resource metadata (RFC 9728)
-// named there, which points at the authorization server, then fetches that server's metadata (RFC 8414). The
-// authorization server is Better Auth's OAuth provider on Convex (convex/auth.ts), reached through the app's
-// /api/auth proxy, so its issuer is `<origin>/api/auth` and its metadata lives at
-// `/.well-known/oauth-authorization-server/api/auth`. These documents have to sit at the origin's root, outside
-// /api/auth, so the Worker serves them.
+// that gets a 401 from <CONVEX_SITE_URL>/mcp reads the WWW-Authenticate header, fetches the protected resource
+// metadata (RFC 9728) named there, which points at the authorization server, then fetches that server's metadata
+// (RFC 8414). The authorization server is Better Auth's OAuth provider on the same Convex site (convex/auth.ts), so
+// its issuer is `<CONVEX_SITE_URL>/api/auth` and its metadata lives at
+// `/.well-known/oauth-authorization-server/api/auth`. These documents have to sit at the site's root, outside
+// /api/auth, so convex/http.ts serves them from here.
 
 const PROTECTED_RESOURCE = "/.well-known/oauth-protected-resource";
 const AUTHORIZATION_SERVER = "/.well-known/oauth-authorization-server";
@@ -44,30 +43,38 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-export async function handleOAuthDiscovery(request: Request, env: ConvexEnv): Promise<Response> {
+/** Better Auth's own path for its authorization server metadata, under the issuer. */
+export const ISSUER_METADATA_PATH = `${ISSUER_PATH}${AUTHORIZATION_SERVER}`;
+
+export type DiscoveryHosts = {
+  /** The Convex site the MCP server and Better Auth answer on. */
+  site: string;
+  /** The app, where people read about connecting agents. */
+  app: string;
+  /** Better Auth's authorization server metadata (ISSUER_METADATA_PATH on the site). */
+  authorizationServer(): Promise<Response>;
+};
+
+export async function handleOAuthDiscovery(request: Request, hosts: DiscoveryHosts): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (request.method !== "GET" && request.method !== "HEAD")
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD, OPTIONS" } });
-  const { origin, pathname } = new URL(request.url);
+  const { pathname } = new URL(request.url);
+  const site = hosts.site.replace(/\/+$/, "");
 
   if (pathname.startsWith(PROTECTED_RESOURCE)) {
     return json({
-      resource: `${origin}${MCP_PATH}`,
-      authorization_servers: [`${origin}${ISSUER_PATH}`],
+      resource: `${site}${MCP_PATH}`,
+      authorization_servers: [`${site}${ISSUER_PATH}`],
       scopes_supported: [...OAUTH_SCOPES],
       bearer_methods_supported: ["header"],
       resource_name: "Straye",
-      resource_documentation: `${origin}/team/agents`,
+      resource_documentation: `${hosts.app.replace(/\/+$/, "")}/team/agents`,
     });
   }
 
-  // The authorization server's own document, from Better Auth on Convex. Its URLs are built from the deployment's
-  // SITE_URL, so they name this app's origin, and every endpoint they list is proxied back through /api/auth.
-  const base = env.CONVEX_SITE_URL?.trim().replace(/\/+$/, "");
-  if (!base) return json({ error: "server_error", error_description: "CONVEX_SITE_URL is not set." }, 500);
-  const upstream = await fetch(`${base}${ISSUER_PATH}${AUTHORIZATION_SERVER}`, {
-    headers: { Accept: "application/json" },
-  }).catch(() => null);
+  // The authorization server's own document, from Better Auth: its URLs are built from Better Auth's baseURL.
+  const upstream = await hosts.authorizationServer().catch(() => null);
   if (!upstream?.ok) return json({ error: "temporarily_unavailable" }, 503);
   return json(await upstream.json());
 }

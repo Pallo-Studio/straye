@@ -62,7 +62,7 @@ export type RoomCall = {
   origin: string;
 };
 
-/** What the Worker still has to do after the room answers: draw nodes, or read an image fill. */
+/** What the MCP tool call still has to do after the docs answer: draw nodes, or read an image fill. */
 export type RenderJob =
   | { kind: "screenshot"; nodeId: string; scale: 1 | 2 }
   | { kind: "export"; items: ExportItem[]; errors: { nodeId: string; error: string }[] }
@@ -764,10 +764,7 @@ const handlers: Record<string, Handler> = {
       const node = doc.node(id);
       styles[id] = node
         ? Object.fromEntries(
-            Object.entries(computedStyles(doc, node)).map(([prop, value]) => [
-              prop,
-              absoluteAssetUrls(value, call.origin),
-            ]),
+            Object.entries(computedStyles(doc, node)).map(([prop, value]) => [prop, absoluteAssetUrls(value)]),
           )
         : null;
     }
@@ -796,7 +793,7 @@ const handlers: Record<string, Handler> = {
     } catch (error) {
       throw new ToolError(`JSX generation failed: ${error instanceof Error ? error.message : String(error)}`);
     }
-    return { result: { content: [text(absoluteAssetUrls(out, call.origin))] }, touched: indicators(doc, [id]) };
+    return { result: { content: [text(absoluteAssetUrls(out))] }, touched: indicators(doc, [id]) };
   },
 
   async find_nodes(doc, call) {

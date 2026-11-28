@@ -51,6 +51,9 @@ export type T = ReturnType<typeof setup>;
 
 export const SITE = "https://app.straye.test";
 
+/** The deployment's own site (CONVEX_SITE_URL), where Better Auth runs. Tests that need it stub it themselves. */
+export const CONVEX_SITE = "https://api.straye.test";
+
 export const envForTests = {
   SITE_URL: SITE,
   BETTER_AUTH_SECRET: "test-secret-that-is-long-enough-for-better-auth-0123456789",
@@ -138,4 +141,30 @@ export function signUp(t: T, body: Record<string, unknown>) {
     headers: { "Content-Type": "application/json", Origin: SITE },
     body: JSON.stringify(body),
   });
+}
+
+const asBytes = (body: Uint8Array | string) => (typeof body === "string" ? new TextEncoder().encode(body) : body);
+
+/** Puts bytes in Convex storage as a browser upload would (POST to an upload URL), returning the storage id. */
+export function uploaded(t: T, body: Uint8Array | string, type: string) {
+  const bytes = asBytes(body);
+  return t.run((ctx) => ctx.storage.store(new Blob([bytes.slice().buffer as ArrayBuffer], { type })));
+}
+
+/** Stores a blob under `key`, as lib/blobStore.ts does with Convex storage. */
+export async function storeBlob(
+  t: T,
+  key: string,
+  body: Uint8Array | string,
+  contentType = "application/octet-stream",
+) {
+  const bytes = asBytes(body);
+  const storageId = await uploaded(t, bytes, contentType);
+  await t.run((ctx) => ctx.db.insert("blobs", { key, storageId, size: bytes.byteLength, contentType, meta: {} }));
+  return storageId;
+}
+
+/** Every stored blob's key, sorted. */
+export async function blobKeys(t: T): Promise<string[]> {
+  return (await t.run((ctx) => ctx.db.query("blobs").collect())).map((row) => row.key).sort();
 }

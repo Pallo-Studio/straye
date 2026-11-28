@@ -11,6 +11,7 @@ import {
   textStyle,
 } from "@straye/doc";
 import type { Font } from "fontkit";
+import { assetKeyFromUrl } from "../../../../convex/lib/assets";
 import { inUnicodeRange, openFont, parseFontFaces } from "../../../editor/exporters/fonts";
 import type { RenderFont } from "./room-rpc";
 
@@ -85,7 +86,7 @@ function teamFont(fonts: RenderFont[], family: string, weight: number, style: st
 async function facesFor(family: string, weight: number, style: "normal" | "italic", sources: FontSources) {
   const team = teamFont(sources.teamFonts, family, weight, style);
   if (team) {
-    const key = team.url.replace(/^\/api\/assets\//, "").split("?")[0] ?? "";
+    const key = assetKeyFromUrl(team.url) ?? "";
     const font = await parse(`team:${key}:${weight}`, () => sources.readAsset?.(key) ?? Promise.resolve(null), weight);
     return font ? [{ font: font as unknown as GlyphFont, unicodeRange: null }] : [];
   }

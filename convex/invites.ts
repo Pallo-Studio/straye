@@ -280,7 +280,7 @@ export async function sendInvite(
 ): Promise<Outcome> {
   const { inviteId, email, tokenHash } = invite;
   const url = joinUrl(invite.token);
-  const outcome = await deliverLink("invite", { to: email, ...inviteEmail({ url, ...details }) }, url);
+  const outcome = await deliverLink(ctx, "invite", { to: email, ...inviteEmail({ url, ...details }) }, url);
   const delivery = deliveryOf(outcome, Date.now());
   await ctx.runMutation(internal.invites.recordDelivery, { inviteId, tokenHash, delivery });
   if (delivery.status === "sent") return { email, result: "sent" };
@@ -411,6 +411,7 @@ export const requestSetup = publicFunction(
       if (!team) return null;
       const url = joinUrl(token);
       const outcome = await deliverLink(
+        ctx,
         "setup",
         { to: email, ...inviteEmail({ url, teamName: team.name, inviterName: null, role: "admin" }) },
         url,

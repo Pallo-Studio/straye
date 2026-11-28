@@ -1,7 +1,6 @@
 import { componentCode, type ExportSetting, responsiveCode, toJsx, toTailwindJsx } from "@straye/doc";
 import { cn, useToast } from "@straye/ui";
 import { useState } from "react";
-import { absoluteAssetUrls } from "../code-urls";
 import { download, type ExportFormat, renderNode } from "../export";
 import { autoSuffix, cleanSize, DEFAULT_EXPORT, exportFileName, exportScale, SIZE_PRESETS } from "../export-sizes";
 import { MinusIcon, PlusIcon } from "../icons";
@@ -85,8 +84,8 @@ export async function copyAsPng(store: EditorStore, id: string, scale = 2) {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
 }
 
-/** Code for someone's project: uploaded images get this site's full address, so they load from there too. */
-const copyCode = (code: string) => navigator.clipboard.writeText(absoluteAssetUrls(code, window.location.origin));
+/** Code for someone's project. Uploaded images have absolute URLs (convex/lib/assets.ts), so they load there too. */
+const copyCode = (code: string) => navigator.clipboard.writeText(code);
 
 // A frame with breakpoints copies as one component with media queries; designs with components copy as React
 // function components, one per main, used by their instances. A page (one top-level frame) can carry its head

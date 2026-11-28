@@ -22,23 +22,21 @@ import type { Id } from "../../convex/_generated/dataModel";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location }) => ({
-    me: await requireSession(context.queryClient, location.href, context.convexQueryClient),
+    me: await requireSession(context.queryClient, location.href),
   }),
-  // The sidebar's own reads, beside the page's: on a fresh load the server reads them with the session, so the
-  // dashboard arrives whole (lib/prefetch.ts). In the browser they are already live, and this does nothing.
+  // The sidebar's own reads, beside the page's, started with the route instead of when the sidebar mounts
+  // (lib/prefetch.ts). Once they are live, this does nothing.
   loader: ({ context, location }) => {
     if (!readsTeamFiles(context.me)) return;
     const activeId = location.pathname.startsWith("/files/") ? location.pathname.split("/")[2] : undefined;
-    return Promise.all([
-      prefetchLive(context.queryClient, api.files.scratchpad, {}),
-      prefetchLive(context.queryClient, api.favorites.list, {}),
-      prefetchLive(context.queryClient, api.workspaces.mine, {}),
-      prefetchLive(
-        context.queryClient,
-        api.folders.projectShortlist,
-        activeId ? { search: "", activeId } : { search: "" },
-      ),
-    ]);
+    prefetchLive(context.queryClient, api.files.scratchpad, {});
+    prefetchLive(context.queryClient, api.favorites.list, {});
+    prefetchLive(context.queryClient, api.workspaces.mine, {});
+    prefetchLive(
+      context.queryClient,
+      api.folders.projectShortlist,
+      activeId ? { search: "", activeId } : { search: "" },
+    );
   },
   component: AppLayout,
 });

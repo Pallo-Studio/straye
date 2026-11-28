@@ -3,15 +3,14 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { deleteFileComments } from "./comments";
-import { callGateway } from "./lib/gateway";
 import { deleteFileLibrary } from "./libraries";
 import { deleteFileHistory } from "./versions";
 
 // Permanently deleting a file removes everything it owns. Convex rows go in the same mutation: favorites, Recents
 // entries, where people were looking in it (MCP focus), versions, comment threads, comments and reads, and the file
-// row with its share slug. What lives on Cloudflare (R2 objects under assets/, thumbnails/, exports/ and
-// libraries/<fileId>/) goes through the Worker's
-// /api/internal/files/purge, from an action with retries. Each purge is recorded in `purges`.
+// row with its share slug. Its stored blobs (assets/, thumbnails/, exports/ and libraries/<fileId>/, in Convex
+// storage or R2, whichever holds each) go from an action with retries, a batch at a time; a deleted team's fonts
+// (fonts/<teamId>/) the same way. Each purge is recorded in `purges`.
 
 const MAX_ATTEMPTS = 8;
 
@@ -48,7 +47,17 @@ export async function deleteFileForGood(ctx: MutationCtx, file: Doc<"files">) {
   await ctx.scheduler.runAfter(0, internal.purge.run, { purgeId });
 }
 
-/** A deleted team's uploaded fonts live in R2 under fonts/<teamId>/; the Worker deletes them the same way. */
+/** Everything a file owns in blob storage, by prefix. Versions (snapshots/) go with its docs, in deleteFileForGood. */
+export const FILE_PREFIXES = ["assets", "thumbnails", "exports", "libraries"] as const;
+
+/** The blob prefixes a purge deletes. */
+export function purgePrefixes(purge: { fileId: string; kind: "teamFonts" | null }): string[] {
+  return purge.kind === "teamFonts"
+    ? [`fonts/${purge.fileId}/`]
+    : FILE_PREFIXES.map((prefix) => `${prefix}/${purge.fileId}/`);
+}
+
+/** A deleted team's uploaded fonts are blobs under fonts/<teamId>/, deleted the same way. */
 export async function purgeTeamFonts(ctx: MutationCtx, teamId: string) {
   const purgeId = await ctx.db.insert("purges", { fileId: teamId, kind: "teamFonts", status: "pending", attempts: 0 });
   await ctx.scheduler.runAfter(0, internal.purge.run, { purgeId });
@@ -60,44 +69,30 @@ export const run = internalAction({
   handler: async (ctx, { purgeId }) => {
     const purge = await ctx.runQuery(internal.purge.read, { purgeId });
     if (!purge || purge.status === "done") return null;
-    const result =
-      purge.kind === "teamFonts"
-        ? await callGateway("/api/internal/teams/purge-fonts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ teamId: purge.fileId }),
-          })
-        : await callGateway("/api/internal/files/purge", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ fileId: purge.fileId }),
-          });
-    if (result.kind === "ok") {
-      const body = (await result.response.json().catch(() => ({}))) as { objects?: number; room?: boolean };
+    try {
+      let objects = 0;
+      for (const prefix of purgePrefixes(purge)) {
+        for (;;) {
+          const removed: number = await ctx.runMutation(internal.blobs.removePrefix, { prefix });
+          objects += removed;
+          if (removed < 100) break;
+        }
+      }
+      await ctx.runMutation(internal.purge.finish, { purgeId, status: "done", removed: { objects, room: false } });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const attempts = purge.attempts + 1;
+      const giveUp = attempts >= MAX_ATTEMPTS;
+      console.error(`[purge] ${purge.fileId} attempt ${attempts} failed: ${reason}`);
       await ctx.runMutation(internal.purge.finish, {
         purgeId,
-        status: "done",
-        removed: { objects: body.objects ?? 0, room: body.room ?? false },
+        status: giveUp ? "failed" : "pending",
+        error: reason,
+        attempts,
       });
-      return null;
+      if (!giveUp)
+        await ctx.scheduler.runAfter(Math.min(3_600_000, 5_000 * 2 ** attempts), internal.purge.run, { purgeId });
     }
-    if (result.kind === "misconfigured") {
-      // Nothing to retry against yet: `replay` runs these once the gateway is reachable.
-      console.warn(`[purge] file ${purge.fileId} waits: ${result.reason}`);
-      await ctx.runMutation(internal.purge.finish, { purgeId, status: "waiting", error: result.reason });
-      return null;
-    }
-    const attempts = purge.attempts + 1;
-    const giveUp = result.kind === "fatal" || attempts >= MAX_ATTEMPTS;
-    console.error(`[purge] file ${purge.fileId} attempt ${attempts} failed: ${result.reason}`);
-    await ctx.runMutation(internal.purge.finish, {
-      purgeId,
-      status: giveUp ? "failed" : "pending",
-      error: result.reason,
-      attempts,
-    });
-    if (!giveUp)
-      await ctx.scheduler.runAfter(Math.min(3_600_000, 5_000 * 2 ** attempts), internal.purge.run, { purgeId });
     return null;
   },
 });
@@ -146,7 +141,7 @@ export const finish = internalMutation({
   },
 });
 
-/** Runs every purge that hasn't finished, for when the gateway was unreachable: `bunx convex run purge:replay`. */
+/** Runs every purge that hasn't finished (one that gave up, say): `bunx convex run purge:replay`. */
 export const replay = internalMutation({
   args: {},
   returns: v.number(),

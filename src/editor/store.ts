@@ -248,13 +248,21 @@ export class EditorStore {
   /** Shows a short confirmation to the person (a toast), like "Copied as Tailwind". */
   notify: ((message: string) => void) | null = null;
   /**
-   * This file's id and a fresh room pass, for the Worker's file routes (libraries) and Convex (search), and detaching
-   * library instances on pages this browser hasn't loaded (convex/docOps.ts detach). Set by the editor.
+   * This file's id and a fresh room pass, for Convex calls on the file (search, libraries), detaching library
+   * instances on pages this browser hasn't loaded (convex/docOps.ts detach), and publishing and reading team
+   * libraries (convex/libraries.ts). Set by the editor.
    */
   room: {
     fileId: string;
     token: () => Promise<string>;
     detach?: (pageIds: string[], refs: string[]) => Promise<void>;
+    /** Publishes this file's components and tokens as its library's next version. */
+    publishLibrary?: (
+      library: Pick<LibraryCopy, "nodes" | "tokens">,
+      note: string,
+    ) => Promise<{ version: number; name: string; publishedAt: number }>;
+    /** A team library's latest version, or with null this file's own last published one. */
+    latestLibrary?: (libraryFileId: string | null) => Promise<LibraryCopy>;
   } | null = null;
 
   private nodes = new Map<string, NodeData>();

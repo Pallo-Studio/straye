@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 
 const REFRESH_MS = 5 * 60 * 1000;
 
+/** The Convex HTTP action that finds a website's icon (convex/lib/projectIcons.ts). */
+const ICON_ROUTE = `${((import.meta.env.VITE_CONVEX_SITE_URL as string | undefined) ?? "").trim().replace(/\/+$/, "")}/project-icon`;
+
 /** The current refresh window: the same for every icon and every mount inside it, so the browser's cache answers. */
 const windowNow = () => Math.floor(Date.now() / REFRESH_MS);
 
@@ -36,9 +39,9 @@ export function ProjectIcon({
   }, [domain, imageUrl]);
   const sources = domain
     ? [
-        `/api/project-icon?domain=${encodeURIComponent(domain)}&refresh=${revision}`,
-        `/api/project-icon?domain=${encodeURIComponent(domain)}&candidate=1&refresh=${revision}`,
-        `/api/project-icon?domain=${encodeURIComponent(domain)}&candidate=2&refresh=${revision}`,
+        `${ICON_ROUTE}?domain=${encodeURIComponent(domain)}&refresh=${revision}`,
+        `${ICON_ROUTE}?domain=${encodeURIComponent(domain)}&candidate=1&refresh=${revision}`,
+        `${ICON_ROUTE}?domain=${encodeURIComponent(domain)}&candidate=2&refresh=${revision}`,
         `https://${domain}/favicon.ico?straye_refresh=${revision}`,
         `https://${domain}/favicon.svg?straye_refresh=${revision}`,
         `https://${domain}/favicon.png?straye_refresh=${revision}`,

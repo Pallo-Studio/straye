@@ -1,9 +1,9 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { action, internalMutation, internalQuery } from "./_generated/server";
+import { deleteBlob } from "./blobs";
 import { accessForFile, publicFunction } from "./lib/access";
 import { requireFile } from "./lib/files";
-import { callGateway } from "./lib/gateway";
 import { ROOM_TOKEN_TTL_MS, type RoomClaims, type RoomRole, signRoomToken } from "./lib/roomToken";
 import { thumbnailOutdated } from "./lib/thumbnails";
 
@@ -56,8 +56,6 @@ export const claims = internalQuery({
   },
 });
 
-// ---- Called by the Worker (http.ts), which has already checked INTERNAL_API_SECRET ----
-
 /** The room saw edits: Recents sort by them and the file says who touched it last. */
 export const recordEdit = internalMutation({
   args: { fileId: v.string(), userId: v.string(), at: v.number() },
@@ -74,7 +72,10 @@ export const recordEdit = internalMutation({
   },
 });
 
-/** Points the file at a new thumbnail and hands back the old key, so the Worker can delete it from R2. */
+/**
+ * Points the file at a new thumbnail (stored by assets.finishUpload) and deletes the picture it replaces. Hands back
+ * the key it freed, if any.
+ */
 export const setThumbnail = internalMutation({
   args: { fileId: v.string(), key: v.string(), format: v.optional(v.number()) },
   returns: v.union(v.null(), v.string()),
@@ -82,7 +83,10 @@ export const setThumbnail = internalMutation({
     const id = ctx.db.normalizeId("files", fileId);
     const file = id ? await ctx.db.get(id) : null;
     // The file is gone: the new picture has nothing to belong to.
-    if (!file) return key;
+    if (!file) {
+      await deleteBlob(ctx, key);
+      return key;
+    }
     const previous = file.thumbnailKey ?? null;
     await ctx.db.patch(file._id, { thumbnailKey: key, thumbnailAt: Date.now(), thumbnailFormat: format ?? 1 });
     if (!previous || previous === key) return null;
@@ -91,11 +95,36 @@ export const setThumbnail = internalMutation({
       .query("files")
       .withIndex("by_thumbnail", (q) => q.eq("thumbnailKey", previous))
       .first();
-    return sharing ? null : previous;
+    if (sharing) return null;
+    await deleteBlob(ctx, previous);
+    return previous;
   },
 });
 
-// ---- Backfill: thumbnails for files agents built before rooms drew them, and pictures in an older format ----
+/** A file's card picture key, for a copy taking its own (docClone.ts). */
+export const thumbnailKeyOf = internalQuery({
+  args: { fileId: v.id("files") },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { fileId }) => (await ctx.db.get(fileId))?.thumbnailKey ?? null,
+});
+
+/**
+ * A copy swaps the picture it shares with its original for its own copy of it (`key`), or drops it when the
+ * original's is gone (`key` null), keeping when it was drawn. Only while it still shows the shared one: a picture
+ * drawn since wins. Answers whether the copy took `key`.
+ */
+export const adoptThumbnail = internalMutation({
+  args: { fileId: v.id("files"), shared: v.string(), key: v.union(v.null(), v.string()) },
+  returns: v.boolean(),
+  handler: async (ctx, { fileId, shared, key }) => {
+    const file = await ctx.db.get(fileId);
+    if (!file || file.thumbnailKey !== shared) return false;
+    await ctx.db.patch(fileId, { thumbnailKey: key ?? undefined });
+    return key !== null;
+  },
+});
+
+// ---- Stale thumbnails: cards with no picture, one older than the last edit, or one in an older format ----
 
 /**
  * Files whose card has no picture, one older than their last edit, or one in an older format (lib/thumbnails.ts).
@@ -125,39 +154,5 @@ export const staleThumbnails = internalQuery({
           }),
       )
       .map((file) => file?._id as string);
-  },
-});
-
-/**
- * Asks the Worker to draw each file's thumbnail now (Browser Rendering on the render page): `bunx convex run --prod
- * rooms:backfillThumbnails` for every stale file, or with `{"fileIds": [...]}` for some. Run it after every deploy
- * that bumps THUMBNAIL_FORMAT, so cards nobody opens get the new picture too. Each file takes a few seconds of
- * Browser Rendering, so on a big deployment pass `{"limit": 50}` and run it again until it returns only skipped
- * files (empty first pages, which stay stale). Returns what the Worker said for each.
- */
-export const backfillThumbnails = internalAction({
-  args: { fileIds: v.optional(v.array(v.string())), limit: v.optional(v.number()) },
-  returns: v.array(v.object({ fileId: v.string(), result: v.string() })),
-  handler: async (ctx, { fileIds, limit }): Promise<{ fileId: string; result: string }[]> => {
-    const stale: string[] = await ctx.runQuery(internal.rooms.staleThumbnails, { fileIds });
-    const results: { fileId: string; result: string }[] = [];
-    const chosen = limit === undefined ? stale : stale.slice(0, Math.max(0, limit));
-    // A file's thumbnail is its first page room's to draw.
-    for (const fileId of chosen) {
-      const response = await callGateway("/api/internal/files/thumbnail", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileId }),
-      });
-      results.push({
-        fileId,
-        result:
-          response.kind === "ok"
-            ? JSON.stringify(await response.response.json().catch(() => ({})))
-            : `${response.kind}: ${response.reason}`,
-      });
-      if (response.kind === "misconfigured") break;
-    }
-    return results;
   },
 });

@@ -8,7 +8,6 @@
       "!**/.wrangler",
       "!**/.convex",
       "!**/routeTree.gen.ts",
-      "!**/worker-configuration.d.ts",
       "!convex/_generated",
       "!**/.claude",
       "!**/.gstack",

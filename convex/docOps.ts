@@ -45,13 +45,13 @@ import { blobStore } from "./lib/blobStore";
 import { type LoadedDoc, loadDoc, saveDocs } from "./lib/docLoad";
 import { SHELL } from "./lib/syncAccess";
 
-// What the Worker's MCP server (src/lib/server/paged-host.ts) and the editor ask of a file's docs on the server, in
-// Node: each operation loads the docs it needs from Convex (lib/docLoad.ts), runs the same pure functions the rooms
-// ran (src/lib/server/page-ops.ts), and appends what changed. Agents' changes are saved as `agent:<keyId>`, people's
-// as their user id, and the server's own (catching up on token renames, publishing) as quiet system changes.
+// What the MCP server (src/lib/server/paged-host.ts) and the editor ask of a file's docs on the server, in Node:
+// each operation loads the docs it needs from Convex (lib/docLoad.ts), runs the same pure functions the rooms ran
+// (src/lib/server/page-ops.ts), and appends what changed. Agents' changes are saved as `agent:<keyId>`, people's as
+// their user id, and the server's own (catching up on token renames, publishing) as quiet system changes.
 //
-// The Worker reaches `run` through POST /docs/op (http.ts) with INTERNAL_API_SECRET, after it checked the agent's
-// key and the file; the editor calls the public actions below with its room pass.
+// The MCP tool call's Node action (mcpTools.ts) runs ops in process through `runDocOp`, after it checked the
+// agent's key and the file; the editor calls the public actions below with its room pass.
 
 const ROOM_ID = /^[\w-]{1,64}$/;
 
@@ -98,10 +98,11 @@ async function onPage<T>(
 /** Who a call's changes are credited to. */
 const byOf = (agent: Agent | undefined) => (agent ? agentUserId(agent.keyId) : "system");
 
-/** A team font upload, read through the Worker that serves them (fonts/<teamId>/...), for outlining text. */
-async function readAsset(origin: string, key: string): Promise<ArrayBuffer | null> {
-  const response = await fetch(`${origin.replace(/\/+$/, "")}/api/assets/${key}`).catch(() => null);
-  return response?.ok ? response.arrayBuffer() : null;
+/** A team font upload (fonts/<teamId>/...), read from blob storage, for outlining text. */
+async function readAsset(ctx: ActionCtx, key: string): Promise<ArrayBuffer | null> {
+  if (!key.startsWith("fonts/")) return null;
+  const stored = await blobStore(ctx).get(key);
+  return stored ? ((await stored.bytes()).slice().buffer as ArrayBuffer) : null;
 }
 
 type OpArgs = Record<string, unknown>;
@@ -156,7 +157,7 @@ const OPS: Record<string, Op> = {
     return outcome;
   },
 
-  /** A tool on one page, as the agent. Data: URL images were stored by the Worker before the call came here. */
+  /** A tool on one page, as the agent. Data: URL images were stored before the call came here (paged-host.ts). */
   async pageMcp(ctx, fileId, args) {
     const call = args.call as McpRoomCall;
     return onPage(ctx, fileId, String(args.pageId), agentUserId(call.agent.keyId), (page) =>
@@ -164,7 +165,7 @@ const OPS: Record<string, Op> = {
         outlineText: async (doc, id) =>
           outlineTextInWorker(doc, id, {
             teamFonts: await ctx.runQuery(internal.mcp.fileFonts, { fileId }),
-            readAsset: (key) => readAsset(call.origin, key),
+            readAsset: (key) => readAsset(ctx, key),
           }),
       }),
     );
@@ -292,8 +293,25 @@ const OPS: Record<string, Op> = {
 export type OpAnswer = { ok: true; result: unknown } | { ok: false; code: "tool" | "internal"; error: string };
 
 /**
- * One operation on a file's docs, for the Worker. Arguments and answer are JSON text: results carry node ids and
- * style names as keys, which Convex values don't allow everywhere, and the Worker only forwards them.
+ * One operation on a file's docs, in the calling Node action: the MCP tools (convex/mcpTools.ts) and server-drawn
+ * thumbnails (convex/render.ts). Arguments and result go through JSON, as they would between functions, so an op
+ * never hands back live doc objects. Refusals meant for the agent come back as ToolErrors.
+ */
+export async function runDocOp<T>(ctx: ActionCtx, fileId: Id<"files">, op: string, args: OpArgs): Promise<T> {
+  const fn = OPS[op];
+  if (!fn) throw new Error(`Unknown doc op: ${op}`);
+  try {
+    const result = await fn(ctx, fileId, JSON.parse(JSON.stringify(args)) as OpArgs);
+    return JSON.parse(JSON.stringify(result ?? null)) as T;
+  } catch (error) {
+    if (error instanceof RestoreRefused) throw new ToolError(error.message);
+    throw error;
+  }
+}
+
+/**
+ * One operation on a file's docs as its own action. Arguments and answer are JSON text: results carry node ids and
+ * style names as keys, which Convex values don't allow everywhere.
  */
 export const run = internalAction({
   args: { fileId: v.id("files"), op: v.string(), args: v.string() },

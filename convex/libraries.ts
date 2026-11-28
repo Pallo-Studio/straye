@@ -1,13 +1,19 @@
-import { v } from "convex/values";
+import type { LibraryCopy } from "@straye/doc";
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { guestQuery } from "./lib/access";
+import { action, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { guestQuery, publicFunction } from "./lib/access";
+import { randomPart } from "./lib/assets";
+import { blobStore } from "./lib/blobStore";
+import { countComponents, isStoredLibrary, MAX_LIBRARY_BYTES, type StoredLibrary } from "./lib/libraryData";
 import { peopleOf } from "./lib/people";
 
 // Team libraries: a file's components and tokens published for the rest of the team. The editor builds the version
-// from its doc and posts it to the Worker with its room pass (editors only, src/lib/server/libraries.ts), which
-// stores the JSON in R2 and records it here through `record`. Files that use a library hold their own copy in their
-// doc, so they only change when someone there accepts an update; `list` tells them when one is waiting.
+// from its doc and hands it to `publish` with its room pass (editors only), which stores the JSON as a blob under
+// libraries/<fileId>/ and records it here. `latest` reads a library's newest version for another file of the team
+// (or the file's own, for Publish to compare against). Files that use a library hold their own copy in their doc, so
+// they only change when someone there accepts an update; `list` tells them when one is waiting.
 
 const NOTE_LIMIT = 500;
 
@@ -101,7 +107,7 @@ async function fileById(ctx: QueryCtx, fileId: string): Promise<Doc<"files"> | n
   return id ? ctx.db.get(id) : null;
 }
 
-/** Called by the Worker once a new version is in R2. Numbers it and makes it the library's latest. */
+/** Called by `publish` once a new version is stored. Numbers it and makes it the library's latest. */
 export const record = internalMutation({
   args: {
     fileId: v.string(),
@@ -141,8 +147,8 @@ export const record = internalMutation({
 });
 
 /**
- * Where a library's latest version is, for a file on the same team (the Worker asks before serving it to that
- * file's room pass). A Scratchpad library only reads from its owner's own files.
+ * Where a library's latest version is, for a file on the same team (`latest` asks before serving it to that file's
+ * room pass). A Scratchpad library only reads from its owner's own files.
  */
 export const readable = internalQuery({
   args: { fileId: v.string(), libraryFileId: v.string(), userId: v.string() },
@@ -173,7 +179,7 @@ export const readable = internalQuery({
   },
 });
 
-/** Forgets a deleted file's library. Its versions in R2 go with the file's other objects (purge.ts). */
+/** Forgets a deleted file's library. Its stored versions go with the file's other blobs (purge.ts). */
 export async function deleteFileLibrary(ctx: MutationCtx, fileId: Id<"files">) {
   // Workspaces it was shared into stop seeing it.
   for (const share of await ctx.db
@@ -192,3 +198,89 @@ export async function deleteFileLibrary(ctx: MutationCtx, fileId: Id<"files">) {
     .collect();
   for (const version of versions) await ctx.db.delete(version._id);
 }
+
+const fail = (message: string, code = "invalid"): never => {
+  throw new ConvexError({ code, message });
+};
+
+/**
+ * Publishes this file's components and tokens as the library's next version. `library` is the JSON of the version
+ * the editor built from its doc (buildLibrary's nodes and tokens). Editors only.
+ */
+export const publish = publicFunction(
+  action({
+    args: { pass: v.string(), library: v.string(), note: v.optional(v.string()) },
+    returns: v.object({ version: v.number(), name: v.string(), publishedAt: v.number() }),
+    handler: async (ctx, args): Promise<{ version: number; name: string; publishedAt: number }> => {
+      const access = await ctx.runQuery(internal.docOpsData.access, { pass: args.pass });
+      if (!access.editor) fail("Viewers can open files but not change them.", "not_allowed");
+      if (args.library.length > MAX_LIBRARY_BYTES) fail("This library is too big to publish (8 MB at most).");
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(args.library);
+      } catch {
+        parsed = null;
+      }
+      if (!isStoredLibrary(parsed)) return fail("That isn't a library.");
+      const library: StoredLibrary = { nodes: parsed.nodes, tokens: parsed.tokens };
+      const componentCount = countComponents(library.nodes);
+      if (!componentCount) fail("Make a component first: a library needs at least one.");
+      const key = `libraries/${access.fileId}/${randomPart()}.json`;
+      const blobs = blobStore(ctx);
+      await blobs.put(key, new TextEncoder().encode(JSON.stringify(library)), {
+        contentType: "application/json",
+        meta: { fileId: access.fileId, publishedBy: access.userId },
+      });
+      const result = await ctx.runMutation(internal.libraries.record, {
+        fileId: access.fileId,
+        key,
+        userId: access.userId,
+        componentCount,
+        tokenCount: library.tokens.length,
+        ...(args.note !== undefined ? { note: args.note } : {}),
+      });
+      if (!result) {
+        await blobs.delete(key);
+        return fail("This file no longer exists.", "not_allowed");
+      }
+      return result;
+    },
+  }),
+);
+
+/**
+ * A library's latest version as a LibraryCopy ready for applyLibrary, for the file the pass is for, if its team has
+ * it. Without `libraryFileId`, the file's own last published version (editors), so Publish can say which components
+ * the next one removes. The copy comes back as JSON text.
+ */
+export const latest = publicFunction(
+  action({
+    args: { pass: v.string(), libraryFileId: v.optional(v.string()) },
+    returns: v.string(),
+    handler: async (ctx, args): Promise<string> => {
+      const access = await ctx.runQuery(internal.docOpsData.access, { pass: args.pass });
+      const own = args.libraryFileId === undefined;
+      if (own && !access.editor) fail("Viewers can open files but not change them.", "not_allowed");
+      const libraryFileId = args.libraryFileId ?? access.fileId;
+      if (!own && libraryFileId === access.fileId) fail("A file can't use itself as a library.");
+      const meta = await ctx.runQuery(internal.libraries.readable, {
+        fileId: access.fileId,
+        libraryFileId,
+        userId: access.userId,
+      });
+      if (!meta) return fail("That library isn't published to your team anymore.", "not_found");
+      const stored = await blobStore(ctx).get(meta.key);
+      if (!stored) return fail("That library version is gone.", "not_found");
+      const library = JSON.parse(new TextDecoder().decode(await stored.bytes())) as StoredLibrary;
+      const copy: LibraryCopy = {
+        fileId: libraryFileId,
+        name: meta.name,
+        version: meta.version,
+        publishedAt: meta.publishedAt,
+        nodes: library.nodes,
+        tokens: library.tokens,
+      };
+      return JSON.stringify(copy);
+    },
+  }),
+);

@@ -21,7 +21,6 @@ type Search = { page?: string; frame?: string };
 
 export const Route = createFileRoute("/proto/$slug")({
   head: () => ({ meta: [{ title: "Prototype | Straye" }] }),
-  ssr: false,
   validateSearch: (search: Record<string, unknown>): Search => ({
     ...(typeof search.page === "string" ? { page: search.page } : {}),
     ...(typeof search.frame === "string" ? { frame: search.frame } : {}),

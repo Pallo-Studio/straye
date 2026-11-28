@@ -50,7 +50,7 @@ function focusedFrame(doc: CanvasDoc, call: RoomCall): NodeData {
   throw new ToolError("Pass nodeId: the page's top-level frame (get_basic_info lists them).");
 }
 
-function seoReport(doc: CanvasDoc, frame: NodeData, origin: string) {
+function seoReport(doc: CanvasDoc, frame: NodeData) {
   const resolved = resolveSeo(frame);
   const theme = resolved.themeColor ? resolveTokenRefs(resolved.themeColor, doc.tokenDeclarations("light")) : "";
   return {
@@ -71,7 +71,7 @@ function seoReport(doc: CanvasDoc, frame: NodeData, origin: string) {
       title: { length: resolved.title.length, ...SEO_LIMITS.title },
       description: { length: resolved.description.length, ...SEO_LIMITS.description },
     },
-    head: absoluteAssetUrls(headHtml(headTags(resolved, { themeColor: theme }), ""), origin),
+    head: absoluteAssetUrls(headHtml(headTags(resolved, { themeColor: theme }), "")),
   };
 }
 
@@ -93,7 +93,7 @@ function refused(error: unknown): never {
 export const seoTools: Record<string, Handler> = {
   async get_page_seo(doc, call) {
     const frame = pageFrame(doc, String(call.args.nodeId ?? ""));
-    return ok(seoReport(doc, frame, call.origin), { touched: indicators(doc, [frame.id]) });
+    return ok(seoReport(doc, frame), { touched: indicators(doc, [frame.id]) });
   },
 
   async set_page_seo(doc, call) {
@@ -155,10 +155,7 @@ export const seoTools: Record<string, Handler> = {
     const findings = auditPage(doc, frame.id)
       .findings.filter((finding) => seoRules.has(finding.rule))
       .map(({ rule, severity, message, hint }) => ({ rule, severity, message, hint }));
-    return ok(
-      { ...seoReport(doc, after, call.origin), findings },
-      { touched: indicators(doc, [frame.id]), wrote: true },
-    );
+    return ok({ ...seoReport(doc, after), findings }, { touched: indicators(doc, [frame.id]), wrote: true });
   },
 
   async set_semantics(doc, call) {

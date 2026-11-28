@@ -5,7 +5,7 @@
 //   bun scripts/mcp-oauth.ts call '<json [[tool,args],...]>'   call tools with the saved session
 //   bun scripts/mcp-oauth.ts refresh                  spoil the access token and let the SDK refresh it
 //
-// MCP_URL (default http://localhost:5174/mcp). `connect` signs in as MCP_EMAIL with MCP_PASSWORD by driving the same
+// MCP_URL (default <VITE_CONVEX_SITE_URL>/mcp). `connect` signs in as MCP_EMAIL with MCP_PASSWORD by driving the same
 // HTTP calls the sign-in and consent pages make; with --browser it prints the authorize URL instead and waits for a
 // person (or a browser automation) to sign in and press Allow.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,8 +23,8 @@ import {
 } from "@modelcontextprotocol/client";
 
 const [command = "call", ...rest] = process.argv.slice(2);
-const url = new URL(process.env.MCP_URL ?? "http://localhost:5174/mcp");
-const origin = url.origin;
+// The MCP server is on the Convex site; bun reads VITE_CONVEX_SITE_URL from .env.local.
+const url = new URL(process.env.MCP_URL ?? `${process.env.VITE_CONVEX_SITE_URL ?? "http://127.0.0.1:3211"}/mcp`);
 // Tokens live outside the repo, so they can't be committed by accident.
 const STORE = process.env.MCP_OAUTH_STORE ?? join(tmpdir(), "straye-mcp-oauth.json");
 const PORT = Number(process.env.MCP_CALLBACK_PORT ?? 43117);
@@ -75,6 +75,8 @@ async function signInAndAllow(authorizationUrl: URL): Promise<string> {
   const password = process.env.MCP_PASSWORD;
   if (!email || !password) throw new Error("Set MCP_EMAIL and MCP_PASSWORD, or pass --browser.");
   const jar = new Map<string, string>();
+  // Sign-in and consent go where the authorization server is (Better Auth's baseURL), like a browser would.
+  const origin = authorizationUrl.origin;
   // A browser's top-level navigation, which Better Auth answers with a real redirect rather than JSON.
   const authorize = await fetch(authorizationUrl, {
     redirect: "manual",

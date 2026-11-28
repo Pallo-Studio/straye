@@ -1,4 +1,4 @@
-import { findFont, loadCatalog } from "~/editor/fonts";
+import { findFont, loadCatalog } from "../../../editor/fonts";
 import type { RenderFont } from "./room-rpc";
 
 // get_font_family_info: which families an agent can use and in which weights. Straye draws text with Google

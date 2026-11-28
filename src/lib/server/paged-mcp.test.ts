@@ -2,7 +2,7 @@ import { CanvasDoc, createComponent, createInstance } from "@straye/doc";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { pdfOrder, segmentShifts } from "./mcp/browser";
-import { joinRenderHtml } from "./mcp/render-route";
+import { joinRenderHtml } from "./mcp/render-html";
 import type { McpRoomCall } from "./mcp/room-rpc";
 import { ROOM_LAYER_LIMIT, type RoomOutcome } from "./mcp/room-tools";
 import { FakePagedFile } from "./paged-fakes";

@@ -32,8 +32,6 @@ import { Route as AppTeamAgentsRouteImport } from './routes/_app/team.agents'
 import { Route as AppTeamMembersRouteImport } from './routes/_app/team.members'
 import { Route as AppTeamOrganisationsRouteImport } from './routes/_app/team.organisations'
 import { Route as AppTeamSettingsRouteImport } from './routes/_app/team.settings'
-import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
-import { Route as ApiInternalEmailRouteImport } from './routes/api/internal/email'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -149,16 +147,6 @@ const AppTeamSettingsRoute = AppTeamSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppTeamRoute,
 } as any)
-const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiInternalEmailRoute = ApiInternalEmailRouteImport.update({
-  id: '/api/internal/email',
-  path: '/api/internal/email',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -181,8 +169,6 @@ export interface FileRoutesByFullPath {
   '/team/members': typeof AppTeamMembersRoute
   '/team/organisations': typeof AppTeamOrganisationsRoute
   '/team/settings': typeof AppTeamSettingsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/internal/email': typeof ApiInternalEmailRoute
   '/files/': typeof AppFilesIndexRoute
   '/team/': typeof AppTeamIndexRoute
 }
@@ -205,8 +191,6 @@ export interface FileRoutesByTo {
   '/team/members': typeof AppTeamMembersRoute
   '/team/organisations': typeof AppTeamOrganisationsRoute
   '/team/settings': typeof AppTeamSettingsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/internal/email': typeof ApiInternalEmailRoute
   '/files': typeof AppFilesIndexRoute
   '/team': typeof AppTeamIndexRoute
 }
@@ -233,8 +217,6 @@ export interface FileRoutesById {
   '/_app/team/members': typeof AppTeamMembersRoute
   '/_app/team/organisations': typeof AppTeamOrganisationsRoute
   '/_app/team/settings': typeof AppTeamSettingsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/internal/email': typeof ApiInternalEmailRoute
   '/_app/files/': typeof AppFilesIndexRoute
   '/_app/team/': typeof AppTeamIndexRoute
 }
@@ -261,8 +243,6 @@ export interface FileRouteTypes {
     | '/team/members'
     | '/team/organisations'
     | '/team/settings'
-    | '/api/auth/$'
-    | '/api/internal/email'
     | '/files/'
     | '/team/'
   fileRoutesByTo: FileRoutesByTo
@@ -285,8 +265,6 @@ export interface FileRouteTypes {
     | '/team/members'
     | '/team/organisations'
     | '/team/settings'
-    | '/api/auth/$'
-    | '/api/internal/email'
     | '/files'
     | '/team'
   id:
@@ -312,8 +290,6 @@ export interface FileRouteTypes {
     | '/_app/team/members'
     | '/_app/team/organisations'
     | '/_app/team/settings'
-    | '/api/auth/$'
-    | '/api/internal/email'
     | '/_app/files/'
     | '/_app/team/'
   fileRoutesById: FileRoutesById
@@ -329,8 +305,6 @@ export interface RootRouteChildren {
   JoinTokenRoute: typeof JoinTokenRoute
   OauthConsentRoute: typeof OauthConsentRoute
   ProtoSlugRoute: typeof ProtoSlugRoute
-  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
-  ApiInternalEmailRoute: typeof ApiInternalEmailRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -496,20 +470,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTeamSettingsRouteImport
       parentRoute: typeof AppTeamRoute
     }
-    '/api/auth/$': {
-      id: '/api/auth/$'
-      path: '/api/auth/$'
-      fullPath: '/api/auth/$'
-      preLoaderRoute: typeof ApiAuthSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/internal/email': {
-      id: '/api/internal/email'
-      path: '/api/internal/email'
-      fullPath: '/api/internal/email'
-      preLoaderRoute: typeof ApiInternalEmailRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -577,18 +537,7 @@ const rootRouteChildren: RootRouteChildren = {
   JoinTokenRoute: JoinTokenRoute,
   OauthConsentRoute: OauthConsentRoute,
   ProtoSlugRoute: ProtoSlugRoute,
-  ApiAuthSplatRoute: ApiAuthSplatRoute,
-  ApiInternalEmailRoute: ApiInternalEmailRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

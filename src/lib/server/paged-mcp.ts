@@ -13,7 +13,7 @@ import { type DuplicateCopy, type MoveTarget, type Received, SHELL_TOOLS } from 
 // A call naming nodes on several pages runs once per page, one page at a time (each loads the page whole, so never
 // many at once), and the results are merged. A few tools read the whole file and are put together here instead:
 // get_basic_info, find_nodes and list_flows over every page, moves and duplicates between pages, and the combined
-// PDF. Pure orchestration over a PagedHost: the Worker's host runs each step in Convex (paged-host.ts,
+// PDF. Pure orchestration over a PagedHost: the MCP tool call's host runs each step in Convex (paged-host.ts,
 // convex/docOps.ts), the tests' on in-memory docs (paged-fakes.ts).
 
 /** What the shell can say about the file without opening a page. */
@@ -54,7 +54,7 @@ export type PageHost = {
 export type PagedHost = { shell: ShellHost; page(pageId: string): PageHost };
 
 /**
- * A call's outcome, with the page of each node it names and the page it ran on otherwise, so the Worker draws nodes
+ * A call's outcome, with the page of each node it names and the page it ran on otherwise, so the renderer draws nodes
  * from the right page room.
  */
 export type PagedOutcome = RoomOutcome & { pageOf: Record<string, string>; page: string; order: string[] };

@@ -91,6 +91,27 @@ export const syncTables = {
     .index("by_file", ["fileId"])
     .index("by_autosave", ["autosaveAt"]),
 
+  /**
+   * A file's dashboard thumbnail drawn by the server after agents' edits (thumbnailWork.ts), as an editor's browser
+   * draws it after a person's. Booked by the sweep, never by a save.
+   */
+  thumbnailWork: defineTable({
+    fileId: v.id("files"),
+    /** The first agent edit not drawn yet, and when the drawing is due (8 s quiet, at most a minute later). */
+    queuedAt: v.optional(v.number()),
+    dueAt: v.optional(v.number()),
+    /** The docs those edits were on: only edits to the first page (or the shell) change the picture. */
+    docs: v.array(v.string()),
+    /** When the last drawing that worked started; the next is at least a minute after it. */
+    lastAt: v.optional(v.number()),
+    /** Drawings that failed in a row; after three the file waits for its next edit. */
+    failures: v.number(),
+    /** Set while a drawing runs (when it started). */
+    running: v.optional(v.number()),
+  })
+    .index("by_file", ["fileId"])
+    .index("by_due", ["running", "dueAt"]),
+
   /** The sweep's place in docUpdates, and the update ids it has seen inside the overlap window. */
   syncSweep: defineTable({
     watermark: v.number(),
@@ -153,13 +174,42 @@ export const syncTables = {
     .index("by_key", ["fileId", "keyId"])
     .index("by_expiry", ["expiresAt"]),
 
-  /** Stored blobs by key, in Convex file storage (blobs.ts, lib/blobStore.ts). */
+  /**
+   * Every stored blob by key (blobs.ts, lib/blobStore.ts): versions and page snapshots, uploads, thumbnails, fonts,
+   * exports and library versions. The bytes are in Convex file storage (`storageId`) or, with `backend: "r2"`, in the
+   * R2 bucket under the same key; this row is the index either way, so prefix deletes and lookups never list a bucket.
+   */
   blobs: defineTable({
     key: v.string(),
-    storageId: v.id("_storage"),
+    backend: v.optional(v.literal("r2")),
+    storageId: v.optional(v.id("_storage")),
     size: v.number(),
+    contentType: v.optional(v.string()),
     meta: v.record(v.string(), v.string()),
-  }).index("by_key", ["key"]),
+  })
+    .index("by_key", ["key"])
+    .index("by_storage", ["storageId"]),
+
+  /**
+   * An upload the browser was handed a target for (uploads.ts): who may finish it, for which file or team, and what
+   * it became. Finishing claims it once; finishing again returns the same result. Expired ones are cleared hourly.
+   */
+  pendingUploads: defineTable({
+    kind: v.union(v.literal("asset"), v.literal("thumbnail"), v.literal("font")),
+    fileId: v.optional(v.id("files")),
+    teamId: v.optional(v.id("teams")),
+    by: v.string(),
+    backend: v.union(v.literal("convex"), v.literal("r2")),
+    /** R2: where the browser puts the bytes; the server copies them under the serving key once checked. */
+    stagingKey: v.optional(v.string()),
+    /** Convex storage: the object the browser uploaded, bound to this upload when it is claimed. */
+    storageId: v.optional(v.id("_storage")),
+    claimedAt: v.optional(v.number()),
+    result: v.optional(v.object({ key: v.string(), url: v.string(), fontId: v.optional(v.id("fonts")) })),
+    expiresAt: v.number(),
+  })
+    .index("by_storage", ["storageId"])
+    .index("by_expiry", ["expiresAt"]),
 
   /** Live sync's writes per hour, and whether that hour raised the alarm (usage.ts). */
   usageHours: defineTable({

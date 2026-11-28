@@ -18,7 +18,7 @@ export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const VIDEO_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 export type VideoFill = {
-  /** The clip: /api/assets/assets/<fileId>/<key>.mp4 for an upload, or an https URL. */
+  /** The clip: an upload's asset URL (.../assets/<fileId>/<key>.mp4, convex/lib/assets.ts), or an https URL. */
   src: string;
   /** A still of the clip captured on upload (an uploaded image URL), which pictures of the node draw. */
   poster?: string;
@@ -73,8 +73,10 @@ function mediaUrl(value: unknown, what: string): string {
   const url = value.trim().replace(/^https?:\/\/[^/\s]+(?=\/api\/assets\/assets\/)/i, "");
   if (/^\/api\/assets\/assets\/[\w-]+\/[a-f0-9]{24}\.\w+$/.test(url)) return url;
   if (/^https:\/\/[^\s"'<>]+$/i.test(url)) return url;
+  // An upload's asset URL (convex/lib/assets.ts), which is plain http on a local deployment.
+  if (/^http:\/\/[^\s"'<>/]+(\/[^\s"'<>]*)?\/assets\/[\w-]+\/[a-f0-9]{24}\.\w+$/i.test(url)) return url;
   if (/^(blob:|data:(video|image)\/)/i.test(url)) return url;
-  throw new Error(`${what} must be an uploaded asset (/api/assets/...) or an https URL.`);
+  throw new Error(`${what} must be an uploaded asset's URL or an https URL.`);
 }
 
 /**
@@ -82,7 +84,7 @@ function mediaUrl(value: unknown, what: string): string {
  * fix: an unknown key, a fit that isn't one of cover, contain or fill, a speed out of range.
  */
 export function normalizeVideoFill(input: unknown): VideoFill {
-  if (!input || typeof input !== "object") throw new Error('A video fill is an object like {"src":"/api/assets/..."}.');
+  if (!input || typeof input !== "object") throw new Error('A video fill is an object like {"src":"https://..."}.');
   const raw = input as Record<string, unknown>;
   const known = new Set([
     "src",
