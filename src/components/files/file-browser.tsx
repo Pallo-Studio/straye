@@ -33,6 +33,7 @@ import {
   FolderTiles,
   ListHeader,
   lastEditedColumn,
+  useFilesPaintedMark,
 } from "./file-views";
 import { BatchBar, NewFileButton, Page, PageHeader, useView, ViewToggle } from "./page-bits";
 import { ProjectIcon } from "./project-icon";
@@ -89,6 +90,7 @@ export function FileBrowser({ folderId }: { folderId?: Id<"folders"> }) {
   const [sharing, setSharing] = useState(false);
 
   const sorted = useMemo(() => sortFiles(files ?? [], sort, order), [files, sort, order]);
+  useFilesPaintedMark(files?.length);
   const children = useMemo(
     () =>
       (folders ?? [])

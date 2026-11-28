@@ -11,11 +11,12 @@ import {
   Tooltip,
 } from "@straye/ui";
 import { Link, useRouter } from "@tanstack/react-router";
-import { type MouseEvent, type ReactNode, type SyntheticEvent, useState } from "react";
+import { type MouseEvent, type ReactNode, type SyntheticEvent, useLayoutEffect, useState } from "react";
 import { AgentMark } from "~/components/agent-mark";
 import { edited, plural, relativeTime } from "~/lib/format";
 import { THUMBNAIL_BOX } from "~/lib/page-thumbnail";
 import { portraitFor } from "~/lib/people";
+import { MARKS, markPaintOnce } from "~/lib/perf";
 import { CheckIcon, DotsIcon, FolderTileIcon, PenIcon } from "../icons";
 import type { FileView, FolderView } from "./file-actions";
 import { useFileDrag, useFolderDrag, useProjectDrop } from "./file-drag";
@@ -240,6 +241,16 @@ export function FileThumb({ file }: { file: FileView }) {
       )}
     </span>
   );
+}
+
+/**
+ * Marks the first frame a dashboard page (Recents, Files) paints with files in it, from the cached copy or the live
+ * one (lib/perf.ts MARKS.dashboardGrid): what the perf suite times a repeat open by.
+ */
+export function useFilesPaintedMark(count: number | undefined) {
+  useLayoutEffect(() => {
+    if (count) markPaintOnce(MARKS.dashboardGrid, { files: count });
+  }, [count]);
 }
 
 export function FileGrid({ children }: { children: ReactNode }) {

@@ -2,7 +2,14 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { EmptyState, Skeleton } from "~/components/empty-state";
 import { useFileActions } from "~/components/files/file-actions";
 import { useFileSelection } from "~/components/files/file-selection";
-import { FileCard, FileGrid, FileRow, ListHeader, lastEditedColumn } from "~/components/files/file-views";
+import {
+  FileCard,
+  FileGrid,
+  FileRow,
+  ListHeader,
+  lastEditedColumn,
+  useFilesPaintedMark,
+} from "~/components/files/file-views";
 import { BatchBar, NewFileButton, Page, PageHeader, useView, ViewToggle } from "~/components/files/page-bits";
 import { canEdit, useMe } from "~/components/signed-in";
 import { useQuery } from "~/lib/live";
@@ -28,6 +35,7 @@ function Recents() {
   const folders = useQuery(api.folders.catalog, {});
   const actions = useFileActions();
   const [view, setView] = useView("recents", "grid");
+  useFilesPaintedMark(files?.length);
 
   const editable = canEdit(me);
   const { selected, picked, pick, toggle, clear } = useFileSelection(files, editable, actions.open);

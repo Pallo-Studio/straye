@@ -1,12 +1,13 @@
 import { CanvasDoc, startingFrame } from "@straye/doc";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useAction, useConvexAuth } from "convex/react";
+import { useAction } from "convex/react";
 import { ConvexQueryCacheProvider } from "convex-helpers/react/cache";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type * as Y from "yjs";
 import { Collab, CollabContext } from "~/editor/collab";
 import { Player } from "~/editor/prototype/player/player";
 import { type Room, useRoom } from "~/editor/room";
+import { useConvexAuth } from "~/lib/convex-auth";
 import { useQuery } from "~/lib/live";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";

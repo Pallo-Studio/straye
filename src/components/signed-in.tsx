@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { authClient } from "~/lib/auth-client";
+import { useConvexAuth } from "~/lib/convex-auth";
 import { LiveReady } from "~/lib/live";
 import { forgetSession, type Session } from "~/lib/session";
 import { api } from "../../convex/_generated/api";

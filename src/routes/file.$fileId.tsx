@@ -1,5 +1,5 @@
 import { useToast } from "@straye/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useConvex, useMutation } from "convex/react";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -108,9 +108,25 @@ function backTarget(file: FileView | null | undefined) {
     : ({ to: "/" } as const);
 }
 
+/**
+ * The file as a list the dashboard showed it in has it (kept from the last visit, lib/query-persist.ts), for the
+ * editor to open with before its own lookup has answered over the socket. The lookup replaces it as soon as it does.
+ */
+function listedFile(queryClient: QueryClient, fileId: Id<"files">): FileView | undefined {
+  for (const name of ["files:recents", "files:inFolder", "files:search", "files:archived"]) {
+    for (const [, files] of queryClient.getQueriesData<FileView[]>({ queryKey: ["convexQuery", name] })) {
+      const file = files?.find((row) => row._id === fileId);
+      if (file) return file;
+    }
+  }
+  return undefined;
+}
+
 function FileEditor({ fileId, switching }: { fileId: Id<"files">; switching: boolean }) {
   const me = useMe();
-  const file = useQuery(api.files.get, { fileId });
+  const queryClient = useQueryClient();
+  const looked = useQuery(api.files.get, { fileId });
+  const file = looked === undefined ? listedFile(queryClient, fileId) : looked;
   // The room starts with the file lookup, not after it: the local copy in IndexedDB, the room pass and the socket
   // all load while the file is found, so a file opened before paints as soon as its name is known. A file that
   // isn't there gets its pass refused ("no longer exists"), which stops the room trying.

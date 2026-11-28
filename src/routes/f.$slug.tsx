@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useAction, useConvexAuth } from "convex/react";
+import { useAction } from "convex/react";
 import { ConvexQueryCacheProvider } from "convex-helpers/react/cache";
 import { useCallback, useEffect, useMemo } from "react";
 import { Editor } from "~/editor/editor";
 import { isOpen, useRoom } from "~/editor/room";
+import { useConvexAuth } from "~/lib/convex-auth";
 import { useQuery } from "~/lib/live";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";

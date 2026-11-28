@@ -18,25 +18,3 @@ export const authClient = createAuthClient({
   baseURL: convexSiteUrl,
   plugins: [convexClient(), crossDomainClient(), passkeyClient(), oauthQueryClient()],
 });
-
-/** Better Auth's cookies as this browser holds them for the Convex site: `name=value; ...`, expired ones left out. */
-export function storedAuthCookies(): Map<string, string> {
-  const cookies = new Map<string, string>();
-  let header = "";
-  try {
-    header = authClient.getCookie();
-  } catch {
-    // Storage blocked: nobody is signed in on this browser as far as this page can tell.
-  }
-  for (const part of header.split("; ")) {
-    const at = part.indexOf("=");
-    if (at > 0) cookies.set(part.slice(0, at), part.slice(at + 1));
-  }
-  return cookies;
-}
-
-/** The stored cookie whose name ends with `suffix` (names carry a `__Secure-` prefix on HTTPS). */
-export function storedAuthCookie(suffix: string): string | null {
-  for (const [name, value] of storedAuthCookies()) if (name.endsWith(suffix) && value) return value;
-  return null;
-}
