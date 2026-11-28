@@ -1,4 +1,5 @@
 "use node";
+import { installDocEngines } from "@straye/doc/engines";
 
 import { ConvexError, v } from "convex/values";
 import { KeyRefused } from "../src/lib/server/mcp/convex";
@@ -13,6 +14,9 @@ import { blobStore } from "./lib/blobStore";
 import { siteUrl } from "./lib/env";
 import { mcpOp } from "./lib/mcpOps";
 import { makeRenderer, siteOrigin } from "./render";
+
+// Booleans (paper.js) and shader fills load up front here; the editor loads them only when a file needs them.
+installDocEngines();
 
 // One MCP tool call, in Node: the /mcp HTTP action (http.ts, src/lib/server/mcp/handler.ts) has checked the bearer
 // and counted the call, and hands the tool here with who it acts as. Everything the tool needs is called in this

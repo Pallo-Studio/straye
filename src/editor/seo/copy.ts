@@ -1,5 +1,4 @@
-import { getShaderNoiseTexture } from "@paper-design/shaders";
-import { type MetadataFramework, toHtml, toHtmlDocument, withFrameMetadata } from "@straye/doc";
+import { type MetadataFramework, shaderNoiseSrc, toHtml, toHtmlDocument, withFrameMetadata } from "@straye/doc";
 import { pageShadersScript } from "~/lib/shader-runtime";
 import type { EditorStore } from "../store";
 
@@ -43,5 +42,5 @@ export function withPageHead(store: EditorStore, ids: string[], code: string, ch
 export function pageOrLayersHtml(store: EditorStore, ids: string[]): string {
   const page = selectedPage(store, ids);
   if (!page) return toHtml(store.doc, ids);
-  return toHtmlDocument(store.doc, page, { shaderScript: pageShadersScript(getShaderNoiseTexture()?.src ?? "") });
+  return toHtmlDocument(store.doc, page, { shaderScript: pageShadersScript(shaderNoiseSrc()) });
 }

@@ -3,13 +3,13 @@ import {
   type BooleanOp,
   combineOutlines,
   cornerRadii,
+  loadBooleanEngine,
   type NodeData,
   type PathLayer,
   paths,
   px,
   roundedRectPath,
 } from "@straye/doc";
-import { outlineText } from "../exporters";
 import type { EditorStore } from "../store";
 import { outlineStroke, outlineSvgStrokes } from "./stroke-outline";
 
@@ -91,6 +91,8 @@ async function textOutlines(store: EditorStore, nodes: NodeData[]) {
   const out = new Map<string, { d: string; fill: string; layers?: { d: string; fill: string }[] }>();
   for (const node of nodes) {
     if (node.type !== "text") continue;
+    // The exporters are their own chunk, loaded the first time text is outlined.
+    const { outlineText } = await import("../exporters");
     const outline = await outlineText(store, node.id);
     if (!outline) throw new Error(`"${node.name}" has no text to outline.`);
     out.set(node.id, outline);
@@ -148,6 +150,8 @@ function report(store: EditorStore, error: unknown) {
  */
 export async function booleanSelection(store: EditorStore, op: BooleanOp): Promise<void> {
   if (store.view.readOnly) return;
+  // paper.js loads with the first boolean (or a file that has one).
+  await loadBooleanEngine();
   const nodes = selected(store);
   if (nodes.length && nodes.every((node) => node.boolean)) {
     store.checkpoint();
@@ -180,9 +184,12 @@ export async function booleanSelection(store: EditorStore, op: BooleanOp): Promi
 
 /** Switches the selected groups' operation (the inspector's buttons). */
 export function setBooleanOp(store: EditorStore, ids: string[], op: BooleanOp) {
-  store.checkpoint();
-  store.edit((doc) => doc.setBooleanOp(ids, op));
-  store.checkpoint();
+  // Groups on the page loaded the engine already; this waits only if it is still on its way.
+  void loadBooleanEngine().then(() => {
+    store.checkpoint();
+    store.edit((doc) => doc.setBooleanOp(ids, op));
+    store.checkpoint();
+  });
 }
 
 /**
@@ -210,6 +217,7 @@ export function releaseBooleans(store: EditorStore): boolean {
  */
 export async function flattenSelection(store: EditorStore): Promise<void> {
   if (store.view.readOnly) return;
+  await loadBooleanEngine();
   const nodes = selected(store);
   if (!nodes.length) return;
   try {
@@ -234,6 +242,7 @@ export async function flattenSelection(store: EditorStore): Promise<void> {
  */
 export async function outlineSelection(store: EditorStore): Promise<void> {
   if (store.view.readOnly) return;
+  await loadBooleanEngine();
   const nodes = selected(store);
   if (!nodes.length) return;
   try {

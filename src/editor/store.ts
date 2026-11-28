@@ -1,19 +1,24 @@
 import {
   type Anchor,
+  booleanEngineReady,
   CanvasDoc,
   catchUpRenames,
   followRenames,
   isVirtualId,
   type LibraryCopy,
+  loadBooleanEngine,
+  loadShaderLibrary,
   logAppliedRename,
   type MainEntry,
   type NodeData,
+  onBooleanEngineReady,
   type Page,
   parentKey,
   presented,
   readNode,
   recordRename,
   type ShellDoc,
+  shaderLibraryReady,
   splitVirtualId,
   type ThemeMode,
   type Token,
@@ -485,6 +490,27 @@ export class EditorStore {
     }
     this.queueEmit();
   }
+
+  /**
+   * paper.js and the shader library are loaded when the page first holds a boolean group or a shader fill (here or
+   * from a collaborator), not with the editor. Instances drawing boolean groups are expanded again once paper.js is
+   * here (until then they show their main's results).
+   */
+  private needEngines(node: NodeData) {
+    if (node.boolean && !booleanEngineReady() && !this.booleanWait) {
+      this.booleanWait = onBooleanEngineReady(() => {
+        this.booleanWait?.();
+        if (this.attached && this.expanded.size) {
+          this.rebuildAll();
+          this.queueEmit();
+        }
+      });
+      void loadBooleanEngine();
+    }
+    if (node.shader && !shaderLibraryReady()) void loadShaderLibrary();
+  }
+
+  private booleanWait: (() => void) | null = null;
 
   /** Tags boolean repairs, which are nobody's undo step. */
   private readonly repairOrigin = { booleanRepair: true };
@@ -1106,6 +1132,7 @@ export class EditorStore {
 
   private cacheNode(id: string, node: NodeData) {
     const before = this.nodes.get(id);
+    this.needEngines(node);
     if (!this.bulk) this.layout.changed(id, before, node);
     this.fonts.replace(before, node);
     this.nodes.set(id, node);

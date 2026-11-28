@@ -1,6 +1,7 @@
 "use node";
 
 import { ShellDoc } from "@straye/doc";
+import { installDocEngines } from "@straye/doc/engines";
 import { v } from "convex/values";
 import * as Y from "yjs";
 import { internal } from "./_generated/api";
@@ -11,6 +12,9 @@ import { blobStore } from "./lib/blobStore";
 import { moveDocAssets } from "./lib/cloneAssets";
 import { appendUpdates, loadDoc } from "./lib/docLoad";
 import { SHELL } from "./lib/syncAccess";
+
+// Booleans (paper.js) and shader fills load up front here; the editor loads them only when a file needs them.
+installDocEngines();
 
 // Fills a just-made copy of a file (files.duplicate, Copy to organisation, MCP create_file with a clone) from its
 // original: the shell and every page it lists, each written as the copy's first update. The copy owns its images:

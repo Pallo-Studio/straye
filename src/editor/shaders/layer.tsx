@@ -9,6 +9,7 @@ import {
 } from "@straye/doc";
 import { type CSSProperties, useEffect, useMemo, useRef } from "react";
 import { useTokens, useView } from "../store";
+import { useShaderLibrary } from "./library";
 import { useProcessedImage } from "./process";
 import { shaderPlayer } from "./scheduler";
 
@@ -33,9 +34,12 @@ export function ShaderLayer({ node, overlay = null }: { node: NodeData; overlay?
   const resolve = useTokenResolver();
   const image = fillImageUrl(node.styles);
   useProcessedImage(node);
+  // The library loads with the first shader fill on the page; until then the layer stays blank.
+  const ready = useShaderLibrary(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ready brings the shader definitions shaderDraw reads.
   const draw = useMemo(
     () => (node.shader ? shaderDraw(node.shader, resolve, image) : null),
-    [node.shader, resolve, image],
+    [node.shader, resolve, image, ready],
   );
 
   useEffect(() => {

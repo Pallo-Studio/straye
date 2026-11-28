@@ -1,6 +1,7 @@
 "use node";
 
 import { ActionRetrier, type RunId } from "@convex-dev/action-retrier";
+import { installDocEngines } from "@straye/doc/engines";
 import { v } from "convex/values";
 import { THUMBNAIL_FORMAT } from "../src/lib/page-thumbnail";
 import { thumbnailImage } from "../src/lib/server/mcp/browser";
@@ -21,6 +22,9 @@ import { storeThumbnail } from "./assets";
 import { runDocOp } from "./docOps";
 import { assetBases } from "./lib/assets";
 import type { DrawResult } from "./thumbnailWork";
+
+// Booleans (paper.js) and shader fills load up front here; the editor loads them only when a file needs them.
+installDocEngines();
 
 // The deployment's renderer, for the MCP tools (mcpTools.ts) and server-drawn thumbnails, in Node
 // (src/lib/server/render/page.ts has the choice of backend):

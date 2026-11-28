@@ -1,98 +1,3 @@
-import {
-  colorPanelsFragmentShader,
-  colorPanelsMeta,
-  DitheringShapes,
-  DitheringTypes,
-  DotGridShapes,
-  ditheringFragmentShader,
-  dotGridFragmentShader,
-  dotOrbitFragmentShader,
-  dotOrbitMeta,
-  flutedGlassFragmentShader,
-  GemSmokeShapes,
-  GlassDistortionShapes,
-  GlassGridShapes,
-  GrainGradientShapes,
-  gemSmokeFragmentShader,
-  gemSmokeMeta,
-  godRaysFragmentShader,
-  godRaysMeta,
-  grainGradientFragmentShader,
-  grainGradientMeta,
-  HalftoneCmykTypes,
-  HalftoneDotsGrids,
-  HalftoneDotsTypes,
-  halftoneCmykFragmentShader,
-  halftoneDotsFragmentShader,
-  heatmapFragmentShader,
-  heatmapMeta,
-  imageDitheringFragmentShader,
-  LiquidMetalShapes,
-  lensDistortionFragmentShader,
-  liquidMetalFragmentShader,
-  meshGradientFragmentShader,
-  meshGradientMeta,
-  metaballsFragmentShader,
-  metaballsMeta,
-  neuroNoiseFragmentShader,
-  PulsingBorderAspectRatios,
-  paperTextureFragmentShader,
-  perlinNoiseFragmentShader,
-  pulsingBorderFragmentShader,
-  pulsingBorderMeta,
-  ShaderFitOptions,
-  simplexNoiseFragmentShader,
-  simplexNoiseMeta,
-  smokeRingFragmentShader,
-  smokeRingMeta,
-  spiralFragmentShader,
-  staticMeshGradientFragmentShader,
-  staticMeshGradientMeta,
-  staticRadialGradientFragmentShader,
-  staticRadialGradientMeta,
-  swirlFragmentShader,
-  swirlMeta,
-  voronoiFragmentShader,
-  voronoiMeta,
-  WarpPatterns,
-  warpFragmentShader,
-  warpMeta,
-  waterFragmentShader,
-  wavesFragmentShader,
-} from "@paper-design/shaders";
-import {
-  colorPanelsPresets,
-  ditheringPresets,
-  dotGridPresets,
-  dotOrbitPresets,
-  flutedGlassPresets,
-  gemSmokePresets,
-  godRaysPresets,
-  grainGradientPresets,
-  halftoneCmykPresets,
-  halftoneDotsPresets,
-  heatmapPresets,
-  imageDitheringPresets,
-  lensDistortionPresets,
-  liquidMetalPresets,
-  meshGradientPresets,
-  metaballsPresets,
-  neuroNoisePresets,
-  paperTexturePresets,
-  perlinNoisePresets,
-  pulsingBorderPresets,
-  simplexNoisePresets,
-  smokeRingPresets,
-  spiralPresets,
-  staticMeshGradientPresets,
-  staticRadialGradientPresets,
-  swirlPresets,
-  voronoiPresets,
-  warpPresets,
-  waterPresets,
-  wavesPresets,
-} from "@paper-design/shaders-react";
-
 // Shader fills: Paper Shaders (github.com/paper-design/shaders, Apache-2.0, see NOTICE at the repository root) drawn
 // behind a node's content. A fill is the library's own props for one shader, with colours as CSS (tokens allowed), so
 // copying it as code gives the @paper-design/shaders-react component with the same props. This file holds the model:
@@ -173,7 +78,11 @@ export const SIZING_KEYS = [
 ] as const;
 const MOTION_KEYS = ["speed", "frame"] as const;
 
-type Source = {
+/** The mesh gradient's spots are placed relative to where the library has them at this time (shader-library.ts). */
+export const MESH_FIRST_T = 0.5 * 41.5;
+
+/** One shader of the library, as shader-library.ts lists it. */
+export type ShaderSource = {
   id: string;
   label: string;
   component: string;
@@ -190,343 +99,6 @@ type Source = {
   /** Ranges that differ from the shared ones for this shader. */
   ranges?: Record<string, [number, number, number?]>;
 };
-
-// The mesh gradient with draggable spots: the library's shader, with each spot's place read from u_points and moved
-// by the library's own motion relative to frame 0. With the library's places as the points it draws exactly as the
-// library does (a test checks the patch still applies).
-const MESH_POSITION = "vec2 pos = getPosition(i, t) + mixerGrain;";
-export const MESH_FIRST_T = 0.5 * 41.5;
-const meshPointsFragment = meshGradientFragmentShader
-  .replace(
-    "uniform float u_colorsCount;",
-    `uniform float u_colorsCount;\nuniform vec2 u_points[${meshGradientMeta.maxColorCount}];`,
-  )
-  .replace(MESH_POSITION, `vec2 pos = u_points[i] + getPosition(i, t) - getPosition(i, ${MESH_FIRST_T}) + mixerGrain;`);
-export const MESH_PATCH_APPLIED = meshPointsFragment.includes("u_points[i]");
-
-const SOURCES: Source[] = [
-  {
-    id: "mesh-gradient",
-    label: "Mesh gradient",
-    component: "MeshGradient",
-    group: "gradients",
-    description: "Colour spots drifting along their own paths, blended with organic distortion.",
-    fragment: meshPointsFragment,
-    presets: meshGradientPresets,
-    maxColors: meshGradientMeta.maxColorCount,
-  },
-  {
-    id: "grain-gradient",
-    label: "Grain gradient",
-    component: "GrainGradient",
-    group: "gradients",
-    description: "Multi-colour gradients with grainy, noise-textured distortion in seven animated forms.",
-    fragment: grainGradientFragmentShader,
-    presets: grainGradientPresets,
-    maxColors: grainGradientMeta.maxColorCount,
-    enums: { shape: GrainGradientShapes },
-  },
-  {
-    id: "static-mesh-gradient",
-    label: "Static mesh gradient",
-    component: "StaticMeshGradient",
-    group: "gradients",
-    description: "Up to ten colour spots with two-direction warping, blend sharpness and grain.",
-    fragment: staticMeshGradientFragmentShader,
-    presets: staticMeshGradientPresets,
-    maxColors: staticMeshGradientMeta.maxColorCount,
-    ranges: { positions: [0, 100, 1] },
-  },
-  {
-    id: "static-radial-gradient",
-    label: "Radial gradient",
-    component: "StaticRadialGradient",
-    group: "gradients",
-    description: "A radial gradient of up to ten colours with focal point, distortion and grain.",
-    fragment: staticRadialGradientFragmentShader,
-    presets: staticRadialGradientPresets,
-    maxColors: staticRadialGradientMeta.maxColorCount,
-  },
-  {
-    id: "warp",
-    label: "Warp",
-    component: "Warp",
-    group: "gradients",
-    description: "Colour fields warped by noise and swirls over checks, stripes or an edge.",
-    fragment: warpFragmentShader,
-    presets: warpPresets,
-    maxColors: warpMeta.maxColorCount,
-    enums: { shape: WarpPatterns },
-  },
-  {
-    id: "swirl",
-    label: "Swirl",
-    component: "Swirl",
-    group: "gradients",
-    description: "Bands of colour twisting into spirals, arcs and circular flows.",
-    fragment: swirlFragmentShader,
-    presets: swirlPresets,
-    maxColors: swirlMeta.maxColorCount,
-  },
-  {
-    id: "simplex-noise",
-    label: "Simplex noise",
-    component: "SimplexNoise",
-    group: "gradients",
-    description: "A multi-colour gradient mapped into smooth, animated curves.",
-    fragment: simplexNoiseFragmentShader,
-    presets: simplexNoisePresets,
-    maxColors: simplexNoiseMeta.maxColorCount,
-  },
-  {
-    id: "smoke-ring",
-    label: "Smoke ring",
-    component: "SmokeRing",
-    group: "gradients",
-    description: "A radial multi-colour gradient shaped with layered noise.",
-    fragment: smokeRingFragmentShader,
-    presets: smokeRingPresets,
-    maxColors: smokeRingMeta.maxColorCount,
-  },
-  {
-    id: "dithering",
-    label: "Dithering",
-    component: "Dithering",
-    group: "effects",
-    description: "Two-colour dithering over noise, warp, dots, waves, ripple, swirl or sphere patterns.",
-    fragment: ditheringFragmentShader,
-    presets: ditheringPresets,
-    enums: { shape: DitheringShapes, type: DitheringTypes },
-    rename: { size: "u_pxSize" },
-    ranges: { size: [0.5, 20, 0.5] },
-  },
-  {
-    id: "dot-orbit",
-    label: "Dot orbit",
-    component: "DotOrbit",
-    group: "effects",
-    description: "Multi-colour dots orbiting their cell centres.",
-    fragment: dotOrbitFragmentShader,
-    presets: dotOrbitPresets,
-    maxColors: dotOrbitMeta.maxColorCount,
-  },
-  {
-    id: "dot-grid",
-    label: "Dot grid",
-    component: "DotGrid",
-    group: "effects",
-    description: "A static grid of circles, diamonds, squares or triangles.",
-    fragment: dotGridFragmentShader,
-    presets: dotGridPresets,
-    enums: { shape: DotGridShapes },
-    rename: { size: "u_dotSize" },
-    ranges: { size: [1, 100, 1], gapX: [2, 500, 1], gapY: [2, 500, 1], strokeWidth: [0, 50, 0.5] },
-  },
-  {
-    id: "spiral",
-    label: "Spiral",
-    component: "Spiral",
-    group: "effects",
-    description: "A single-colour spiral from crisp geometry to flowing whirlpools.",
-    fragment: spiralFragmentShader,
-    presets: spiralPresets,
-  },
-  {
-    id: "waves",
-    label: "Waves",
-    component: "Waves",
-    group: "effects",
-    description: "Lines from sharp zigzags to smooth flowing waves.",
-    fragment: wavesFragmentShader,
-    presets: wavesPresets,
-    ranges: { shape: [0, 3, 0.01] },
-  },
-  {
-    id: "neuro-noise",
-    label: "Neuro noise",
-    component: "NeuroNoise",
-    group: "effects",
-    description: "A glowing web of fluid lines and soft intersections.",
-    fragment: neuroNoiseFragmentShader,
-    presets: neuroNoisePresets,
-  },
-  {
-    id: "perlin-noise",
-    label: "Perlin noise",
-    component: "PerlinNoise",
-    group: "effects",
-    description: "Animated 3D Perlin noise.",
-    fragment: perlinNoiseFragmentShader,
-    presets: perlinNoisePresets,
-  },
-  {
-    id: "voronoi",
-    label: "Voronoi",
-    component: "Voronoi",
-    group: "effects",
-    description: "Animated Voronoi cells with smooth edges and glow.",
-    fragment: voronoiFragmentShader,
-    presets: voronoiPresets,
-    maxColors: voronoiMeta.maxColorCount,
-  },
-  {
-    id: "pulsing-border",
-    label: "Pulsing border",
-    component: "PulsingBorder",
-    group: "effects",
-    description: "Luminous trails of colour merging into a glowing frame.",
-    fragment: pulsingBorderFragmentShader,
-    presets: pulsingBorderPresets,
-    maxColors: pulsingBorderMeta.maxColorCount,
-    enums: { aspectRatio: PulsingBorderAspectRatios },
-  },
-  {
-    id: "metaballs",
-    label: "Metaballs",
-    component: "Metaballs",
-    group: "effects",
-    description: "Gooey blobs merging into smooth organic shapes.",
-    fragment: metaballsFragmentShader,
-    presets: metaballsPresets,
-    maxColors: metaballsMeta.maxColorCount,
-    ranges: { count: [1, 20, 1] },
-  },
-  {
-    id: "color-panels",
-    label: "Colour panels",
-    component: "ColorPanels",
-    group: "effects",
-    description: "Glowing translucent panels rotating around an axis.",
-    fragment: colorPanelsFragmentShader,
-    presets: colorPanelsPresets,
-    maxColors: colorPanelsMeta.maxColorCount,
-  },
-  {
-    id: "god-rays",
-    label: "God rays",
-    component: "GodRays",
-    group: "effects",
-    description: "Rays of light radiating from the centre.",
-    fragment: godRaysFragmentShader,
-    presets: godRaysPresets,
-    maxColors: godRaysMeta.maxColorCount,
-  },
-  {
-    id: "liquid-metal",
-    label: "Liquid metal",
-    component: "LiquidMetal",
-    group: "logos",
-    description: "A liquid metal material over an uploaded logo or an abstract shape.",
-    fragment: liquidMetalFragmentShader,
-    presets: liquidMetalPresets,
-    enums: { shape: LiquidMetalShapes },
-    image: true,
-    processed: true,
-  },
-  {
-    id: "gem-smoke",
-    label: "Gem smoke",
-    component: "GemSmoke",
-    group: "logos",
-    description: "Colour fields running around a glassy logo or shape.",
-    fragment: gemSmokeFragmentShader,
-    presets: gemSmokePresets,
-    maxColors: gemSmokeMeta.maxColorCount,
-    enums: { shape: GemSmokeShapes },
-    image: true,
-    processed: true,
-  },
-  {
-    id: "heatmap",
-    label: "Heatmap",
-    component: "Heatmap",
-    group: "logos",
-    description: "A glowing gradient flowing through an uploaded logo.",
-    fragment: heatmapFragmentShader,
-    presets: heatmapPresets,
-    maxColors: heatmapMeta.maxColorCount,
-    image: true,
-    processed: true,
-  },
-  {
-    id: "paper-texture",
-    label: "Paper texture",
-    component: "PaperTexture",
-    group: "images",
-    description: "Paper and cardboard from layered noise, alone or over a picture.",
-    fragment: paperTextureFragmentShader,
-    presets: paperTexturePresets,
-    image: true,
-    ranges: { seed: [0, 1000, 1], crumpleCount: [1, 20, 1] },
-  },
-  {
-    id: "water",
-    label: "Water",
-    component: "Water",
-    group: "images",
-    description: "Water-like distortion with caustics, alone or over a picture.",
-    fragment: waterFragmentShader,
-    presets: waterPresets,
-    image: true,
-  },
-  {
-    id: "fluted-glass",
-    label: "Fluted glass",
-    component: "FlutedGlass",
-    group: "images",
-    description: "A picture behind streaked, ribbed glass.",
-    fragment: flutedGlassFragmentShader,
-    presets: flutedGlassPresets,
-    enums: { distortionShape: GlassDistortionShapes, shape: GlassGridShapes },
-    image: true,
-  },
-  {
-    id: "image-dithering",
-    label: "Image dithering",
-    component: "ImageDithering",
-    group: "images",
-    description: "A picture dithered into two, three or many colours.",
-    fragment: imageDitheringFragmentShader,
-    presets: imageDitheringPresets,
-    enums: { type: DitheringTypes },
-    rename: { size: "u_pxSize" },
-    image: true,
-    ranges: { size: [0.5, 20, 0.5], colorSteps: [1, 7, 1] },
-  },
-  {
-    id: "halftone-dots",
-    label: "Halftone dots",
-    component: "HalftoneDots",
-    group: "images",
-    description: "A picture as halftone dots on a grid.",
-    fragment: halftoneDotsFragmentShader,
-    presets: halftoneDotsPresets,
-    enums: { grid: HalftoneDotsGrids, type: HalftoneDotsTypes },
-    image: true,
-  },
-  {
-    id: "halftone-cmyk",
-    label: "Halftone CMYK",
-    component: "HalftoneCmyk",
-    group: "images",
-    description: "A picture printed in four halftone inks.",
-    fragment: halftoneCmykFragmentShader,
-    presets: halftoneCmykPresets,
-    enums: { type: HalftoneCmykTypes },
-    image: true,
-  },
-  {
-    id: "lens-distortion",
-    label: "Lens distortion",
-    component: "LensDistortion",
-    group: "images",
-    description: "A picture split into shifting colour layers and bent like a lens.",
-    fragment: lensDistortionFragmentShader,
-    presets: lensDistortionPresets,
-    image: true,
-    ranges: { count: [2, 100, 1] },
-  },
-];
 
 // ---- Controls ----
 
@@ -618,7 +190,7 @@ export function numberRange(key: string, value: number, own?: [number, number, n
 
 const stepFor = (span: number) => (span > 20 ? 1 : span > 2 ? 0.1 : 0.01);
 
-function controlsFor(source: Source, params: ShaderParams): ShaderControl[] {
+function controlsFor(source: ShaderSource, params: ShaderParams): ShaderControl[] {
   const out: ShaderControl[] = [];
   if (source.image) out.push({ kind: "image", key: "image", label: "Image" });
   for (const [key, value] of Object.entries(params)) {
@@ -649,25 +221,80 @@ function cleanParams(params: object): ShaderParams {
   return out;
 }
 
-export const SHADERS: ShaderDef[] = SOURCES.map((source) => {
-  const presets = source.presets.map((preset) => ({ name: preset.name, params: cleanParams(preset.params) }));
-  return {
-    id: source.id,
-    label: source.label,
-    component: source.component,
-    group: source.group,
-    description: source.description,
-    fragment: source.fragment,
-    presets,
-    controls: controlsFor(source, presets[0]?.params ?? {}),
-    image: !!source.image,
-    processed: !!source.processed,
-  };
-});
+// ---- The library, loaded when needed ----
 
-const BY_ID = new Map(SHADERS.map((def) => [def.id, def]));
-const SOURCE_BY_ID = new Map(SOURCES.map((source) => [source.id, source]));
-const BY_COMPONENT = new Map(SHADERS.map((def) => [def.component.toLowerCase(), def]));
+/** Every shader, once the library has loaded (loadShaderLibrary); empty before. */
+export const SHADERS: ShaderDef[] = [];
+
+const BY_ID = new Map<string, ShaderDef>();
+const SOURCE_BY_ID = new Map<string, ShaderSource>();
+const BY_COMPONENT = new Map<string, ShaderDef>();
+let FIT_OPTIONS: Record<string, number> = {};
+let NOISE: () => string = () => "";
+let libraryLoading: Promise<void> | null = null;
+const libraryListeners = new Set<() => void>();
+
+/** Hands the model the shader library, loaded up front (the server, tests) or by loadShaderLibrary. */
+export function provideShaderLibrary(library: {
+  sources: ShaderSource[];
+  fit: Record<string, number>;
+  noise?: () => string;
+}): void {
+  if (SHADERS.length) return;
+  for (const source of library.sources) {
+    const presets = source.presets.map((preset) => ({ name: preset.name, params: cleanParams(preset.params) }));
+    const def: ShaderDef = {
+      id: source.id,
+      label: source.label,
+      component: source.component,
+      group: source.group,
+      description: source.description,
+      fragment: source.fragment,
+      presets,
+      controls: controlsFor(source, presets[0]?.params ?? {}),
+      image: !!source.image,
+      processed: !!source.processed,
+    };
+    SHADERS.push(def);
+    BY_ID.set(def.id, def);
+    SOURCE_BY_ID.set(source.id, source);
+    BY_COMPONENT.set(def.component.toLowerCase(), def);
+  }
+  FIT_OPTIONS = library.fit;
+  if (library.noise) NOISE = library.noise;
+  for (const listener of Array.from(libraryListeners)) listener();
+}
+
+/** The library's noise texture (a data URL) for drawing, once the library has loaded; empty before. */
+export function shaderNoiseSrc(): string {
+  return NOISE();
+}
+
+/** Whether the shader library is here: shader fills can be drawn, edited and described. */
+export function shaderLibraryReady(): boolean {
+  return SHADERS.length > 0;
+}
+
+/** Loads the shader library, once: when a file has a shader fill, or a shader is about to be added. */
+export function loadShaderLibrary(): Promise<void> {
+  if (SHADERS.length) return Promise.resolve();
+  libraryLoading ??= import("./shader-library").then((module) =>
+    provideShaderLibrary({
+      sources: module.SHADER_SOURCES,
+      fit: module.SHADER_FIT_OPTIONS,
+      noise: module.shaderNoiseTexture,
+    }),
+  );
+  return libraryLoading;
+}
+
+/** Calls `listener` once the library has loaded. */
+export function onShaderLibraryReady(listener: () => void): () => void {
+  libraryListeners.add(listener);
+  return () => {
+    libraryListeners.delete(listener);
+  };
+}
 
 export function shaderDef(id: string): ShaderDef | null {
   return BY_ID.get(id) ?? null;
@@ -747,7 +374,7 @@ export function normalizeShaderFill(input: unknown): ShaderFill {
     if (clean === undefined) throw new Error(`The value for ${key} can't be used.`);
     const enumMap = source?.enums?.[key];
     if (enumMap && !(String(clean) in enumMap)) throw new Error(`${key} is one of ${Object.keys(enumMap).join(", ")}.`);
-    if (key === "fit" && !(String(clean) in ShaderFitOptions)) throw new Error("fit is one of none, contain, cover.");
+    if (key === "fit" && !(String(clean) in FIT_OPTIONS)) throw new Error("fit is one of none, contain, cover.");
     if (key === "colors" && (!Array.isArray(clean) || clean.length === 0))
       throw new Error("colors is a list of at least one colour.");
     base.params[key] = clean;
@@ -832,7 +459,7 @@ export function shaderDraw(fill: ShaderFill, resolve: (css: string) => string, i
   for (const [key, value] of Object.entries(params)) {
     if ((MOTION_KEYS as readonly string[]).includes(key) || key === "image") continue;
     const name = source.rename?.[key] ?? `u_${key}`;
-    if (key === "fit") uniforms.u_fit = { kind: "float", value: ShaderFitOptions[value as "none"] ?? 0 };
+    if (key === "fit") uniforms.u_fit = { kind: "float", value: FIT_OPTIONS[String(value)] ?? 0 };
     else if (key === "colors" && Array.isArray(value)) {
       const list = value.slice(0, source.maxColors ?? 10);
       uniforms.u_colors = { kind: "colors", css: list.map(resolve) };
