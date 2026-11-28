@@ -33,7 +33,6 @@ const deps = [
   "convex/values",
   // Reads uploaded font files in the browser.
   "fontkit",
-  "motion/react",
   "@base-ui/react/alert-dialog",
   "@base-ui/react/context-menu",
   "@base-ui/react/dialog",
