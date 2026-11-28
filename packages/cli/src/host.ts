@@ -45,12 +45,16 @@ async function save(svc: Service, fileId: string, docs: LocalDoc[]): Promise<num
 
 const PAGE_ID = /^[\w-]{1,64}$/;
 
-/** Runs `work` on one page opened on the file's shell, then pushes what changed in either (`write`). */
+/**
+ * Runs `work` on one page opened on the file's shell. When it changed either doc, the changes go back, then the page
+ * is published into the shell and the node index (as the cloud does right after a write), so the next call finds
+ * what this one made. Catching up on token renames alone writes nothing: it rides along with a real change, or is
+ * left to the next editor, so a read never needs write access.
+ */
 async function onPage<T>(
   svc: Service,
   fileId: string,
   pageId: unknown,
-  write: boolean,
   work: (page: CanvasDoc) => T | Promise<T>,
 ): Promise<T> {
   if (typeof pageId !== "string" || !PAGE_ID.test(pageId))
@@ -59,8 +63,12 @@ async function onPage<T>(
   const page = new CanvasDoc(loaded.ydoc, { shell: new ShellDoc(shell.ydoc), pageId, origin: "renames" });
   try {
     catchUpRenames(page);
+    const before = shell.made.length + loaded.made.length;
     const result = await work(page);
-    if (write) await save(svc, fileId, [shell, loaded]);
+    if (shell.made.length + loaded.made.length > before) {
+      await save(svc, fileId, [shell, loaded]);
+      await svc.request({ type: "publish", fileId, pageId });
+    }
     return result;
   } finally {
     page.dispose();
@@ -99,20 +107,23 @@ const LOCAL_OPS: Record<string, (svc: Service, fileId: string, args: Record<stri
 
   async pageMcp(svc, fileId, args) {
     const call = args.call as McpRoomCall;
-    return onPage(svc, fileId, args.pageId, true, (page) =>
+    return onPage(svc, fileId, args.pageId, (page) =>
       runPageMcp(page, call, {
         outlineText: async (doc, id) =>
           outlineTextInWorker(doc, id, {
             teamFonts: await svc.request({ type: "fonts", fileId }),
-            // Team font files are read on the service only; text set in them outlines in the cloud.
-            readAsset: async () => null,
+            // Team font files, from the service's public asset route (fonts are capability URLs, like images).
+            readAsset: async (key) => {
+              const response = await fetch(`${svc.url}/assets/${key}`);
+              return response.ok ? await response.arrayBuffer() : null;
+            },
           }),
       }),
     );
   },
 
   async commentContext(svc, fileId, args) {
-    return onPage(svc, fileId, args.pageId, false, (page) => {
+    return onPage(svc, fileId, args.pageId, (page) => {
       const read = pageCommentContext(page, strings(args.nodeIds));
       return { nodes: read.nodes, touched: read.touched };
     });

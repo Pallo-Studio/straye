@@ -63,6 +63,7 @@ import type * as lib_perfGuard from "../lib/perfGuard.js";
 import type * as lib_plans from "../lib/plans.js";
 import type * as lib_projectIcons from "../lib/projectIcons.js";
 import type * as lib_projectIdentity from "../lib/projectIdentity.js";
+import type * as lib_publish from "../lib/publish.js";
 import type * as lib_r2 from "../lib/r2.js";
 import type * as lib_roomToken from "../lib/roomToken.js";
 import type * as lib_seed from "../lib/seed.js";
@@ -163,6 +164,7 @@ declare const fullApi: ApiFromModules<{
   "lib/plans": typeof lib_plans;
   "lib/projectIcons": typeof lib_projectIcons;
   "lib/projectIdentity": typeof lib_projectIdentity;
+  "lib/publish": typeof lib_publish;
   "lib/r2": typeof lib_r2;
   "lib/roomToken": typeof lib_roomToken;
   "lib/seed": typeof lib_seed;
