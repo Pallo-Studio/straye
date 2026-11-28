@@ -7,7 +7,7 @@
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { convexRun, localEnv, retry, seedPerf } from "../scripts/seed-perf";
@@ -87,6 +87,48 @@ async function reachable(url: string): Promise<boolean> {
   }
 }
 
+/** The backend this run started (its process group holds the Node action executor too); null when one was reused. */
+let startedBackend: ChildProcess | null = null;
+
+/** CPU time, in clock ticks, used so far by every process in a process group (Linux: /proc/<pid>/stat). */
+function groupTicks(group: number): number {
+  let ticks = 0;
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const stat = readFileSync(`/proc/${entry}/stat`, "utf8");
+      // Fields after the command (which may hold spaces) start at state: pgrp is the 3rd, utime and stime the 12th and 13th.
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      if (Number(fields[2]) === group) ticks += Number(fields[11]) + Number(fields[12]);
+    } catch {}
+  }
+  return ticks;
+}
+
+/**
+ * Waits for a backend this run started to go quiet. Seeding a fresh backend leaves work queued behind it (compacting
+ * the 5,000-layer page, saving versions, drawing thumbnails), and measuring while it runs times the backend's backlog
+ * rather than the app: on a small CI runner queries even ran past their one-second limit. A reused backend has done
+ * that work already.
+ */
+async function settle(): Promise<void> {
+  const group = startedBackend?.pid;
+  if (!group || process.platform !== "linux") return;
+  const startedAt = Date.now();
+  const sampleMs = 2_000;
+  let quiet = 0;
+  let before = groupTicks(group);
+  while (quiet < 3 && Date.now() - startedAt < 180_000) {
+    await new Promise((done) => setTimeout(done, sampleMs));
+    const now = groupTicks(group);
+    // Clock ticks are 1/100 s on Linux: cores busy over the sample.
+    const busy = (now - before) / 100 / (sampleMs / 1000);
+    before = now;
+    quiet = busy < 0.15 ? quiet + 1 : 0;
+  }
+  log(`backend settled after ${Math.round((Date.now() - startedAt) / 1000)} s${quiet < 3 ? " (gave up waiting)" : ""}`);
+}
+
 async function backend(): Promise<void> {
   const existing = existsSync(join(root, ".env.local")) ? localEnv().VITE_CONVEX_URL : undefined;
   if (existing && (await reachable(`${existing}/version`))) {
@@ -98,7 +140,7 @@ async function backend(): Promise<void> {
   // the whole run. Anonymous mode needs no Convex account; the backend binary is cached in ~/.cache/convex.
   await retry("start the Convex backend", async () => {
     log("starting a local anonymous Convex backend (convex dev)");
-    await startUntil(
+    startedBackend = await startUntil(
       "convex",
       "bunx",
       ["convex", "dev", "--tail-logs", "disable", "--typecheck", "disable"],
@@ -136,6 +178,7 @@ async function main(): Promise<number> {
     log("building the app (vite build) against the local backend");
     await run("bun", ["run", "build"]);
   }
+  await settle();
   if (await reachable(`${baseURL}/`))
     throw new Error(`Something is already serving ${baseURL}; stop it or set PERF_PORT.`);
   await retry("start vite preview", () =>
