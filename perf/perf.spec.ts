@@ -1,6 +1,6 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { authFile, budgets, dragMs, marks, network4g, readSeed, runs, type Seed, warmups } from "./config";
-import { attach, median, metric, quantile, round, timeNavigation } from "./measure";
+import { attach, median, metric, quantile, timeNavigation } from "./measure";
 import { installProbe, type ProbeArgs, startFrames, stopFrames } from "./probe";
 
 // Straye's speed targets, each a test with a budget (perf/config.ts). Every target runs `warmups` times unmeasured
@@ -135,36 +135,42 @@ test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
 
   const medians: number[] = [];
   const p95s: number[] = [];
-  const perRun: { frames: number; over33: number; moved: number }[] = [];
+  const perRun: { frames: number; over33: number; positions: number; inputMs: number }[] = [];
+  const sleep = (ms: number) => new Promise((done) => setTimeout(done, Math.max(0, ms)));
+  // The drag swings the layer 300 canvas px (PERF_DRAG_CANVAS_PX) either way, which keeps it inside its artboard at
+  // any zoom, so it is never dropped into another one; on screen that is 300 × the zoom the file opened at.
+  const swing = Number(process.env.PERF_DRAG_CANVAS_PX ?? 300);
   for (let run = 0; run < warmups + runs; run++) {
     const box = await target.boundingBox();
     if (!box) throw new Error("The drag target isn't on screen.");
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
-    const reach = Math.min(Number(process.env.PERF_DRAG_PX ?? 120), viewport.width - x - 20);
+    const amplitude = swing * (box.width / 640);
     await page.mouse.move(x, y);
-    await page.evaluate(startFrames);
+    await page.evaluate(startFrames, seed.layers.dragId);
     await page.mouse.down();
-    // Out and back, a move every frame or so, for dragMs in all: the layer ends where it started.
+    // Two swings right and left over dragMs, a move every 16 ms on the clock like a real hand, whether or not the
+    // page has caught up: each move is sent without waiting for the last to be handled, so a slow frame doesn't slow
+    // the input down (which would pad the run with idle frames and flatter it). It ends where it started.
     const steps = Math.round(dragMs / 16);
     const started = Date.now();
-    let moved = 0;
+    const sent: Promise<void>[] = [];
     for (let step = 1; step <= steps; step++) {
-      const phase = step / steps;
-      const offset = reach * (phase < 0.5 ? phase * 2 : 2 - phase * 2);
-      await page.mouse.move(x + offset, y + offset / 3);
-      if (step === Math.round(steps / 2)) moved = ((await target.boundingBox())?.x ?? box.x) - box.x;
-      const due = started + (dragMs * step) / steps;
-      const wait = due - Date.now();
-      if (wait > 0) await page.waitForTimeout(wait);
+      await sleep(started + (dragMs * step) / steps - Date.now());
+      const offset = amplitude * Math.sin((4 * Math.PI * step) / steps);
+      sent.push(page.mouse.move(x + offset, y + offset / 3));
     }
+    await Promise.all(sent);
+    // How long the page took to take in the drag's input, against the dragMs it was sent over.
+    const inputMs = Date.now() - started;
     await page.mouse.up();
-    const deltas = await page.evaluate(stopFrames);
-    if (moved < reach / 3) throw new Error(`The layer didn't follow the drag (moved ${round(moved)} px of ${reach}).`);
+    const { deltas, styles } = await page.evaluate(stopFrames);
+    // The layer must have followed (its style changed as it moved), or there was nothing to measure.
+    if (styles < 5) throw new Error(`The layer didn't follow the drag (${styles} positions).`);
     if (run >= warmups) {
       medians.push(median(deltas));
       p95s.push(quantile(deltas, 0.95));
-      perRun.push({ frames: deltas.length, over33: deltas.filter((d) => d > 33.4).length, moved: round(moved) });
+      perRun.push({ frames: deltas.length, over33: deltas.filter((d) => d > 33.4).length, positions: styles, inputMs });
     }
     await page.waitForTimeout(settleMs);
   }

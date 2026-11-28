@@ -15,7 +15,7 @@ export type ProbeResult = { probe: string; at: number | null; frames: number };
 declare global {
   interface Window {
     __strayeProbe?: ProbeResult;
-    __strayeFrames?: { times: number[]; running: boolean };
+    __strayeFrames?: { times: number[]; running: boolean; styles: Set<string>; observer: MutationObserver };
   }
 }
 
@@ -79,9 +79,21 @@ export function installProbe(args: ProbeArgs): void {
   requestAnimationFrame(tick);
 }
 
-/** Starts recording every frame's timestamp, for frame times while dragging. */
-export function startFrames(): void {
-  const frames = { times: [] as number[], running: true };
+/**
+ * Starts recording every frame's timestamp, for frame times while dragging, and watches the dragged layer's style
+ * attribute (a MutationObserver needs no layout, so it adds no work to the frames it measures) to prove the drag
+ * moved it.
+ */
+export function startFrames(nodeId: string): void {
+  const styles = new Set<string>();
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      const element = record.target as HTMLElement;
+      if (element.dataset?.nodeId === nodeId) styles.add(element.getAttribute("style") ?? "");
+    }
+  });
+  observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["style"] });
+  const frames = { times: [] as number[], running: true, styles, observer };
   window.__strayeFrames = frames;
   const tick = (now: number) => {
     if (!frames.running) return;
@@ -91,13 +103,14 @@ export function startFrames(): void {
   requestAnimationFrame(tick);
 }
 
-/** Stops recording and answers the frame times (gaps between consecutive frames) in ms. */
-export function stopFrames(): number[] {
+/** Stops recording: the frame times (gaps between consecutive frames) in ms, and how many styles the layer went through. */
+export function stopFrames(): { deltas: number[]; styles: number } {
   const frames = window.__strayeFrames;
-  if (!frames) return [];
+  if (!frames) return { deltas: [], styles: 0 };
   frames.running = false;
+  frames.observer.disconnect();
   const deltas: number[] = [];
   for (let i = 1; i < frames.times.length; i++)
     deltas.push((frames.times[i] as number) - (frames.times[i - 1] as number));
-  return deltas;
+  return { deltas, styles: frames.styles.size };
 }
