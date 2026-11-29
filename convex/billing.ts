@@ -70,6 +70,8 @@ export const status = memberQuery({
     /** Bytes of uploads and team fonts kept, pooled with the paying workspace's clients, and the plan's storage. */
     storageUsed: v.number(),
     storageLimit: v.union(v.null(), v.number()),
+    /** The agency that pays, for a client workspace: it has no bill of its own to show. */
+    paidBy: v.union(v.null(), v.string()),
   }),
   handler: async (ctx) => {
     // A client workspace shows its agency's plan and bill: the agency pays for it (lib/plans.ts billedTeam).
@@ -108,6 +110,7 @@ export const status = memberQuery({
       historyDays: Number.isFinite(history) ? history : null,
       storageUsed: storage.used,
       storageLimit: Number.isFinite(storage.limit) ? storage.limit : null,
+      paidBy: team._id === own._id ? null : team.name,
     };
   },
 });

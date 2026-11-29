@@ -60,9 +60,14 @@ export const record = internalMutation({
     size: v.number(),
     contentType: v.optional(v.string()),
     meta: v.record(v.string(), v.string()),
+    /**
+     * Keep it even past the storage limit: only for copying a file's images, whose room the copy's mutation checked
+     * up front (lib/storage.ts requireRoomToCopy), so a copy is never left half made.
+     */
+    overLimit: v.optional(v.literal("allow")),
   },
   returns: v.boolean(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { overLimit, ...args }) => {
     const existing = await ctx.db
       .query("blobs")
       .withIndex("by_key", (q) => q.eq("key", args.key))
@@ -72,6 +77,15 @@ export const record = internalMutation({
       return false;
     }
     const chargedTo = await chargeFor(ctx, args.key);
+    // Checked and charged in one transaction, so uploads finishing at once can't all fit into the same room. The
+    // caller deletes the bytes it stored when this refuses (lib/blobStore.ts put).
+    if (chargedTo && overLimit !== "allow") {
+      const room = await storageOf(ctx, chargedTo);
+      if (room.used + args.size > room.limit) {
+        const team = await ctx.db.get(chargedTo);
+        storageFull(room, team ? planOf(team) : "free");
+      }
+    }
     await ctx.db.insert("blobs", { ...args, ...(chargedTo ? { chargedTo } : {}) });
     if (chargedTo) await addUsage(ctx, chargedTo, args.size);
     return true;

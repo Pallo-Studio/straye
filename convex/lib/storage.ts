@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { billedTeam, PLAN_LIMITS, planOf, seatsOf } from "./plans";
 
@@ -54,6 +54,22 @@ const GB = 1024 ** 3;
 export function formatBytes(bytes: number): string {
   if (bytes >= GB) return `${Number((bytes / GB).toFixed(1))} GB`;
   return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+}
+
+/**
+ * Refuses copying files into `team` when its paying workspace has no room for their uploads (each copy owns copies
+ * of its original's images, docClone.ts). Counts every upload the originals keep, which a copy may not all use.
+ */
+export async function requireRoomToCopy(ctx: QueryCtx, fileIds: Id<"files">[], team: Doc<"teams">): Promise<void> {
+  const room = await storageOf(ctx, (await billedTeam(ctx, team))._id);
+  if (!Number.isFinite(room.limit)) return;
+  let bytes = 0;
+  for (const fileId of fileIds) {
+    const prefix = `assets/${fileId}/`;
+    const rows = ctx.db.query("blobs").withIndex("by_key", (q) => q.gte("key", prefix).lt("key", `${prefix}\uffff`));
+    for await (const row of rows) bytes += row.size;
+  }
+  if (bytes && room.used + bytes > room.limit) storageFull(room, planOf(await billedTeam(ctx, team)));
 }
 
 /** The refusal for an upload that won't fit, with the way forward. */

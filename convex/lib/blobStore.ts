@@ -21,6 +21,8 @@ export type PutOptions = {
   /** A Content-Disposition stored with the object (R2), for downloads read straight from the bucket. */
   disposition?: string;
   cacheControl?: string;
+  /** Past the workspace's storage limit too (blobs.record): only copies of a file whose room was checked. */
+  overLimit?: "allow";
 };
 
 export type BlobStore = {
@@ -61,17 +63,36 @@ export function blobStore(ctx: ActionCtx): BlobStore {
           ...(options.disposition ? { disposition: options.disposition } : {}),
           ...(options.cacheControl ? { cacheControl: options.cacheControl } : {}),
         });
-        await ctx.runMutation(internal.blobs.record, {
-          key,
-          backend: "r2",
-          size: body.byteLength,
-          contentType,
-          meta,
-        });
+        try {
+          await ctx.runMutation(internal.blobs.record, {
+            key,
+            backend: "r2",
+            size: body.byteLength,
+            contentType,
+            meta,
+            ...(options.overLimit ? { overLimit: options.overLimit } : {}),
+          });
+        } catch (error) {
+          // Refused (no room left): the object written above goes too.
+          await r2().deleteObject(ctx, key);
+          throw error;
+        }
         return;
       }
       const storageId = await ctx.storage.store(toBlob(body, contentType));
-      await ctx.runMutation(internal.blobs.record, { key, storageId, size: body.byteLength, contentType, meta });
+      try {
+        await ctx.runMutation(internal.blobs.record, {
+          key,
+          storageId,
+          size: body.byteLength,
+          contentType,
+          meta,
+          ...(options.overLimit ? { overLimit: options.overLimit } : {}),
+        });
+      } catch (error) {
+        await ctx.storage.delete(storageId);
+        throw error;
+      }
     },
     async get(key) {
       const found = await ctx.runQuery(internal.blobs.find, { key });

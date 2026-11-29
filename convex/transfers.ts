@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { type Controller, controllerMutation, controllerQuery, memberOn, refuse, teamKind } from "./lib/access";
 import { recordEvent } from "./lib/events";
 import { cleanFileName } from "./lib/files";
+import { requireRoomToCopy } from "./lib/storage";
 import { enterAs } from "./organisations";
 import { deleteFileForGood } from "./purge";
 
@@ -185,6 +186,11 @@ export const copy = controllerMutation({
   handler: async (ctx, { fileIds, teamId }) => {
     const target = await workspaceFor(ctx, ctx.controller, teamId);
     const files = await filesToTransfer(ctx, ctx.controller, fileIds, target);
+    await requireRoomToCopy(
+      ctx,
+      files.map(({ file }) => file._id),
+      target,
+    );
     const needs = new Map<Id<"teams">, Doc<"teams">>([[target._id, target]]);
     for (const { from } of files) needs.set(from._id, from);
     for (const team of needs.values()) {

@@ -88,6 +88,57 @@ describe("storage", () => {
     expect(status.storageLimit).toBe(200 * GB);
   });
 
+  it("settles room when an upload is recorded, so uploads at once can't all fit", async () => {
+    billingOn();
+    const t = setup();
+    const { teamId, users } = await team(t, { "tamsin@straye.dev": "admin" });
+    await t.run((ctx) => ctx.db.patch(teamId, { plan: "free" }));
+    const fileId = await users["tamsin@straye.dev"].as.mutation(api.files.create, { name: "Brand" });
+    await store(t, `assets/${fileId}/aaaaaaaaaaaaaaaaaaaaaaaa.png`, GB - 5 * MB);
+    // Eight 1 MB uploads that each passed the early check: only the ones that fit are kept.
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, (_, index) => store(t, `assets/${fileId}/${String(index).repeat(24)}.png`, MB)),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(5);
+    expect(await used(t, teamId)).toBe(GB);
+    const refused = results.find((result) => result.status === "rejected") as PromiseRejectedResult;
+    expect(String(refused.reason)).toMatch(/used its 1 GB of storage/);
+  });
+
+  it("refuses duplicating a file whose images don't fit, before making the copy", async () => {
+    billingOn();
+    const t = setup();
+    const { teamId, users } = await team(t, { "tamsin@straye.dev": "admin" });
+    await t.run((ctx) => ctx.db.patch(teamId, { plan: "free" }));
+    const tamsin = users["tamsin@straye.dev"].as;
+    const fileId = await tamsin.mutation(api.files.create, { name: "Brand" });
+    await store(t, `assets/${fileId}/aaaaaaaaaaaaaaaaaaaaaaaa.png`, 300 * MB);
+    // Room for one copy's images, not two.
+    await tamsin.mutation(api.files.duplicate, { fileIds: [fileId] });
+    await store(t, `assets/${fileId}/bbbbbbbbbbbbbbbbbbbbbbbb.png`, 300 * MB);
+    await expect(tamsin.mutation(api.files.duplicate, { fileIds: [fileId] })).rejects.toThrow(
+      /used its 1 GB of storage/,
+    );
+    const files = await t.run((ctx) => ctx.db.query("files").collect());
+    expect(files.filter((file) => file.name === "Brand copy")).toHaveLength(1);
+  });
+
+  it("shows a client workspace who pays for it, not a bill of its own", async () => {
+    billingOn();
+    const t = setup();
+    const agency = await team(t, { "owner@example.com": "admin" }, { name: "Field Studio" });
+    const client = await team(t, { "client@example.com": "admin" }, { kind: "client", name: "Nyto" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(client.teamId, { managedBy: agency.teamId });
+      await ctx.db.patch(agency.teamId, { plan: "agency" });
+    });
+    const status = await client.users["client@example.com"].as.query(api.billing.status, {});
+    expect(status.paidBy).toBe("Field Studio");
+    expect(status.canManage).toBe(false);
+    const own = await agency.users["owner@example.com"].as.query(api.billing.status, {});
+    expect(own.paidBy).toBeNull();
+  });
+
   it("has no limit where billing is off", async () => {
     const t = setup();
     const { users } = await team(t, { "tamsin@straye.dev": "admin" });

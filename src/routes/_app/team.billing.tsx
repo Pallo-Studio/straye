@@ -229,19 +229,23 @@ function Summary({ status }: { status: Status }) {
       : status.periodEnd
         ? `Renews ${shortDate(status.periodEnd)}.`
         : "";
-  const line = paid
-    ? `${editors(seats)} × ${dollars(perSeat)} a month, billed ${interval === "year" ? "yearly" : "monthly"}. ${when}`
-    : "Two editors and unlimited viewers. Upgrade when your team grows.";
+  const line = status.paidBy
+    ? `${status.paidBy} pays for this workspace, on its ${status.plan === "agency" ? "Agency" : "Pro"} plan.`
+    : paid
+      ? `${editors(seats)} × ${dollars(perSeat)} a month, billed ${interval === "year" ? "yearly" : "monthly"}. ${when}`
+      : "Two editors and unlimited viewers. Upgrade when your team grows.";
   const failing = status.readOnly || status.pastDueSince !== null;
-  const meta = !paid
-    ? "No card on file"
-    : status.readOnly
-      ? "Read only"
-      : status.pastDueSince !== null
-        ? "Payment failed"
-        : status.cancelAt
-          ? "Cancelling"
-          : "Active";
+  const meta = status.paidBy
+    ? "Managed"
+    : !paid
+      ? "No card on file"
+      : status.readOnly
+        ? "Read only"
+        : status.pastDueSince !== null
+          ? "Payment failed"
+          : status.cancelAt
+            ? "Cancelling"
+            : "Active";
   return (
     <section className="flex flex-col gap-1 rounded-[20px] bg-inset p-1 shadow-ring">
       <header className="flex items-center justify-between px-3.5 pt-2.5 pb-2 text-[13px] leading-4 text-text-2">
@@ -255,12 +259,15 @@ function Summary({ status }: { status: Status }) {
           </h2>
           <p className="text-sm leading-5 text-text-2">{line}</p>
         </div>
-        <p className="text-[40px] leading-10 font-semibold tracking-[-0.035em] tabular-nums max-sm:text-[32px] max-sm:leading-8">
-          {dollars(total)}
-          <span className="ml-1 text-sm font-normal tracking-normal text-text-2">
-            {paid ? (interval === "year" ? "a year" : "a month") : "forever"}
-          </span>
-        </p>
+        {/* A client workspace has no bill of its own: its agency's covers it. */}
+        {!status.paidBy && (
+          <p className="text-[40px] leading-10 font-semibold tracking-[-0.035em] tabular-nums max-sm:text-[32px] max-sm:leading-8">
+            {dollars(total)}
+            <span className="ml-1 text-sm font-normal tracking-normal text-text-2">
+              {paid ? (interval === "year" ? "a year" : "a month") : "forever"}
+            </span>
+          </p>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[16px] bg-line-soft shadow-plate max-sm:grid-cols-1">
         <Cell label="Editor seats" foot="Viewers and guests are free.">

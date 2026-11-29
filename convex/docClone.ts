@@ -34,6 +34,8 @@ async function copyBlobs(ctx: ActionCtx, to: Id<"files">, moves: [string, string
       ...(source.contentType ? { contentType: source.contentType } : {}),
       meta: { ...source.meta, fileId: to },
       cacheControl: "public, max-age=31536000, immutable",
+      // The copy's mutation checked there was room for its images (lib/storage.ts requireRoomToCopy).
+      overLimit: "allow",
     });
     copied++;
   }
