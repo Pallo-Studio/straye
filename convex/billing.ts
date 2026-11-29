@@ -17,7 +17,7 @@ import { siteUrl } from "./lib/env";
 import { seatsTaken } from "./lib/features";
 import { utcDay } from "./lib/keys";
 import { weeklyMcpCalls } from "./lib/limits";
-import { billingOn, PLAN_LIMITS, planOf, readOnly, seatsOf } from "./lib/plans";
+import { billedTeam, billingOn, PLAN_LIMITS, planOf, readOnly, seatsOf } from "./lib/plans";
 import { plan as planValidator } from "./schema";
 
 // Hosted Straye's billing, through Creem (ee/billing). Off unless CREEM_API_KEY and CREEM_WEBHOOK_SECRET are set:
@@ -68,8 +68,11 @@ export const status = memberQuery({
     historyDays: v.union(v.null(), v.number()),
   }),
   handler: async (ctx) => {
-    const team = ctx.access.team;
-    const seats = seatsOf(team);
+    // A client workspace shows its agency's plan and bill: the agency pays for it (lib/plans.ts billedTeam).
+    const own = ctx.access.team;
+    const team = await billedTeam(ctx, own);
+    // Seats stay the workspace's own: a client workspace has the seats its agency gave it.
+    const seats = teamKind(own) === "client" ? (own.seatLimit ?? Number.POSITIVE_INFINITY) : seatsOf(team);
     const weekly = weeklyMcpCalls(team);
     const history = PLAN_LIMITS[planOf(team)].historyDays;
     // The last 7 UTC days of the usage rows the MCP server writes (mcp.ts begin): one per key or connection a day.
@@ -78,7 +81,7 @@ export const status = memberQuery({
       const day = utcDay(Date.now() - back * DAY);
       const rows = await ctx.db
         .query("mcpUsage")
-        .withIndex("by_team_day", (q) => q.eq("teamId", team._id).eq("day", day))
+        .withIndex("by_team_day", (q) => q.eq("teamId", own._id).eq("day", day))
         .collect();
       for (const row of rows) mcpCalls += row.count;
     }
@@ -86,14 +89,14 @@ export const status = memberQuery({
       enabled: billingOn(),
       plan: planOf(team),
       seats: Number.isFinite(seats) ? seats : null,
-      seatsUsed: await seatsTaken(ctx, team),
+      seatsUsed: await seatsTaken(ctx, own),
       interval: team.billing?.interval ?? null,
       status: team.billing?.status ?? null,
       periodEnd: team.billing?.periodEnd ?? null,
       cancelAt: team.billing?.cancelAt ?? null,
       pastDueSince: team.billing?.pastDueSince ?? null,
       readOnly: readOnly(team),
-      canManage: ctx.access.member.role === "admin" && teamKind(team) !== "client" && billingOn(),
+      canManage: ctx.access.member.role === "admin" && teamKind(own) !== "client" && billingOn(),
       mcpCalls,
       // Only an advertised cap (Free); a paid plan's fair-use guard isn't a limit to show.
       mcpWeekly: Number.isFinite(weekly) && PLAN_LIMITS[planOf(team)].mcpCapShown ? weekly : null,

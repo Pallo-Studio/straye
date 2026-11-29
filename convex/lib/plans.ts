@@ -1,4 +1,5 @@
 import type { Doc } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 
 // What each plan allows. Billing (ee/billing, convex/billing.ts) decides which plan a workspace is on; core code
 // only reads the limits here. Where billing is off (no Creem keys, as on a self-hosted Straye) every workspace is
@@ -74,6 +75,16 @@ export const PLAN_LIMITS: Record<Plan | "unlimited", Limits> = {
 /** Whether this deployment bills: Creem's API key and webhook secret are set (ee/billing/creem.ts). */
 export function billingOn(): boolean {
   return Boolean(process.env.CREEM_API_KEY?.trim() && process.env.CREEM_WEBHOOK_SECRET?.trim());
+}
+
+/**
+ * The workspace whose plan and bill apply to this one: a client workspace's controller, which pays for it (the
+ * client has no plan or billing of its own), else the workspace itself. Every plan check (limits, history, read
+ * only, quotas) takes this, so a client workspace gets its agency's plan and is pooled with it.
+ */
+export async function billedTeam(ctx: QueryCtx, team: Doc<"teams">): Promise<Doc<"teams">> {
+  if (team.kind !== "client" || !team.managedBy) return team;
+  return (await ctx.db.get(team.managedBy)) ?? team;
 }
 
 /** The plan whose limits apply to a workspace: its own, Free when it never paid, unlimited where billing is off. */

@@ -161,6 +161,50 @@ describe("plan features", () => {
     expect(await t.query(internal.versions.inWindow, { fileId, key: old })).toBe(true);
   });
 
+  it("gives a client workspace its agency's plan: history, quota and read only", async () => {
+    billingOn();
+    const t = setup();
+    const agency = await team(t, { "owner@example.com": "admin" });
+    const client = await team(t, { "client@example.com": "admin" }, { kind: "client", name: "Nyto" });
+    await t.run((ctx) => ctx.db.patch(client.teamId, { managedBy: agency.teamId }));
+    await t.run((ctx) =>
+      ctx.db.patch(agency.teamId, {
+        plan: "agency",
+        billing: {
+          customerId: "cust",
+          subscriptionId: "sub",
+          status: "active",
+          interval: "year" as const,
+          seats: 3,
+          updatedAt: 0,
+        },
+      }),
+    );
+    const person = client.users["client@example.com"].as;
+    const fileId = await person.mutation(api.files.create, { name: "Brand" });
+    const old = Date.now() - 30 * 86_400_000;
+    const key = `snapshots/${fileId}/${old}-0123456789abcdef.json`;
+    await t.mutation(internal.versions.record, { fileId, key, createdAt: old, editors: [], name: null, namedBy: null });
+    // All of the history, as on the agency's plan, not Free's 7 days.
+    expect(await person.query(api.versions.list, { fileId })).toHaveLength(1);
+    expect(await t.query(internal.versions.inWindow, { fileId, key })).toBe(true);
+    const status = await person.query(api.billing.status, {});
+    expect(status.plan).toBe("agency");
+    expect(status.canManage).toBe(false);
+    // Agent calls in the client draw on the agency's pool, with no weekly cap.
+    const hash = await keyHash(person);
+    for (let call = 0; call < 3; call++) await t.mutation(internal.mcp.begin, { hash, tool: "get_basic_info" });
+    // The agency's bill going unpaid past its grace period locks its clients too.
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(agency.teamId);
+      await ctx.db.patch(agency.teamId, {
+        billing: { ...(row?.billing as NonNullable<typeof row>["billing"] & object), readOnlySince: Date.now() },
+      });
+    });
+    await expect(person.mutation(api.files.create, { name: "More" })).rejects.toThrow(/read only/);
+    expect((await t.mutation(internal.mcp.begin, { hash, tool: "create_file" })).role).toBe("viewer");
+  });
+
   it("offers client workspaces on Agency only", async () => {
     billingOn();
     const t = setup();

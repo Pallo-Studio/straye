@@ -4,7 +4,7 @@ import { internalMutation, internalQuery, type MutationCtx } from "./_generated/
 import { editorMutation, guestQuery, isGuest, refuse } from "./lib/access";
 import { requireFile } from "./lib/files";
 import { peopleOf, personRef as person } from "./lib/people";
-import { historyStart, versionSavedAt } from "./lib/plans";
+import { billedTeam, historyStart, versionSavedAt } from "./lib/plans";
 
 // Version history. The server saves a version 10 minutes after the first edit since the last one, and when someone
 // names one (docWork.ts saveVersion, docOps.ts nameVersion): its manifest and page snapshots go to the blob store,
@@ -31,7 +31,7 @@ export const list = guestQuery({
     const file = await requireFile(ctx, ctx.access, fileId);
     // The plan's history window (Free: 7 days); older versions stay stored, and show again after an upgrade.
     const team = await ctx.db.get(file.teamId);
-    const start = team ? historyStart(team) : 0;
+    const start = team ? historyStart(await billedTeam(ctx, team)) : 0;
     const rows = await ctx.db
       .query("versions")
       .withIndex("by_file", (q) => q.eq("fileId", file._id).gte("createdAt", start))
@@ -79,7 +79,7 @@ export const inWindow = internalQuery({
     const team = file ? await ctx.db.get(file.teamId) : null;
     const savedAt = versionSavedAt(key);
     if (!team || savedAt === null) return true;
-    return savedAt >= historyStart(team);
+    return savedAt >= historyStart(await billedTeam(ctx, team));
   },
 });
 
