@@ -46,7 +46,12 @@ export async function storageOf(ctx: QueryCtx, teamId: Id<"teams">): Promise<Sto
     .unique();
   const plan = team ? planOf(team) : "unlimited";
   const limit = team ? PLAN_LIMITS[plan].storageBytesPerSeat * seatsOf(team) : Number.POSITIVE_INFINITY;
-  return { used: row?.bytes ?? 0, limit };
+  // Room held for copies still being made counts as used until it is drawn down or released.
+  const now = Date.now();
+  let held = 0;
+  const holds = ctx.db.query("storageHolds").withIndex("by_team", (q) => q.eq("teamId", teamId));
+  for await (const hold of holds) if (hold.expiresAt > now) held += hold.bytes;
+  return { used: (row?.bytes ?? 0) + held, limit };
 }
 
 const GB = 1024 ** 3;
@@ -56,20 +61,49 @@ export function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 }
 
-/**
- * Refuses copying files into `team` when its paying workspace has no room for their uploads (each copy owns copies
- * of its original's images, docClone.ts). Counts every upload the originals keep, which a copy may not all use.
- */
-export async function requireRoomToCopy(ctx: QueryCtx, fileIds: Id<"files">[], team: Doc<"teams">): Promise<void> {
-  const room = await storageOf(ctx, (await billedTeam(ctx, team))._id);
-  if (!Number.isFinite(room.limit)) return;
+/** How long room held for a copy lasts if the copy never finishes (a crashed action). */
+export const HOLD_MS = 60 * 60_000;
+
+/** Bytes of uploads a file keeps (assets/<fileId>/): what a copy of it copies, at most. */
+async function uploadBytes(ctx: QueryCtx, fileId: Id<"files">): Promise<number> {
+  const prefix = `assets/${fileId}/`;
   let bytes = 0;
-  for (const fileId of fileIds) {
-    const prefix = `assets/${fileId}/`;
-    const rows = ctx.db.query("blobs").withIndex("by_key", (q) => q.gte("key", prefix).lt("key", `${prefix}\uffff`));
-    for await (const row of rows) bytes += row.size;
+  const rows = ctx.db.query("blobs").withIndex("by_key", (q) => q.gte("key", prefix).lt("key", `${prefix}\uffff`));
+  for await (const row of rows) bytes += row.size;
+  return bytes;
+}
+
+/**
+ * Holds room for copies just made in `team` (each owns copies of its original's images, docClone.ts), in the same
+ * transaction that made them: refused when they don't fit, which undoes the copies. Holds count as used until each
+ * copy's images are recorded against it and the copy releases what's left (blobs.releaseHold).
+ */
+export async function holdRoomForCopies(
+  ctx: MutationCtx,
+  copies: { id: Id<"files">; from: Id<"files"> }[],
+  team: Doc<"teams">,
+): Promise<void> {
+  const billed = await billedTeam(ctx, team);
+  const room = await storageOf(ctx, billed._id);
+  if (!Number.isFinite(room.limit)) return;
+  const sizes = await Promise.all(copies.map((copy) => uploadBytes(ctx, copy.from)));
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  if (!total) return;
+  if (room.used + total > room.limit) storageFull(room, planOf(billed));
+  const expiresAt = Date.now() + HOLD_MS;
+  for (const [index, copy] of copies.entries()) {
+    const bytes = sizes[index] ?? 0;
+    if (bytes) await ctx.db.insert("storageHolds", { teamId: billed._id, fileId: copy.id, bytes, expiresAt });
   }
-  if (bytes && room.used + bytes > room.limit) storageFull(room, planOf(await billedTeam(ctx, team)));
+}
+
+/** Takes `bytes` recorded for a copy off its hold: they're counted as used now. */
+export async function drawHold(ctx: MutationCtx, fileId: Id<"files">, bytes: number): Promise<void> {
+  const hold = await ctx.db
+    .query("storageHolds")
+    .withIndex("by_file", (q) => q.eq("fileId", fileId))
+    .first();
+  if (hold) await ctx.db.patch(hold._id, { bytes: Math.max(0, hold.bytes - bytes) });
 }
 
 /** The refusal for an upload that won't fit, with the way forward. */

@@ -4,7 +4,7 @@ import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from
 import { assetUrlFor } from "./lib/assets";
 import { planOf } from "./lib/plans";
 import { r2, r2Configured } from "./lib/r2";
-import { addUsage, chargeFor, storageFull, storageOf } from "./lib/storage";
+import { addUsage, chargeFor, drawHold, storageFull, storageOf } from "./lib/storage";
 
 // Stored blobs by key, behind one interface (lib/blobStore.ts): versions and page snapshots, uploads, thumbnails,
 // fonts, exports and library versions. The bytes live in Convex file storage or in R2 (`backend: "r2"`); either way
@@ -61,13 +61,13 @@ export const record = internalMutation({
     contentType: v.optional(v.string()),
     meta: v.record(v.string(), v.string()),
     /**
-     * Keep it even past the storage limit: only for copying a file's images, whose room the copy's mutation checked
-     * up front (lib/storage.ts requireRoomToCopy), so a copy is never left half made.
+     * A copy of a file whose images this is: its room was held when the copy was made (lib/storage.ts
+     * holdRoomForCopies), so it isn't checked again, and it draws the hold down instead.
      */
-    overLimit: v.optional(v.literal("allow")),
+    hold: v.optional(v.id("files")),
   },
   returns: v.boolean(),
-  handler: async (ctx, { overLimit, ...args }) => {
+  handler: async (ctx, { hold, ...args }) => {
     const existing = await ctx.db
       .query("blobs")
       .withIndex("by_key", (q) => q.eq("key", args.key))
@@ -79,7 +79,8 @@ export const record = internalMutation({
     const chargedTo = await chargeFor(ctx, args.key);
     // Checked and charged in one transaction, so uploads finishing at once can't all fit into the same room. The
     // caller deletes the bytes it stored when this refuses (lib/blobStore.ts put).
-    if (chargedTo && overLimit !== "allow") {
+    if (chargedTo && hold) await drawHold(ctx, hold, args.size);
+    else if (chargedTo) {
       const room = await storageOf(ctx, chargedTo);
       if (room.used + args.size > room.limit) {
         const team = await ctx.db.get(chargedTo);
@@ -104,6 +105,20 @@ export async function deleteBlobRow(ctx: MutationCtx, row: Doc<"blobs">) {
   await ctx.db.delete(row._id);
   if (row.chargedTo) await addUsage(ctx, row.chargedTo, -row.size);
 }
+
+/** Releases the room still held for a copy once its images are copied (docClone.ts), or it failed. */
+export const releaseHold = internalMutation({
+  args: { fileId: v.id("files") },
+  returns: v.null(),
+  handler: async (ctx, { fileId }) => {
+    const holds = await ctx.db
+      .query("storageHolds")
+      .withIndex("by_file", (q) => q.eq("fileId", fileId))
+      .collect();
+    for (const hold of holds) await ctx.db.delete(hold._id);
+    return null;
+  },
+});
 
 /**
  * Deployment backfill for blobs stored before storage was counted: charges each upload and team font to its paying

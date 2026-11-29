@@ -1,4 +1,5 @@
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { r2, r2Configured } from "./r2";
 
@@ -21,8 +22,8 @@ export type PutOptions = {
   /** A Content-Disposition stored with the object (R2), for downloads read straight from the bucket. */
   disposition?: string;
   cacheControl?: string;
-  /** Past the workspace's storage limit too (blobs.record): only copies of a file whose room was checked. */
-  overLimit?: "allow";
+  /** The copy of a file these images are for, whose room was held when it was made (blobs.record). */
+  hold?: Id<"files">;
 };
 
 export type BlobStore = {
@@ -70,7 +71,7 @@ export function blobStore(ctx: ActionCtx): BlobStore {
             size: body.byteLength,
             contentType,
             meta,
-            ...(options.overLimit ? { overLimit: options.overLimit } : {}),
+            ...(options.hold ? { hold: options.hold } : {}),
           });
         } catch (error) {
           // Refused (no room left): the object written above goes too.
@@ -87,7 +88,7 @@ export function blobStore(ctx: ActionCtx): BlobStore {
           size: body.byteLength,
           contentType,
           meta,
-          ...(options.overLimit ? { overLimit: options.overLimit } : {}),
+          ...(options.hold ? { hold: options.hold } : {}),
         });
       } catch (error) {
         await ctx.storage.delete(storageId);

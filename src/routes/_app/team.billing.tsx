@@ -230,7 +230,9 @@ function Summary({ status }: { status: Status }) {
         ? `Renews ${shortDate(status.periodEnd)}.`
         : "";
   const line = status.paidBy
-    ? `${status.paidBy} pays for this workspace, on its ${status.plan === "agency" ? "Agency" : "Pro"} plan.`
+    ? paid
+      ? `${status.paidBy} pays for this workspace, on its ${status.plan === "agency" ? "Agency" : "Pro"} plan.`
+      : `${status.paidBy} manages this workspace, on its Free plan.`
     : paid
       ? `${editors(seats)} × ${dollars(perSeat)} a month, billed ${interval === "year" ? "yearly" : "monthly"}. ${when}`
       : "Two editors and unlimited viewers. Upgrade when your team grows.";

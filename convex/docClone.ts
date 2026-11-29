@@ -34,8 +34,8 @@ async function copyBlobs(ctx: ActionCtx, to: Id<"files">, moves: [string, string
       ...(source.contentType ? { contentType: source.contentType } : {}),
       meta: { ...source.meta, fileId: to },
       cacheControl: "public, max-age=31536000, immutable",
-      // The copy's mutation checked there was room for its images (lib/storage.ts requireRoomToCopy).
-      overLimit: "allow",
+      // The copy's mutation held room for its images (lib/storage.ts holdRoomForCopies).
+      hold: to,
     });
     copied++;
   }
@@ -46,6 +46,17 @@ export const cloneFile = internalAction({
   args: { from: v.id("files"), to: v.id("files") },
   returns: v.object({ docs: v.number(), assets: v.number() }),
   handler: async (ctx, { from, to }) => {
+    try {
+      return await cloneDocs(ctx, from, to);
+    } finally {
+      // Whatever room the copy didn't use goes back, whether it finished or not.
+      await ctx.runMutation(internal.blobs.releaseHold, { fileId: to });
+    }
+  },
+});
+
+async function cloneDocs(ctx: ActionCtx, from: Id<"files">, to: Id<"files">) {
+  {
     const shell = await loadDoc(ctx, from, SHELL);
     const pageIds = new ShellDoc(shell.ydoc).pages().map((page) => page.id);
     const docs = [{ doc: SHELL, ydoc: shell.ydoc }];
@@ -70,8 +81,8 @@ export const cloneFile = internalAction({
     for (const pageId of pageIds) await ctx.runAction(internal.docWork.publish, { fileId: to, pageId });
     await ownThumbnail(ctx, to);
     return { docs: docs.length, assets };
-  },
-});
+  }
+}
 
 /** The copy's card starts out on its original's picture; it gets its own copy of it under thumbnails/<copyId>/. */
 async function ownThumbnail(ctx: ActionCtx, to: Id<"files">) {

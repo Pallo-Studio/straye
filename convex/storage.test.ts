@@ -123,6 +123,46 @@ describe("storage", () => {
     expect(files.filter((file) => file.name === "Brand copy")).toHaveLength(1);
   });
 
+  it("holds a copy's room as it's made, so copies asked for together can't overshoot", async () => {
+    billingOn();
+    const t = setup();
+    const { teamId, users } = await team(t, { "tamsin@straye.dev": "admin" });
+    await t.run((ctx) => ctx.db.patch(teamId, { plan: "free" }));
+    const tamsin = users["tamsin@straye.dev"].as;
+    const fileId = await tamsin.mutation(api.files.create, { name: "Brand" });
+    const image = `assets/${fileId}/aaaaaaaaaaaaaaaaaaaaaaaa.png`;
+    await store(t, image, 400 * MB);
+    // The first copy holds 400 MB before any image is copied, so the second (another 400 MB) doesn't fit.
+    const [copy] = await tamsin.mutation(api.files.duplicate, { fileIds: [fileId] });
+    await expect(tamsin.mutation(api.files.duplicate, { fileIds: [fileId] })).rejects.toThrow(/used its 1 GB/);
+    expect((await tamsin.query(api.billing.status, {})).storageUsed).toBe(800 * MB);
+    // The copy's image is recorded against its hold, not counted twice; the rest of the hold goes back when done.
+    const copyId = copy?.id as Id<"files">;
+    await t.mutation(internal.blobs.record, {
+      key: `assets/${copyId}/aaaaaaaaaaaaaaaaaaaaaaaa.png`,
+      size: 300 * MB,
+      meta: {},
+      hold: copyId,
+    });
+    expect((await tamsin.query(api.billing.status, {})).storageUsed).toBe(800 * MB);
+    await t.mutation(internal.blobs.releaseHold, { fileId: copyId });
+    expect((await tamsin.query(api.billing.status, {})).storageUsed).toBe(700 * MB);
+  });
+
+  it("names a client's real plan when its agency is back on Free", async () => {
+    billingOn();
+    const t = setup();
+    const agency = await team(t, { "owner@example.com": "admin" }, { name: "Field Studio" });
+    const client = await team(t, { "client@example.com": "admin" }, { kind: "client", name: "Nyto" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(client.teamId, { managedBy: agency.teamId });
+      await ctx.db.patch(agency.teamId, { plan: "free" });
+    });
+    const status = await client.users["client@example.com"].as.query(api.billing.status, {});
+    expect(status.plan).toBe("free");
+    expect(status.paidBy).toBe("Field Studio");
+  });
+
   it("shows a client workspace who pays for it, not a bill of its own", async () => {
     billingOn();
     const t = setup();

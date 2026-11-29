@@ -11,7 +11,7 @@ import { limitOrThrow, spendMcpCall } from "./lib/limits";
 import { peopleOf } from "./lib/people";
 import { billedTeam, readOnly } from "./lib/plans";
 import { seedShell } from "./lib/seed";
-import { requireRoomToCopy } from "./lib/storage";
+import { holdRoomForCopies } from "./lib/storage";
 import { role } from "./schema";
 
 // The file and team data of the MCP server (<CONVEX_SITE_URL>/mcp, lib/mcpHttp.ts). Every MCP request comes with an
@@ -242,7 +242,7 @@ export const createFile = internalMutation({
       isScratchpad: false,
       thumbnailKey: source?.thumbnailKey,
     });
-    if (source) await requireRoomToCopy(ctx, [source._id], access.team);
+    if (source) await holdRoomForCopies(ctx, [{ id, from: source._id }], access.team);
     // A clone's docs are copied from the original; a new file starts with its first page.
     if (source) await ctx.scheduler.runAfter(0, internal.docClone.cloneFile, { from: source._id, to: id });
     else await seedShell(ctx, id);

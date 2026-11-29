@@ -199,6 +199,19 @@ export const syncTables = {
   }).index("by_team", ["teamId"]),
 
   /**
+   * Room held for a copy of a file while its images are copied (docClone.ts): taken when the copy is made, drawn
+   * down as each image is recorded, released when the copy is done. Counted as used until then, or until it expires.
+   */
+  storageHolds: defineTable({
+    teamId: v.id("teams"),
+    fileId: v.id("files"),
+    bytes: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_team", ["teamId"])
+    .index("by_file", ["fileId"]),
+
+  /**
    * An upload the browser was handed a target for (uploads.ts): who may finish it, for which file or team, and what
    * it became. Finishing claims it once; finishing again returns the same result. Expired ones are cleared hourly.
    */

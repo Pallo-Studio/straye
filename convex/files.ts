@@ -7,7 +7,7 @@ import { type Access, editorMutation, guestMutation, guestQuery, memberQuery, re
 import { assertNotScratchpad, cleanFileName, requireFile, requireFolder, visibleFile } from "./lib/files";
 import { peopleAmong, personKind } from "./lib/people";
 import { seedShell } from "./lib/seed";
-import { requireRoomToCopy } from "./lib/storage";
+import { holdRoomForCopies } from "./lib/storage";
 import { deleteFileForGood } from "./purge";
 
 const MAX_BATCH = 100;
@@ -313,11 +313,6 @@ export const duplicate = editorMutation({
     const now = Date.now();
     const copies: { id: Id<"files">; from: Id<"files"> }[] = [];
     const originals = await batch(ctx, ctx.access, fileIds);
-    await requireRoomToCopy(
-      ctx,
-      originals.map((file) => file._id),
-      ctx.access.team,
-    );
     for (const file of originals) {
       const id = await ctx.db.insert("files", {
         teamId: file.teamId,
@@ -333,6 +328,8 @@ export const duplicate = editorMutation({
       await ctx.scheduler.runAfter(0, internal.docClone.cloneFile, { from: file._id, to: id });
       copies.push({ id, from: file._id });
     }
+    // Refused when the copies' images don't fit, which undoes them.
+    await holdRoomForCopies(ctx, copies, ctx.access.team);
     return copies;
   },
 });
