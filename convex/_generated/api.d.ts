@@ -67,6 +67,7 @@ import type * as lib_publish from "../lib/publish.js";
 import type * as lib_r2 from "../lib/r2.js";
 import type * as lib_roomToken from "../lib/roomToken.js";
 import type * as lib_seed from "../lib/seed.js";
+import type * as lib_storage from "../lib/storage.js";
 import type * as lib_syncAccess from "../lib/syncAccess.js";
 import type * as lib_syncWire from "../lib/syncWire.js";
 import type * as lib_teams from "../lib/teams.js";
@@ -168,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   "lib/r2": typeof lib_r2;
   "lib/roomToken": typeof lib_roomToken;
   "lib/seed": typeof lib_seed;
+  "lib/storage": typeof lib_storage;
   "lib/syncAccess": typeof lib_syncAccess;
   "lib/syncWire": typeof lib_syncWire;
   "lib/teams": typeof lib_teams;

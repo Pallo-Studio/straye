@@ -97,6 +97,17 @@ async function keep(
   if (claim.stagingKey) await r2().deleteObject(ctx, claim.stagingKey);
 }
 
+/** Refuses (and deletes) an upload its workspace has no storage left for. */
+async function roomFor(ctx: ActionCtx, key: string, bytes: number, fail: (message: string) => Promise<never>) {
+  try {
+    await ctx.runQuery(internal.blobs.requireRoom, { key, bytes });
+  } catch (error) {
+    const data = error instanceof ConvexError ? (error.data as { message?: string }) : null;
+    if (data?.message) await fail(data.message);
+    throw error;
+  }
+}
+
 const NOT_EDITOR = "Viewers can open files but not change them.";
 const UNSUPPORTED = "That isn't an image or video Straye can place (PNG, JPG, WebP, GIF, AVIF, SVG, MP4 or WebM).";
 
@@ -151,6 +162,7 @@ export const finishAsset = publicFunction(
       if (VIDEO_TYPES[type] && !sniffVideo(type, got.head))
         return fail(`That file isn't a playable ${extension.toUpperCase()} video.`);
       const key = newAssetKey(args.kind === "thumbnail" ? "thumbnails" : "assets", access.fileId, extension);
+      if (args.kind === "asset") await roomFor(ctx, key, got.size, fail);
       await keep(ctx, claim, got, key, type, { fileId: access.fileId, uploadedBy: access.userId });
       return finishAssetSteps(ctx, args, access.fileId, key);
     },
@@ -227,6 +239,7 @@ export const finishFont = publicFunction(
         format = sniffed;
         key = newAssetKey("fonts", claims.teamId, format);
         size = got.size;
+        await roomFor(ctx, key, got.size, fail);
         await keep(ctx, claim, got, key, FONT_TYPES[format], { teamId: claims.teamId, uploadedBy: claims.userId });
       }
       const registered = await ctx.runMutation(internal.fonts.register, {

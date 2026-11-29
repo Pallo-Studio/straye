@@ -2,7 +2,9 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assetUrlFor } from "./lib/assets";
+import { planOf } from "./lib/plans";
 import { r2, r2Configured } from "./lib/r2";
+import { addUsage, chargeFor, storageFull, storageOf } from "./lib/storage";
 
 // Stored blobs by key, behind one interface (lib/blobStore.ts): versions and page snapshots, uploads, thumbnails,
 // fonts, exports and library versions. The bytes live in Convex file storage or in R2 (`backend: "r2"`); either way
@@ -69,7 +71,9 @@ export const record = internalMutation({
       if (args.storageId && args.storageId !== existing.storageId) await ctx.storage.delete(args.storageId);
       return false;
     }
-    await ctx.db.insert("blobs", args);
+    const chargedTo = await chargeFor(ctx, args.key);
+    await ctx.db.insert("blobs", { ...args, ...(chargedTo ? { chargedTo } : {}) });
+    if (chargedTo) await addUsage(ctx, chargedTo, args.size);
     return true;
   },
 });
@@ -84,7 +88,50 @@ export async function deleteBlobRow(ctx: MutationCtx, row: Doc<"blobs">) {
     await ctx.storage.delete(row.storageId).catch(() => {});
   }
   await ctx.db.delete(row._id);
+  if (row.chargedTo) await addUsage(ctx, row.chargedTo, -row.size);
 }
+
+/**
+ * Deployment backfill for blobs stored before storage was counted: charges each upload and team font to its paying
+ * workspace (lib/storage.ts). Run it from the start until done (`bunx convex run blobs:backfillStorage`, passing back
+ * the cursor); a blob already charged is skipped, so running it again changes nothing.
+ */
+export const backfillStorage = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.object({ cursor: v.string(), done: v.boolean(), charged: v.number() }),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("blobs").paginate({ cursor: cursor ?? null, numItems: 200 });
+    let charged = 0;
+    for (const row of page.page) {
+      if (row.chargedTo) continue;
+      const chargedTo = await chargeFor(ctx, row.key);
+      if (!chargedTo) continue;
+      await ctx.db.patch(row._id, { chargedTo });
+      await addUsage(ctx, chargedTo, row.size);
+      charged++;
+    }
+    return { cursor: page.continueCursor, done: page.isDone, charged };
+  },
+});
+
+/**
+ * Refuses keeping `bytes` more under `key` when the workspace it counts against has no room for them (lib/storage.ts).
+ * Uploads and agents' images ask before they keep anything. Two at once may both fit and go a little over.
+ */
+export const requireRoom = internalQuery({
+  args: { key: v.string(), bytes: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { key, bytes }) => {
+    const teamId = await chargeFor(ctx, key);
+    if (!teamId) return null;
+    const room = await storageOf(ctx, teamId);
+    if (room.used + bytes > room.limit) {
+      const team = await ctx.db.get(teamId);
+      storageFull(room, team ? planOf(team) : "free");
+    }
+    return null;
+  },
+});
 
 export async function deleteBlob(ctx: MutationCtx, key: string): Promise<boolean> {
   const row = await ctx.db

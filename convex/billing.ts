@@ -18,6 +18,7 @@ import { seatsTaken } from "./lib/features";
 import { utcDay } from "./lib/keys";
 import { weeklyMcpCalls } from "./lib/limits";
 import { billedTeam, billingOn, PLAN_LIMITS, planOf, readOnly, seatsOf } from "./lib/plans";
+import { storageOf } from "./lib/storage";
 import { plan as planValidator } from "./schema";
 
 // Hosted Straye's billing, through Creem (ee/billing). Off unless CREEM_API_KEY and CREEM_WEBHOOK_SECRET are set:
@@ -66,6 +67,9 @@ export const status = memberQuery({
     mcpWeekly: v.union(v.null(), v.number()),
     /** Days of version history the plan keeps (null: all of it). */
     historyDays: v.union(v.null(), v.number()),
+    /** Bytes of uploads and team fonts kept, pooled with the paying workspace's clients, and the plan's storage. */
+    storageUsed: v.number(),
+    storageLimit: v.union(v.null(), v.number()),
   }),
   handler: async (ctx) => {
     // A client workspace shows its agency's plan and bill: the agency pays for it (lib/plans.ts billedTeam).
@@ -75,6 +79,7 @@ export const status = memberQuery({
     const seats = teamKind(own) === "client" ? (own.seatLimit ?? Number.POSITIVE_INFINITY) : seatsOf(team);
     const weekly = weeklyMcpCalls(team);
     const history = PLAN_LIMITS[planOf(team)].historyDays;
+    const storage = await storageOf(ctx, team._id);
     // The last 7 UTC days of the usage rows the MCP server writes (mcp.ts begin): one per key or connection a day.
     let mcpCalls = 0;
     for (let back = 0; back < 7; back++) {
@@ -101,6 +106,8 @@ export const status = memberQuery({
       // Only an advertised cap (Free); a paid plan's fair-use guard isn't a limit to show.
       mcpWeekly: Number.isFinite(weekly) && PLAN_LIMITS[planOf(team)].mcpCapShown ? weekly : null,
       historyDays: Number.isFinite(history) ? history : null,
+      storageUsed: storage.used,
+      storageLimit: Number.isFinite(storage.limit) ? storage.limit : null,
     };
   },
 });

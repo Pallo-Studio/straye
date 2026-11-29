@@ -262,7 +262,7 @@ function Summary({ status }: { status: Status }) {
           </span>
         </p>
       </div>
-      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[16px] bg-line-soft shadow-plate max-md:grid-cols-1">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[16px] bg-line-soft shadow-plate max-sm:grid-cols-1">
         <Cell label="Editor seats" foot="Viewers and guests are free.">
           <Figure value={status.seatsUsed} max={status.seats} />
           <SeatPills used={status.seatsUsed} total={status.seats} />
@@ -290,6 +290,24 @@ function Summary({ status }: { status: Status }) {
           </p>
           <HistoryStrip days={status.historyDays} />
         </Cell>
+        <Cell
+          label="Storage"
+          foot={
+            status.storageLimit === null
+              ? "Uploads and fonts, with no limit."
+              : status.storageUsed >= status.storageLimit
+                ? "Full. New uploads wait for room or more seats."
+                : "Uploads and fonts, shared by the workspace."
+          }
+        >
+          <p className="text-[28px] leading-7 font-semibold tracking-[-0.035em] tabular-nums">
+            {bytes(status.storageUsed)}
+            {status.storageLimit !== null && (
+              <span className="font-normal text-text-fade"> / {bytes(status.storageLimit)}</span>
+            )}
+          </p>
+          <Meter value={status.storageUsed} max={status.storageLimit} />
+        </Cell>
       </div>
     </section>
   );
@@ -303,6 +321,13 @@ function Cell({ label, foot, children }: { label: string; foot: string; children
       <p className="mt-auto text-[13px] leading-[18px] text-text-2">{foot}</p>
     </div>
   );
+}
+
+/** 0 MB, 340 MB, 1.2 GB, 50 GB. */
+function bytes(value: number): string {
+  const GB = 1024 ** 3;
+  if (value >= GB) return `${Number((value / GB).toFixed(1))} GB`;
+  return `${Math.round(value / 1024 ** 2)} MB`;
 }
 
 /** "184 / 250": the count, the limit in the faintest grey. */

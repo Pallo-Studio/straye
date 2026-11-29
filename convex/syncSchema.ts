@@ -186,9 +186,17 @@ export const syncTables = {
     size: v.number(),
     contentType: v.optional(v.string()),
     meta: v.record(v.string(), v.string()),
+    /** The workspace whose storage this counts against (lib/storage.ts): uploads and team fonts only. */
+    chargedTo: v.optional(v.id("teams")),
   })
     .index("by_key", ["key"])
     .index("by_storage", ["storageId"]),
+
+  /** Bytes of uploads and team fonts each paying workspace keeps (lib/storage.ts), against its plan's storage. */
+  storageUsage: defineTable({
+    teamId: v.id("teams"),
+    bytes: v.number(),
+  }).index("by_team", ["teamId"]),
 
   /**
    * An upload the browser was handed a target for (uploads.ts): who may finish it, for which file or team, and what
