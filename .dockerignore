@@ -1,0 +1,16 @@
+# The build context for deploy/selfhost: the source, without what bun install, builds and local tools make.
+**/node_modules
+dist
+.git
+.wrangler
+.tanstack
+.convex
+.convex-tmp
+.env
+.env.*
+!.env.example
+*.log
+perf/.cache
+perf/test-results
+playwright-report
+deploy/selfhost/.env
