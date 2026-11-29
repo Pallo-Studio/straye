@@ -62,7 +62,7 @@ export const record = internalMutation({
     meta: v.record(v.string(), v.string()),
     /**
      * A copy of a file whose images this is: its room was held when the copy was made (lib/storage.ts
-     * holdRoomForCopies), so it isn't checked again, and it draws the hold down instead.
+     * holdRoomForCopies), so it draws the hold down, and only what the hold doesn't cover is checked.
      */
     hold: v.optional(v.id("files")),
   },
@@ -79,10 +79,11 @@ export const record = internalMutation({
     const chargedTo = await chargeFor(ctx, args.key);
     // Checked and charged in one transaction, so uploads finishing at once can't all fit into the same room. The
     // caller deletes the bytes it stored when this refuses (lib/blobStore.ts put).
-    if (chargedTo && hold) await drawHold(ctx, hold, args.size);
-    else if (chargedTo) {
+    if (chargedTo) {
+      // A copy's image is covered by the room held for it; what the hold doesn't cover is checked like any upload.
+      const covered = hold ? await drawHold(ctx, hold, args.size) : 0;
       const room = await storageOf(ctx, chargedTo);
-      if (room.used + args.size > room.limit) {
+      if (covered < args.size && room.used + args.size > room.limit) {
         const team = await ctx.db.get(chargedTo);
         storageFull(room, team ? planOf(team) : "free");
       }

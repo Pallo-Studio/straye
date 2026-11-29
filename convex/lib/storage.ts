@@ -97,13 +97,19 @@ export async function holdRoomForCopies(
   }
 }
 
-/** Takes `bytes` recorded for a copy off its hold: they're counted as used now. */
-export async function drawHold(ctx: MutationCtx, fileId: Id<"files">, bytes: number): Promise<void> {
+/**
+ * Takes `bytes` recorded for a copy off its hold, as far as it goes, and answers how many it covered: those are
+ * counted as used now. Anything past the hold (images the original gained after the copy was made) isn't held.
+ */
+export async function drawHold(ctx: MutationCtx, fileId: Id<"files">, bytes: number): Promise<number> {
   const hold = await ctx.db
     .query("storageHolds")
     .withIndex("by_file", (q) => q.eq("fileId", fileId))
     .first();
-  if (hold) await ctx.db.patch(hold._id, { bytes: Math.max(0, hold.bytes - bytes) });
+  if (!hold || hold.expiresAt <= Date.now()) return 0;
+  const covered = Math.min(bytes, hold.bytes);
+  await ctx.db.patch(hold._id, { bytes: hold.bytes - covered });
+  return covered;
 }
 
 /** The refusal for an upload that won't fit, with the way forward. */

@@ -149,6 +149,25 @@ describe("storage", () => {
     expect((await tamsin.query(api.billing.status, {})).storageUsed).toBe(700 * MB);
   });
 
+  it("checks a copy's images past what was held, if the original grew after the copy was made", async () => {
+    billingOn();
+    const t = setup();
+    const { teamId, users } = await team(t, { "tamsin@straye.dev": "admin" });
+    await t.run((ctx) => ctx.db.patch(teamId, { plan: "free" }));
+    const tamsin = users["tamsin@straye.dev"].as;
+    const fileId = await tamsin.mutation(api.files.create, { name: "Brand" });
+    await store(t, `assets/${fileId}/aaaaaaaaaaaaaaaaaaaaaaaa.png`, 400 * MB);
+    const [copy] = await tamsin.mutation(api.files.duplicate, { fileIds: [fileId] });
+    const copyId = copy?.id as Id<"files">;
+    await store(t, `assets/${fileId}/bbbbbbbbbbbbbbbbbbbbbbbb.png`, 150 * MB);
+    const record = (name: string, size: number) =>
+      t.mutation(internal.blobs.record, { key: `assets/${copyId}/${name}.png`, size, meta: {}, hold: copyId });
+    // The held image goes in; the one the hold doesn't cover would pass 1 GB, so it's refused.
+    await record("a".repeat(24), 400 * MB);
+    await expect(record("b".repeat(24), 150 * MB)).rejects.toThrow(/used its 1 GB/);
+    expect((await tamsin.query(api.billing.status, {})).storageUsed).toBe(950 * MB);
+  });
+
   it("names a client's real plan when its agency is back on Free", async () => {
     billingOn();
     const t = setup();

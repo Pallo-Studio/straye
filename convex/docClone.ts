@@ -2,7 +2,7 @@
 
 import { ShellDoc } from "@straye/doc";
 import { installDocEngines } from "@straye/doc/engines";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import * as Y from "yjs";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -30,13 +30,20 @@ async function copyBlobs(ctx: ActionCtx, to: Id<"files">, moves: [string, string
     if (await blobs.exists(key)) continue;
     const source = await blobs.get(from);
     if (!source) continue;
-    await blobs.put(key, await source.bytes(), {
-      ...(source.contentType ? { contentType: source.contentType } : {}),
-      meta: { ...source.meta, fileId: to },
-      cacheControl: "public, max-age=31536000, immutable",
-      // The copy's mutation held room for its images (lib/storage.ts holdRoomForCopies).
-      hold: to,
-    });
+    try {
+      await blobs.put(key, await source.bytes(), {
+        ...(source.contentType ? { contentType: source.contentType } : {}),
+        meta: { ...source.meta, fileId: to },
+        cacheControl: "public, max-age=31536000, immutable",
+        // The copy's mutation held room for its images (lib/storage.ts holdRoomForCopies).
+        hold: to,
+      });
+    } catch (error) {
+      // An image the original gained after the copy was made, with no room left for it: the copy goes ahead
+      // without it rather than not at all.
+      if (error instanceof ConvexError && (error.data as { code?: string })?.code === "quota") continue;
+      throw error;
+    }
     copied++;
   }
   return copied;
