@@ -1,0 +1,67 @@
+import type { CSSProperties } from "react";
+
+type LogoProps = {
+  style?: CSSProperties;
+};
+
+function Logo({ style }: LogoProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "8px", ...style }}>
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" style={{ width: "22px", height: "22px" }}>
+        <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--color-text)" />
+        <rect x="9" y="9" width="12" height="12" rx="4" fill="var(--color-accent)" stroke="var(--color-surface)" strokeWidth="2" />
+      </svg>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "17px", letterSpacing: "-0.03em", color: "var(--color-text)", lineHeight: "22px", whiteSpace: "pre-wrap" }}>Straye</span>
+    </div>
+  );
+}
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+    <footer style={{ display: "flex", flexDirection: "column", gap: "56px", width: "1104px", padding: "72px 0 40px", borderTop: "none", ...style }}>
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "14px", width: "320px" }}>
+          <div style={{ display: "flex" }}>
+            <Logo />
+          </div>
+          <span style={{ fontFamily: "Geist", fontSize: "14px", lineHeight: "20px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>An open-source design canvas for teams and their agents. Made by Pallo Studio.</span>
+        </div>
+        <div style={{ display: "flex", gap: "72px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px", width: "120px" }}>
+            <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "13px", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Product</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Features</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Agents</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Pricing</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Changelog</span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px", width: "120px" }}>
+            <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "13px", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Open source</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>GitHub</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Self-host guide</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Docs</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Licence</span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px", width: "120px" }}>
+            <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "13px", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Company</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Pallo Studio</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Contact</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Privacy</span>
+            <span style={{ fontFamily: "Geist", fontSize: "14px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Terms</span>
+          </div>
+        </div>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", paddingTop: "20px", borderTop: "1px solid #F0F0F0" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "13px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>© 2026 Pallo Studio</span>
+        <span style={{ fontFamily: "Geist", fontSize: "13px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>straye.dev</span>
+      </div>
+    </footer>
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-surface)", width: "1440px", height: "fit-content", alignItems: "center" }}>
+  <SiteFooter />
+</div>

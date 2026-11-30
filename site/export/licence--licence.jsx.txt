@@ -1,0 +1,75 @@
+import type { CSSProperties } from "react";
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+
+  );
+}
+
+type PageHeroProps = {
+  style?: CSSProperties;
+};
+
+function PageHero({ style }: PageHeroProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-canvas)", width: "1440px", height: "fit-content", alignItems: "center", overflow: "hidden" }}>
+  <PageHero />
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "24px", width: "100%", padding: "0 16px 160px" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "24px", width: "100%", maxWidth: "960px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", flex: "1 1 320px", padding: "32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#1C55C2", whiteSpace: "pre-wrap" }}>You can</span>
+        <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Run Straye for any number of people, change the code, and use it commercially inside your company. Fork it and contribute back.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", flex: "1 1 320px", padding: "32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#B45309", whiteSpace: "pre-wrap" }}>You must</span>
+        <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Keep the licence and notices. If you offer a changed version to others over a network, publish your changes under AGPL-3.0 too.</p>
+      </div>
+    </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", maxWidth: "960px", padding: "32px", borderRadius: "28px", backgroundImage: "linear-gradient(180deg,#141414,#1F1F1F)", boxShadow: "0 0 0 1px #000000, inset 0 1px 0 rgba(255,255,255,0.06)" }}>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "22px", letterSpacing: "-0.03em", color: "#FFFFFF", whiteSpace: "pre-wrap" }}>Commercial licence</span>
+      <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "#B4B4BA", whiteSpace: "pre-wrap" }}>The ee folder (client workspaces, single sign-on and billing) is source available under a separate commercial licence. Email hello@straye.dev to buy one for a self-hosted install.</p>
+    </div>
+    <div style={{ display: "flex", flexDirection: "column", width: "100%", maxWidth: "960px", padding: "12px 32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04)" }}>
+      <div style={{ padding: "20px 0 12px", fontFamily: "Geist", fontWeight: "500", fontSize: "22px", letterSpacing: "-0.03em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Built with</div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "4px 16px", padding: "16px 0", borderTop: "1px solid rgba(20,20,20,0.06)", flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Paper Shaders</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Apache-2.0, Powered by Paper Shaders</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "4px 16px", padding: "16px 0", borderTop: "1px solid rgba(20,20,20,0.06)", flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Mediabunny</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>MPL-2.0, unmodified</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "4px 16px", padding: "16px 0", borderTop: "1px solid rgba(20,20,20,0.06)", flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Lucide icons</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>ISC</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "4px 16px", padding: "16px 0", borderTop: "1px solid rgba(20,20,20,0.06)", flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Hugeicons free set</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>MIT</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "4px 16px", padding: "16px 0", borderTop: "1px solid rgba(20,20,20,0.06)", flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Geist and Geist Mono</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>SIL Open Font Licence 1.1</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "4px 16px", padding: "16px 0", borderTop: "1px solid rgba(20,20,20,0.06)", flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Convex</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Apache-2.0 client, FSL backend</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "4px 16px", padding: "16px 0 20px", borderTop: "1px solid rgba(20,20,20,0.06)", flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Yjs, paper.js, Better Auth</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>MIT</span>
+      </div>
+    </div>
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px", backgroundColor: "#FFFFFF" }}>
+    <SiteFooter />
+  </div>
+</div>

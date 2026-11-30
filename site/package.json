@@ -1,0 +1,22 @@
+{
+  "name": "straye-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "export": "bun scripts/export.ts && bun scripts/instances.ts",
+    "build": "bun scripts/assemble.ts && bun scripts/build.ts",
+    "deploy": "bun run build && wrangler deploy -c wrangler.jsonc"
+  },
+  "dependencies": {
+    "@hugeicons/core-free-icons": "4.3.5",
+    "@hugeicons/react": "1.1.10",
+    "lucide-react": "0.468.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.2.0",
+    "happy-dom": "20.0.0",
+    "wrangler": "4.143.0"
+  }
+}

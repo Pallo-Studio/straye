@@ -1,0 +1,172 @@
+import type { CSSProperties } from "react";
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+
+  );
+}
+
+type CTABandProps = {
+  style?: CSSProperties;
+};
+
+function CTABand({ style }: CTABandProps) {
+  return (
+
+  );
+}
+
+type SiteNavProps = {
+  style?: CSSProperties;
+};
+
+function SiteNav({ style }: SiteNavProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-canvas)", height: "fit-content", alignItems: "center", overflow: "hidden", width: "390px" }}>
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", padding: "20px 16px 140px", backgroundImage: "linear-gradient(to bottom, #86B3FF 0%, #C9DDFF 26%, #EEF3FC 48%, #D3E3FF 72%, #F7F7F7 100%)", paddingBottom: "88px" }}>
+    <div style={{ display: "flex", justifyContent: "center", width: "100%" }}>
+      <SiteNav style={{ width: "358px", height: "52px" }} />
+    </div>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "20px", width: "100%", maxWidth: "900px", paddingTop: "56px", paddingBottom: "48px" }}>
+      <div style={{ display: "flex", alignItems: "center", height: "36px", padding: "0 16px", borderRadius: "999px", backgroundColor: "rgba(255,255,255,0.55)", boxShadow: "0 0 0 1px rgba(255,255,255,0.9)" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Self-host, free under AGPL-3.0</span>
+      </div>
+      <h1 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "44px", lineHeight: "48px", letterSpacing: "-0.06em", color: "var(--color-ink)", textAlign: "center", whiteSpace: "pre-wrap" }}>Run Straye on your own server.</h1>
+      <p style={{ maxWidth: "600px", fontFamily: "Geist", fontSize: "17px", lineHeight: "26px", letterSpacing: "-0.015em", color: "var(--color-ink-2)", textAlign: "center", whiteSpace: "pre-wrap" }}>The same editor we host, for your whole team, on hardware you control. One compose file, three containers, no seat fees.</p>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "stretch", gap: "16px", paddingTop: "12px", flexDirection: "column", width: "300px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", height: "54px", padding: "0 30px 0 26px", borderRadius: "999px", backgroundColor: "#141414", boxShadow: "0 0 0 1px #141414, 0 12px 24px -10px rgba(20,20,20,0.45), inset 0 1px 0 rgba(255,255,255,0.14)", justifyContent: "center" }}>
+          <img src="https://cdn.simpleicons.org/github/FFFFFF" style={{ width: "20px", height: "20px", objectFit: "cover" }} />
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "18px", letterSpacing: "-0.02em", color: "#FFFFFF", whiteSpace: "pre-wrap" }}>Get it on GitHub</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", height: "54px", padding: "0 28px", borderRadius: "999px", backgroundColor: "rgba(255,255,255,0.85)", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 8px 16px -8px rgba(20,20,20,0.08)", justifyContent: "center" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "18px", letterSpacing: "-0.02em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Read the guide</span>
+        </div>
+      </div>
+    </div>
+    <div style={{ display: "flex", width: "100%", maxWidth: "960px", padding: "6px", borderRadius: "22px", backgroundColor: "rgba(255,255,255,0.5)", boxShadow: "0 0 0 1px rgba(255,255,255,0.9), 0 30px 60px -30px rgba(20,40,90,0.30)" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "12px", width: "627px", padding: "24px 28px 30px", borderRadius: "28px", backgroundColor: "#141414", boxShadow: "0 0 0 1px #000000, inset 0 1px 0 rgba(255,255,255,0.06)", zoom: "0.55" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingBottom: "10px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+          <div style={{ display: "flex", gap: "7px" }}>
+            <div style={{ width: "11px", height: "11px", borderRadius: "999px", backgroundColor: "#3A3A3C" }} />
+            <div style={{ width: "11px", height: "11px", borderRadius: "999px", backgroundColor: "#3A3A3C" }} />
+            <div style={{ width: "11px", height: "11px", borderRadius: "999px", backgroundColor: "#3A3A3C" }} />
+          </div>
+          <span style={{ fontFamily: "Geist Mono", fontSize: "12px", color: "#8A8A8A", whiteSpace: "pre-wrap" }}>maya@northwind-design</span>
+          <span style={{ width: "47px" }} />
+        </div>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "22px", color: "#8A8A8A", whiteSpace: "pre-wrap" }}>$ git clone https://github.com/Pallo-Studio/straye && cd straye</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "22px", color: "#8A8A8A", whiteSpace: "pre" }}>$ cp .env.example .env # set DOMAIN and ADMIN_EMAIL</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "22px", color: "#E8E8E8", whiteSpace: "pre-wrap" }}>$ docker compose up -d</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "22px", color: "#E8E8E8", whiteSpace: "pre" }}>Container straye-convex Started</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "22px", color: "#E8E8E8", whiteSpace: "pre" }}>Container straye-app Started</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "22px", color: "#E8E8E8", whiteSpace: "pre" }}>Container straye-caddy Started</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "22px", color: "#8DB4F8", whiteSpace: "pre-wrap" }}>Straye is running at https://design.northwind.co</span>
+      </div>
+    </div>
+  </div>
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "32px", width: "100%", padding: "120px 16px 0", paddingTop: "96px" }}>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", maxWidth: "820px" }}>
+      <span style={{ fontFamily: "Geist", fontSize: "17px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>What runs on your box</span>
+      <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "38px", lineHeight: "42px", letterSpacing: "-0.055em", color: "var(--color-ink)", textAlign: "center", whiteSpace: "pre-wrap" }}>Three containers. That is all.</h2>
+    </div>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "24px", width: "100%", maxWidth: "1104px" }}>
+      <div style={{ display: "flex", flexDirection: "column", flex: "1 1 300px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)", overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "200px", backgroundImage: "radial-gradient(circle at 50% 55%, #EAF1FF 0%, #FFFFFF 75%)", borderBottom: "1px solid rgba(20,20,20,0.06)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "84px", height: "84px", borderRadius: "24px", backgroundImage: "linear-gradient(180deg,#FFFFFF,#F2F5FB)", boxShadow: "0 0 0 1px #D3E1FC, 0 0 0 8px rgba(41,111,240,0.07), 0 16px 32px -12px rgba(41,111,240,0.45)" }}>
+            <svg width="38" height="38" viewBox="0 0 22 22" fill="none" style={{ width: "38px", height: "38px" }}>
+              <rect x="1" y="1" width="14" height="14" rx="4" fill="#141414" />
+              <rect x="9" y="9" width="12" height="12" rx="4" fill="#296FF0" stroke="#FFFFFF" strokeWidth="2" />
+            </svg>
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px", padding: "24px 28px 28px" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "19px", letterSpacing: "-0.025em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>The Straye app</span>
+          <span style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "24px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>The editor and dashboard, served as static files that open instantly.</span>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", flex: "1 1 300px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)", overflow: "hidden" }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "7px", height: "200px", background: "radial-gradient(circle, rgba(20,20,20,0.07) 1px, transparent 1.4px) 0 0/16px 16px, linear-gradient(180deg,#FAFAFA,#FFFFFF)", borderBottom: "1px solid rgba(20,20,20,0.06)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "190px", height: "40px", padding: "0 14px", borderRadius: "11px", backgroundImage: "linear-gradient(180deg,#FFFFFF,#F6F7F9)", boxShadow: "0 0 0 1px rgba(20,20,20,0.08), 0 8px 16px -10px rgba(20,20,20,0.25)" }}>
+            <span style={{ fontFamily: "Geist Mono", fontSize: "11px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>documents</span>
+            <div style={{ width: "14px", height: "5px", borderRadius: "3px", backgroundColor: "#296FF0" }} />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "190px", height: "40px", padding: "0 14px", borderRadius: "11px", backgroundImage: "linear-gradient(180deg,#FFFFFF,#F6F7F9)", boxShadow: "0 0 0 1px rgba(20,20,20,0.08), 0 8px 16px -10px rgba(20,20,20,0.25)" }}>
+            <span style={{ fontFamily: "Geist Mono", fontSize: "11px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>live sync</span>
+            <div style={{ width: "14px", height: "5px", borderRadius: "3px", backgroundColor: "#296FF0" }} />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "190px", height: "40px", padding: "0 14px", borderRadius: "11px", backgroundImage: "linear-gradient(180deg,#FFFFFF,#F6F7F9)", boxShadow: "0 0 0 1px rgba(20,20,20,0.08), 0 8px 16px -10px rgba(20,20,20,0.25)" }}>
+            <span style={{ fontFamily: "Geist Mono", fontSize: "11px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>files</span>
+            <div style={{ width: "14px", height: "5px", borderRadius: "3px", backgroundColor: "#296FF0" }} />
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px", padding: "24px 28px 28px" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "19px", letterSpacing: "-0.025em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Convex backend</span>
+          <span style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "24px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Accounts, documents, live sync, files and the agent tools. SQLite by default, Postgres when you want it.</span>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", flex: "1 1 300px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)", overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "200px", backgroundImage: "radial-gradient(circle at 50% 55%, #EEF8F1 0%, #FFFFFF 75%)", borderBottom: "1px solid rgba(20,20,20,0.06)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", height: "42px", padding: "0 14px", borderRadius: "12px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.08), 0 12px 24px -10px rgba(20,20,20,0.22)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "22px", height: "22px", borderRadius: "7px", backgroundColor: "#E9F7EE" }}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" style={{ width: "12px", height: "12px" }}>
+                <rect x="5" y="11" width="14" height="10" rx="2" stroke="#15803D" strokeWidth="2.2" />
+                <path d="M8 11V8a4 4 0 018 0v3" stroke="#15803D" strokeWidth="2.2" />
+              </svg>
+            </div>
+            <span style={{ fontFamily: "Geist Mono", fontSize: "12px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>https://design.northwind.co</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px", padding: "24px 28px 28px" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "19px", letterSpacing: "-0.025em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Caddy</span>
+          <span style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "24px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>HTTPS on your own domain, with certificates renewed for you.</span>
+        </div>
+      </div>
+    </div>
+    <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink-2)", textAlign: "center", whiteSpace: "pre-wrap" }}>Optional: S3 or MinIO for files, SMTP for email, Chromium for agent screenshots and PDF exports.</span>
+  </div>
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "32px", width: "100%", padding: "160px 16px 0", paddingTop: "112px" }}>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", maxWidth: "820px" }}>
+      <span style={{ fontFamily: "Geist", fontSize: "17px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Licence</span>
+      <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "38px", lineHeight: "42px", letterSpacing: "-0.055em", color: "var(--color-ink)", textAlign: "center", whiteSpace: "pre-wrap" }}>Open source, with a fair line.</h2>
+    </div>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "24px", width: "100%", maxWidth: "1104px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "20px", flex: "1 1 340px", padding: "32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#1C55C2", whiteSpace: "pre-wrap" }}>AGPL-3.0</span>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Free for everyone</span>
+        </div>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "26px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>The editor, live sync, comments, components, prototyping, breakpoints, exports and all 54 agent tools. Use it for your whole team at no cost. If you run a changed version as a service, share your changes.</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "20px", flex: "1 1 340px", padding: "32px", borderRadius: "28px", backgroundImage: "linear-gradient(180deg,#141414,#1F1F1F)", boxShadow: "0 0 0 1px #000000, 0 16px 32px -16px rgba(20,20,20,0.35), inset 0 1px 0 rgba(255,255,255,0.06)" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#8DB4F8", whiteSpace: "pre-wrap" }}>Commercial licence</span>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "#FFFFFF", whiteSpace: "pre-wrap" }}>For agencies and companies</span>
+        </div>
+        <span style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "26px", color: "#B4B4BA", whiteSpace: "pre-wrap" }}>Client workspaces you manage, single sign-on and priority support. Same pricing as the hosted Agency plan, running on your servers.</span>
+      </div>
+    </div>
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "96px 16px 112px" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "24px", width: "100%", maxWidth: "1104px", padding: "28px 24px", borderRadius: "28px", backgroundImage: "linear-gradient(120deg,#DCE8FF,#F3F7FF)", boxShadow: "0 0 0 1px #C9DCFE" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", flex: "1 1 380px" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "28px", letterSpacing: "-0.04em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Rather not run servers?</span>
+        <span style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "26px", color: "#3F4A5C", whiteSpace: "pre-wrap" }}>Use the hosted version. Free for two editors, $12 an editor after that, and you can move to your own server any time.</span>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", height: "56px", padding: "0 28px", borderRadius: "999px", backgroundColor: "#296FF0", boxShadow: "0 11px 6px rgba(41,111,240,0.04), 0 5px 5px -2px rgba(41,111,240,0.06), 0 0 0 1px #296FF0, inset 0 4px 10px rgba(255,255,255,0.20)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "17px", letterSpacing: "-0.02em", color: "#FFFFFF", whiteSpace: "pre-wrap" }}>See pricing</span>
+      </div>
+    </div>
+  </div>
+  <CTABand style={{ width: "390px", padding: "96px 0 112px" }} />
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px", backgroundColor: "#FFFFFF" }}>
+    <SiteFooter style={{ width: "358px", padding: "48px 0 32px", gap: "40px" }} />
+  </div>
+</div>

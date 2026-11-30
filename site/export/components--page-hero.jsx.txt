@@ -1,0 +1,69 @@
+import type { CSSProperties } from "react";
+
+type LogoProps = {
+  style?: CSSProperties;
+};
+
+function Logo({ style }: LogoProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "8px", ...style }}>
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" style={{ width: "22px", height: "22px" }}>
+        <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--color-text)" />
+        <rect x="9" y="9" width="12" height="12" rx="4" fill="var(--color-accent)" stroke="var(--color-surface)" strokeWidth="2" />
+      </svg>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "17px", letterSpacing: "-0.03em", color: "var(--color-text)", lineHeight: "22px", whiteSpace: "pre-wrap" }}>Straye</span>
+    </div>
+  );
+}
+
+type SiteNavProps = {
+  style?: CSSProperties;
+};
+
+function SiteNav({ style }: SiteNavProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "1200px", height: "56px", padding: "0 8px 0 20px", borderRadius: "16px", backgroundColor: "rgba(255,255,255,0.86)", boxShadow: "0 0 0 1px #E4E4E7, 0 1px 2px rgba(35,35,35,0.04), 0 4px 12px rgba(35,35,35,0.03)", ...style }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", width: "260px", flexShrink: "0" }}>
+        <Logo />
+      </div>
+      <ul style={{ display: "flex", alignItems: "center", gap: "32px" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", letterSpacing: "-0.01em", lineHeight: "20px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Product</span>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", letterSpacing: "-0.01em", lineHeight: "20px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Agents</span>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", letterSpacing: "-0.01em", lineHeight: "20px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Pricing</span>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", letterSpacing: "-0.01em", lineHeight: "20px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Self-host</span>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", letterSpacing: "-0.01em", lineHeight: "20px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>Docs</span>
+      </ul>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "20px", width: "260px", flexShrink: "0" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", letterSpacing: "-0.01em", lineHeight: "20px", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Sign in</span>
+        <button type="button" style={{ display: "flex", alignItems: "center", height: "40px", padding: "0 18px", borderRadius: "12px", backgroundImage: "linear-gradient(180deg,#3a3a3a -30%,#1d1d1d 50%)", boxShadow: "0 0 0 1px #1d1d1d, 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.12)" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", letterSpacing: "-0.02em", lineHeight: "20px", color: "var(--color-on-inverse)", whiteSpace: "pre-wrap" }}>Start free</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type PageHeroProps = {
+  style?: CSSProperties;
+};
+
+function PageHero({ style }: PageHeroProps) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", padding: "20px 16px 88px", backgroundImage: "linear-gradient(to bottom, #86B3FF 0%, #C9DDFF 40%, #EEF3FC 72%, #F7F7F7 100%)", ...style }}>
+      <div style={{ display: "flex", justifyContent: "center", width: "100%" }}>
+        <SiteNav />
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "20px", width: "100%", maxWidth: "820px", paddingTop: "96px" }}>
+        <div style={{ display: "flex", alignItems: "center", height: "36px", padding: "0 16px", borderRadius: "999px", backgroundColor: "rgba(255,255,255,0.55)", boxShadow: "0 0 0 1px rgba(255,255,255,0.9)" }}>
+          <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Section</span>
+        </div>
+        <h1 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "68px", lineHeight: "72px", letterSpacing: "-0.06em", color: "var(--color-ink)", textAlign: "center", whiteSpace: "pre-wrap" }}>Page title</h1>
+        <p style={{ maxWidth: "600px", fontFamily: "Geist", fontSize: "19px", lineHeight: "29px", letterSpacing: "-0.015em", color: "var(--color-ink-2)", textAlign: "center", whiteSpace: "pre-wrap" }}>One line that says what this page is for.</p>
+      </div>
+    </div>
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-canvas)", width: "1440px", height: "fit-content" }}>
+  <PageHero />
+</div>

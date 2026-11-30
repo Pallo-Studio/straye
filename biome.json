@@ -8,6 +8,8 @@
       "!**/.wrangler",
       "!**/.convex",
       "!**/routeTree.gen.ts",
+      "!site/src/pages",
+      "!site/export",
       "!convex/_generated",
       "!**/.claude",
       "!**/.gstack",

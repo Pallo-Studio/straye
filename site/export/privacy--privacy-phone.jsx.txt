@@ -1,0 +1,53 @@
+import type { CSSProperties } from "react";
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+
+  );
+}
+
+type PageHeroProps = {
+  style?: CSSProperties;
+};
+
+function PageHero({ style }: PageHeroProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-canvas)", height: "fit-content", alignItems: "center", overflow: "hidden", width: "390px" }}>
+  <PageHero style={{ paddingBottom: "56px" }} />
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px 160px", paddingBottom: "96px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "30px", width: "100%", maxWidth: "760px", padding: "28px 24px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+      <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>This policy covers straye.dev and the hosted app. If you run Straye on your own server, we never see your data, and this policy does not apply to it.</p>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>What we collect</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Your name, email and password hash or passkey. The files, comments and uploads you create. Billing details, held by our payment partner, not by us. Basic usage events so we can fix bugs and see which features matter.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>How we use it</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>To run your workspace, send the emails you ask for (invites, mentions, password resets), bill your plan and keep the service secure. We never sell your data and never train models on your files.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Who else handles it</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Convex stores accounts and documents in the United States. Cloudflare stores uploads and sends email. Creem processes payments as merchant of record. Each works under a data processing agreement.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Your rights</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>{"You can export your files, correct your details or delete your account at any time from settings. Email privacy@straye.dev for anything else, and we reply within 30 days. You can also complain to the UK Information Commissioner's Office."}</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Cookies</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>One cookie keeps you signed in. We use no advertising or tracking cookies.</p>
+      </div>
+    </div>
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px", backgroundColor: "#FFFFFF" }}>
+    <SiteFooter style={{ width: "358px", padding: "48px 0 32px", gap: "40px" }} />
+  </div>
+</div>

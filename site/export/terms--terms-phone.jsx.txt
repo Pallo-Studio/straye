@@ -1,0 +1,53 @@
+import type { CSSProperties } from "react";
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+
+  );
+}
+
+type PageHeroProps = {
+  style?: CSSProperties;
+};
+
+function PageHero({ style }: PageHeroProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-canvas)", height: "fit-content", alignItems: "center", overflow: "hidden", width: "390px" }}>
+  <PageHero style={{ paddingBottom: "56px" }} />
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px 160px", paddingBottom: "96px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "30px", width: "100%", maxWidth: "760px", padding: "28px 24px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+      <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>These terms apply to the hosted version at straye.dev. Self-hosted copies are covered by the AGPL-3.0 licence or your commercial licence instead.</p>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Your account</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Keep your sign-in safe and tell us if it is compromised. Workspace admins decide who joins and what they can edit.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Your content</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>You own everything you design. You give us permission to store, process and display it only to run the service for you.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Plans and payment</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Paid plans renew each month or year until you cancel. Prices include tax where it applies. If a payment fails, the workspace stays open for 14 days, then turns read only.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Fair use</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Agent tool calls have no weekly cap on paid plans. We may slow down automated traffic that harms the service for others, and we will tell you first.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Ending the agreement</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>You can leave at any time and export your files first. These terms are governed by the law of England and Wales.</p>
+      </div>
+    </div>
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px", backgroundColor: "#FFFFFF" }}>
+    <SiteFooter style={{ width: "358px", padding: "48px 0 32px", gap: "40px" }} />
+  </div>
+</div>
