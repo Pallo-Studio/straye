@@ -25,5 +25,18 @@ bun run deploy    # build, then wrangler deploy
    A few things the export can't carry are fixed in its CSS: the phone nav and footer layout, and the plan cards'
    button styles.
 
-Routes: `/`, `/pricing`, `/self-host`, `/contact`, `/privacy`, `/terms`, `/licence`, `/changelog`, `/docs`, and
-`404.html` for anything else.
+4. `scripts/interact.ts` makes the drawn design work. The design draws its form fields as boxes with sample text, and
+   writes out only the open FAQ answer, so this turns them into the real thing in the design's own styles:
+   - FAQ items open and close (answers for the closed ones are in `FAQ_ANSWERS`);
+   - the Pricing toggle switches between yearly and monthly prices;
+   - the contact form has real fields and topic chips, and sends to `/api/contact`;
+   - hello@ and security@ are mail links, and code blocks get a copy button;
+   - the docs get a page per sidebar topic (`docs/*.md`, in sidebar order), search (Ctrl K), "On this page" links
+     and Previous/Next.
+
+The only code that runs on the server is `src/worker.ts`: `POST /api/contact` checks a message, rate-limits it per
+address, and emails it to the team from hello@straye.dev through Cloudflare Email Service. Everything else is a
+static file.
+
+Routes: `/`, `/pricing`, `/self-host`, `/contact`, `/privacy`, `/terms`, `/licence`, `/changelog`, `/docs` and
+`/docs/<topic>`, and `404.html` for anything else.

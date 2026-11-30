@@ -5,11 +5,12 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { Window } from "happy-dom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { CLIENT, type DocPage, CSS as INTERACTIVE_CSS, interact, slugify } from "./interact";
 
 const root = new URL("../", import.meta.url).pathname;
 const APP = "https://app.straye.dev";
 
-type Route = { path: string; desktop: string; phone: string; title: string; description: string };
+type Route = { path: string; desktop: string; phone: string; title: string; description: string; doc?: DocPage };
 const ROUTES: Route[] = [
   {
     path: "/",
@@ -68,13 +69,7 @@ const ROUTES: Route[] = [
     title: "Changelog | Straye",
     description: "What's new in Straye.",
   },
-  {
-    path: "/docs",
-    desktop: "docs--docs",
-    phone: "docs--phone",
-    title: "Docs | Straye",
-    description: "Get started with Straye: the canvas, agents over MCP and self-hosting.",
-  },
+
   {
     path: "/404",
     desktop: "auth-404--404",
@@ -83,6 +78,36 @@ const ROUTES: Route[] = [
     description: "That page doesn't exist.",
   },
 ];
+
+/** The docs, one page per topic (site/docs/*.md, in sidebar order): the first is /docs, the rest /docs/<slug>. */
+const DOCS: DocPage[] = readdirSync(`${root}docs`)
+  .filter((file) => file.endsWith(".md"))
+  .sort()
+  .map((file, i) => {
+    const text = readFileSync(`${root}docs/${file}`, "utf8");
+    const [, head = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text) ?? [];
+    const meta = Object.fromEntries(
+      head.split("\n").map((line) => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1).trim()]),
+    );
+    const slug = slugify(meta.title ?? file);
+    return {
+      slug,
+      path: i === 0 ? "/docs" : `/docs/${slug}`,
+      section: meta.section ?? "",
+      title: meta.title ?? "",
+      lede: meta.lede ?? "",
+      body,
+    };
+  });
+for (const doc of DOCS)
+  ROUTES.splice(ROUTES.length - 1, 0, {
+    path: doc.path,
+    desktop: "docs--docs",
+    phone: "docs--phone",
+    title: `${doc.title} | Straye docs`,
+    description: doc.lede,
+    doc,
+  });
 
 /** Where a button or nav item with this exact text goes. Text with no entry stays as designed, not a link. */
 const LINKS: Record<string, string> = {
@@ -144,16 +169,14 @@ a[data-link]:hover{opacity:.82}
 @media (max-width:1219px){.layout-desktop{display:none}.layout-phone{display:block}}`;
 
 /** Turns the element holding exactly `text` (grown to its widest wrapper that holds nothing else) into a link. */
-function link(html: string): string {
-  const window = new Window();
-  const document = window.document;
-  document.body.innerHTML = html;
+// biome-ignore lint/suspicious/noExplicitAny: happy-dom's document.
+function link(document: any) {
   const all = [...document.body.querySelectorAll("*")];
   for (const element of all) {
     const text = element.textContent?.trim() ?? "";
     const href = LINKS[text];
     if (!href || element.children.length) continue;
-    if (element.closest("a")) continue;
+    if (element.closest("a, [data-nolink], form")) continue;
     // The button or pill around the text, not just the text: the widest ancestor that holds this text alone.
     let target = element;
     while (
@@ -171,12 +194,9 @@ function link(html: string): string {
     anchor.innerHTML = target.innerHTML;
     target.replaceWith(anchor);
   }
-  const out = document.body.innerHTML;
-  window.close();
-  return out;
 }
 
-function page(route: Route, desktop: string, phone: string): string {
+function page(route: Route, body: string): string {
   const url = `https://straye.dev${route.path === "/" ? "" : route.path}`;
   return `<!doctype html>
 <html lang="en">
@@ -198,11 +218,11 @@ function page(route: Route, desktop: string, phone: string): string {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono:wght@100..900&display=swap" rel="stylesheet">
-<style>${CSS}</style>
+<style>${CSS}${INTERACTIVE_CSS}</style>
 </head>
 <body>
-<div class="layout-desktop">${desktop}</div>
-<div class="layout-phone">${phone}</div>
+${body}
+<script>${CLIENT}</script>
 </body>
 </html>
 `;
@@ -215,9 +235,16 @@ for (const name of readdirSync(dist)) rmSync(`${dist}/${name}`, { recursive: tru
 for (const route of ROUTES) {
   const render = async (slug: string) => {
     const module = (await import(`${root}src/pages/${slug}.tsx`)) as { default: () => unknown };
-    return link(renderToStaticMarkup(createElement(module.default as never)));
+    return renderToStaticMarkup(createElement(module.default as never));
   };
-  const html = page(route, await render(route.desktop), await render(route.phone));
+  // Both layouts in one document: the working parts go in first (interact.ts), then links by text.
+  const window = new Window();
+  const document = window.document;
+  document.body.innerHTML = `<div class="layout-desktop">${await render(route.desktop)}</div><div class="layout-phone">${await render(route.phone)}</div>`;
+  interact(document, { path: route.path, ...(route.doc ? { doc: route.doc, docs: DOCS } : {}) });
+  link(document);
+  const html = page(route, document.body.innerHTML);
+  window.close();
   // pricing.html rather than pricing/index.html: Workers Static Assets serves it at /pricing with no redirect.
   const out = route.path === "/" ? `${dist}/index.html` : `${dist}${route.path}.html`;
   mkdirSync(out.slice(0, out.lastIndexOf("/")), { recursive: true });
