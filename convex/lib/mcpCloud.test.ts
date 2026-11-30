@@ -61,6 +61,36 @@ describe("a cloud tool call's docs", () => {
 });
 
 describe("which files run in the Node action", () => {
+  it("checks the file a call resolves to, however it was named, before reading any doc", async () => {
+    const { callToolHere, NEEDS_NODE } = await import("./mcpCloud");
+    const asked: unknown[] = [];
+    const docReads: string[] = [];
+    const ctx = {
+      async runQuery(fn: unknown, args: Record<string, unknown>) {
+        const name = getFunctionName(fn as never);
+        if (name === "mcp:file") {
+          asked.push(args.fileId ?? null);
+          return { id: "bigfile", name: "Big", url: "https://app.test/file/bigfile" };
+        }
+        if (name === "mcpLocal:largestDoc") return 3 * 1024 * 1024;
+        if (name.startsWith("docStore:")) docReads.push(name);
+        throw new Error(`unexpected ${name}`);
+      },
+      async runMutation(fn: unknown) {
+        throw new Error(`unexpected ${getFunctionName(fn as never)}`);
+      },
+    } as unknown as ActionCtx;
+    const identity = { kind: "key", keyId: "key", keyName: "Test", clientName: null, userId: "u", userName: "U" };
+    const run = (args: Record<string, unknown>) =>
+      callToolHere(ctx, { hash: "hash", identity, name: "find_nodes", args, deadline: Date.now() + 60_000 });
+    // By id, by URL, and with none (the file the key's owner has open): each resolves to the big file.
+    expect(await run({ fileId: "bigfile", textValue: "x" })).toBe(NEEDS_NODE);
+    expect(await run({ fileId: "https://app.test/file/bigfile", textValue: "x" })).toBe(NEEDS_NODE);
+    expect(await run({ fileId: "", textValue: "x" })).toBe(NEEDS_NODE);
+    expect(asked).toEqual(["bigfile", "https://app.test/file/bigfile", null]);
+    expect(docReads).toEqual([]);
+  });
+
   it("measures a file by its largest stored doc", async () => {
     const t = setup();
     const fileId = await t.run(async (ctx) => {

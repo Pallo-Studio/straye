@@ -3,7 +3,7 @@ import { ConvexError } from "convex/values";
 import { KeyRefused } from "../../src/lib/server/mcp/convex";
 import { hostDocOp } from "../../src/lib/server/mcp/doc-host";
 import { errorResult, ToolError, type ToolResult } from "../../src/lib/server/mcp/results";
-import { callTool, type ToolHost } from "../../src/lib/server/mcp/tools";
+import { callTool, type McpOp, type ToolHost } from "../../src/lib/server/mcp/tools";
 import { NO_RENDERER } from "../../src/lib/server/render/page";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -68,7 +68,17 @@ function cloudHost(ctx: ActionCtx, hash: string): ToolHost {
   const io = hostIO(ctx, hash, "cloud");
   const fileIdOf = (fileId: string) => fileId as Id<"files">;
   return {
-    op: (op, args) => mcpOp(ctx, op, args),
+    async op<T>(op: McpOp, args: Record<string, unknown>): Promise<T> {
+      const answer = await mcpOp<T>(ctx, op, args);
+      // Every tool resolves its file here first (a URL, a path, or none for the one the person has open), before it
+      // reads any doc: a file too big to open in this runtime stops the call, which then runs in the Node action.
+      if (op === "file") {
+        const { id } = answer as { id: string };
+        if ((await ctx.runQuery(internal.mcpLocal.largestDoc, { fileId: id })) > LARGEST_DOC_HERE)
+          throw new ToolError(TOO_BIG_HERE);
+      }
+      return answer;
+    },
     docOp: hostDocOp(io),
     storeImage: (fileId, _keyId, dataUrl) => asTool(() => io.storeImage(fileId, dataUrl)),
     storeAsset: (fileId, keyId, bytes, contentType) =>
@@ -91,16 +101,20 @@ function cloudHost(ctx: ActionCtx, hash: string): ToolHost {
   };
 }
 
-const needsRenderer = (result: ToolResult) =>
-  result.isError === true && result.content.some((block) => block.type === "text" && block.text === NO_RENDERER);
+/** The refusal that hands a call on a file too big for this runtime to the Node action; agents never see it. */
+const TOO_BIG_HERE = "This file is too big to open here.";
+
+/** A result (or error) that means the call has to run in the Node action instead. */
+const NODE_ANSWERS = new Set([NO_RENDERER, TOO_BIG_HERE]);
+const needsNode = (result: ToolResult) =>
+  result.isError === true &&
+  result.content.some((block) => block.type === "text" && NODE_ANSWERS.has(block.text ?? ""));
 
 /** Runs one tool call here, or answers NEEDS_NODE for a tool that draws. Errors come back as the agent reads them. */
 export async function callToolHere(
   ctx: ActionCtx,
   input: { hash: string; identity: unknown; name: string; args: Record<string, unknown>; deadline: number },
 ): Promise<ToolResult | typeof NEEDS_NODE> {
-  const fileId = typeof input.args.fileId === "string" ? input.args.fileId : null;
-  if (fileId && (await ctx.runQuery(internal.mcpLocal.largestDoc, { fileId })) > LARGEST_DOC_HERE) return NEEDS_NODE;
   const host = cloudHost(ctx, input.hash);
   try {
     const result = await callTool(
@@ -108,9 +122,9 @@ export async function callToolHere(
       input.name,
       input.args,
     );
-    return needsRenderer(result) ? NEEDS_NODE : result;
+    return needsNode(result) ? NEEDS_NODE : result;
   } catch (error) {
-    if (error instanceof ToolError && error.message === NO_RENDERER) return NEEDS_NODE;
+    if (error instanceof ToolError && NODE_ANSWERS.has(error.message)) return NEEDS_NODE;
     if (error instanceof ToolError || error instanceof KeyRefused) return errorResult(error.message);
     console.error("MCP tool failed", input.name, error);
     return errorResult(`${input.name} failed: ${error instanceof Error ? error.message : String(error)}`);
