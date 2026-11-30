@@ -465,7 +465,33 @@ function docs(doc: Doc, page: DocPage, pages: DocPage[]) {
   }
 }
 
+// ---- Brand ---------------------------------------------------------------------------------------------------------
+
+/** Straye's mark (src/components/icons.tsx Mark): the canvas design still has a placeholder drawn as two squares. */
+const MARK_POINTS =
+  "209.76 175.27 110.86 175.27 62.06 55.94 179.25 0 472.83 .05 389.96 91.7 258.48 91.74 210.66 174.34 211.38 174.86 216.71 176.07 430.65 259.53 123.58 360.56 0 224.09 168.26 264.55 209.68 175.71 209.76 175.27";
+
+function brand(doc: Doc) {
+  for (const svg of doc.querySelectorAll("svg")) {
+    // The placeholder: a dark rounded square with an accent one over its corner.
+    const rects = svg.querySelectorAll("rect");
+    if (rects.length !== 2 || !/var\(--color-accent\)/.test(rects[1].getAttribute("fill") ?? "")) continue;
+    const size = svg.getAttribute("width") ?? "22";
+    const mark = doc.createElement("svg");
+    mark.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    mark.setAttribute("width", size);
+    mark.setAttribute("height", size);
+    mark.setAttribute("viewBox", "-8 -64 488.83 488.83");
+    mark.setAttribute("fill", "var(--color-text)");
+    mark.setAttribute("aria-hidden", "true");
+    mark.setAttribute("style", `width:${size}px;height:${size}px;flex-shrink:0`);
+    mark.innerHTML = `<polygon points="${MARK_POINTS}"></polygon>`;
+    svg.replaceWith(mark);
+  }
+}
+
 export function interact(doc: Doc, route: { path: string; doc?: DocPage; docs?: DocPage[] }) {
+  brand(doc);
   if (route.doc && route.docs) docs(doc, route.doc, route.docs);
   faq(doc);
   billing(doc);

@@ -1,7 +1,7 @@
 // Renders the page modules (site/src/pages, from assemble.ts) to static HTML in site/dist, one folder per route.
 // Each page holds both of its artboards, desktop and phone, and CSS shows the one that fits the screen. Buttons and
 // nav items become links by their text (LINKS). Run: bun site/scripts/build.ts
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -196,8 +196,13 @@ function link(document: any) {
   }
 }
 
+/** A route's social card: public/og/<slug>.png, made by scripts/og.mjs from og.json. */
+const ogSlug = (path: string) => (path === "/" ? "home" : path.slice(1).replace(/\//g, "-"));
+
 function page(route: Route, body: string): string {
   const url = `https://straye.dev${route.path === "/" ? "" : route.path}`;
+  const card = existsSync(`${root}public/og/${ogSlug(route.path)}.png`) ? ogSlug(route.path) : "home";
+  const image = `https://straye.dev/og/${card}.png`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -211,7 +216,18 @@ function page(route: Route, body: string): string {
 <meta property="og:title" content="${route.title}">
 <meta property="og:description" content="${route.description}">
 <meta property="og:url" content="${url}">
-<meta name="twitter:card" content="summary">
+<meta property="og:locale" content="en_GB">
+<meta property="og:image" content="${image}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${route.title}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${route.title}">
+<meta name="twitter:description" content="${route.description}">
+<meta name="twitter:image" content="${image}">
+<meta name="twitter:image:alt" content="${route.title}">
+<meta name="theme-color" content="#296FF0">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -251,6 +267,22 @@ for (const route of ROUTES) {
   writeFileSync(out, html);
   console.log(`${route.path} -> ${out.slice(root.length)} (${Math.round(html.length / 1024)} KB)`);
 }
+// The pages' titles and descriptions, for the social card renderer (scripts/og.mjs).
+writeFileSync(
+  `${root}og.json`,
+  `${JSON.stringify(
+    ROUTES.filter((r) => r.path !== "/404").map((r) => ({
+      slug: ogSlug(r.path),
+      title: r.path === "/" ? "The open-source Paper alternative" : r.title.replace(/ \| Straye( docs)?$/, ""),
+      eyebrow: r.doc ? `Docs · ${r.doc.section}` : "",
+      description: r.description,
+    })),
+    null,
+    2,
+  )}\n`,
+);
+// Site-only files (the social cards): public/ as it is.
+cpSync(`${root}public`, dist, { recursive: true });
 for (const file of ["favicon.svg", "favicon-32.png", "apple-touch-icon.png"])
   copyFileSync(`${root}../public/${file}`, `${dist}/${file}`);
 writeFileSync(`${dist}/robots.txt`, "User-agent: *\nAllow: /\nSitemap: https://straye.dev/sitemap.xml\n");
