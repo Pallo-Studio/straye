@@ -61,3 +61,30 @@ ijpwz80yjtgl Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Do
 3wm528axo418 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
 ## uz186joxd7by
 uz186joxd7by;ijpwz80yjtgl Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Changelog","What's new in Straye","Every release, newest first. Self-hosters get each one with a single pull."]
+uz186joxd7by;3wm528axo418 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## ze0x3rlgj5r9
+dx4bzlblvlsm Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+z77c7f0kjkl9 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## k22amodvi3pl
+k22amodvi3pl;dx4bzlblvlsm Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+k22amodvi3pl;z77c7f0kjkl9 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## 336n7r137klb
+uftwoytxr6po Logo :: ["Straye"]
+y0byijm0hf45 Button / Primary :: ["Sign in with a passkey"]
+## js0yor2fwo5r
+2e7pmoy5ed1t Logo :: ["Straye"]
+qwmpbl6mmzqh CTA / Black :: ["Back to home"]
+a07284e0sp4p CTA / White :: ["Read the docs"]
+## tmap5m40z2tg
+nlkxu2hjack8 Logo :: ["Straye"]
+j8yoqizd8skt Button / Primary :: ["Sign up with a passkey"]
+## 2d6ug0x4kwv3
+2d6ug0x4kwv3;uftwoytxr6po Logo :: ["Straye"]
+2d6ug0x4kwv3;y0byijm0hf45 Button / Primary :: ["Sign in with a passkey"]
+## 7jamn1w52tvt
+7jamn1w52tvt;nlkxu2hjack8 Logo :: ["Straye"]
+7jamn1w52tvt;j8yoqizd8skt Button / Primary :: ["Sign up with a passkey"]
+## b286lfusbdr8
+b286lfusbdr8;2e7pmoy5ed1t Logo :: ["Straye"]
+b286lfusbdr8;qwmpbl6mmzqh CTA / Black :: ["Back to home"]
+b286lfusbdr8;a07284e0sp4p CTA / White :: ["Read the docs"]
