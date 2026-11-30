@@ -1,0 +1,13 @@
+{
+  // Straye's marketing site on straye.dev: the static pages site/scripts/build.ts writes to dist/, served by Workers
+  // Static Assets with no Worker code. A path with no page gets the designed 404.
+  "name": "straye-site",
+  "compatibility_date": "2026-09-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "drop-trailing-slash"
+  },
+  "workers_dev": false,
+  "routes": [{ "pattern": "straye.dev", "custom_domain": true }, { "pattern": "www.straye.dev", "custom_domain": true }]
+}

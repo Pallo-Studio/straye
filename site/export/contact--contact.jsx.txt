@@ -1,0 +1,93 @@
+import type { CSSProperties } from "react";
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+
+  );
+}
+
+type PageHeroProps = {
+  style?: CSSProperties;
+};
+
+function PageHero({ style }: PageHeroProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-canvas)", width: "1440px", height: "fit-content", alignItems: "center", overflow: "hidden" }}>
+  <PageHero />
+  <div style={{ display: "flex", flexWrap: "wrap", gap: "24px", width: "100%", maxWidth: "1104px", padding: "0 16px 160px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "18px", flex: "1 1 420px", padding: "36px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Send us a message</span>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "7px", flex: "1 1 200px" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Name</span>
+          <div style={{ display: "flex", alignItems: "center", height: "46px", padding: "0 14px", borderRadius: "12px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.08), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04)" }}>
+            <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Maya Chen</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "7px", flex: "1 1 200px" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Work email</span>
+          <div style={{ display: "flex", alignItems: "center", height: "46px", padding: "0 14px", borderRadius: "12px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px #296FF0, 0 0 0 4px #EAF1FE" }}>
+            <span style={{ fontFamily: "Geist", fontSize: "15px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>maya@northwind.co</span>
+          </div>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>What is it about?</span>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <span style={{ display: "flex", alignItems: "center", height: "38px", padding: "0 16px", borderRadius: "999px", backgroundColor: "#141414", fontFamily: "Geist", fontWeight: "500", fontSize: "14px", color: "#FFFFFF" }}>
+            <span style={{ whiteSpace: "pre-wrap", display: "block" }}>Agency plan</span>
+          </span>
+          <span style={{ display: "flex", alignItems: "center", height: "38px", padding: "0 16px", borderRadius: "999px", boxShadow: "0 0 0 1px rgba(20,20,20,0.1)", fontFamily: "Geist", fontSize: "14px", color: "var(--color-ink)" }}>
+            <span style={{ whiteSpace: "pre-wrap", display: "block" }}>Self-hosting</span>
+          </span>
+          <span style={{ display: "flex", alignItems: "center", height: "38px", padding: "0 16px", borderRadius: "999px", boxShadow: "0 0 0 1px rgba(20,20,20,0.1)", fontFamily: "Geist", fontSize: "14px", color: "var(--color-ink)" }}>
+            <span style={{ whiteSpace: "pre-wrap", display: "block" }}>Billing</span>
+          </span>
+          <span style={{ display: "flex", alignItems: "center", height: "38px", padding: "0 16px", borderRadius: "999px", boxShadow: "0 0 0 1px rgba(20,20,20,0.1)", fontFamily: "Geist", fontSize: "14px", color: "var(--color-ink)" }}>
+            <span style={{ whiteSpace: "pre-wrap", display: "block" }}>Something else</span>
+          </span>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Message</span>
+        <div style={{ display: "flex", height: "140px", padding: "13px 14px", borderRadius: "12px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.08), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04)" }}>
+          <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "23px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>We run design for twelve clients and want each in its own workspace. Can we try the Agency plan for a month?</span>
+        </div>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "16px", flexWrap: "wrap", paddingTop: "4px" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "13px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>We only use your details to reply.</span>
+        <div style={{ display: "flex", alignItems: "center", height: "52px", padding: "0 28px", borderRadius: "999px", backgroundColor: "#296FF0", boxShadow: "0 11px 6px rgba(41,111,240,0.04), 0 5px 5px -2px rgba(41,111,240,0.06), 0 0 0 1px #296FF0, inset 0 4px 10px rgba(255,255,255,0.20)" }}>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "16px", color: "#FFFFFF", whiteSpace: "pre-wrap" }}>Send message</span>
+        </div>
+      </div>
+    </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px", flex: "1 1 300px", maxWidth: "400px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px", padding: "26px 28px", borderRadius: "24px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "17px", letterSpacing: "-0.02em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Sales and agencies</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "22px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Plans, invoices, client workspaces.</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", color: "#1C55C2", paddingTop: "4px", whiteSpace: "pre-wrap" }}>hello@straye.dev</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px", padding: "26px 28px", borderRadius: "24px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "17px", letterSpacing: "-0.02em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Help with self-hosting</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "22px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Ask in GitHub Discussions, where the whole community can help.</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", color: "#1C55C2", paddingTop: "4px", whiteSpace: "pre-wrap" }}>github.com/Pallo-Studio/straye</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px", padding: "26px 28px", borderRadius: "24px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "17px", letterSpacing: "-0.02em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Report a security issue</span>
+        <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "22px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Please email us privately before posting anything public.</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", color: "#1C55C2", paddingTop: "4px", whiteSpace: "pre-wrap" }}>security@straye.dev</span>
+      </div>
+    </div>
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px", backgroundColor: "#FFFFFF" }}>
+    <SiteFooter />
+  </div>
+</div>

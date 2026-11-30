@@ -1,0 +1,50 @@
+import { Check } from "lucide-react";
+import type { CSSProperties } from "react";
+
+type PlanCardProps = {
+  style?: CSSProperties;
+};
+
+function PlanCard({ style }: PlanCardProps) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "22px", width: "100%", padding: "30px", borderRadius: "28px", backgroundColor: "var(--color-surface)", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)", ...style }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "19px", letterSpacing: "-0.02em", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Pro</span>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", lineHeight: "20px", color: "var(--color-text-2)", whiteSpace: "pre-wrap" }}>For teams shipping with agents every day.</span>
+      </div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: "6px" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "56px", lineHeight: "56px", letterSpacing: "-0.055em", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>$12</span>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", lineHeight: "20px", color: "var(--color-text-2)", paddingBottom: "4px", whiteSpace: "pre-wrap" }}>per editor a month</span>
+      </div>
+      <button type="button" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "48px", borderRadius: "999px", backgroundColor: "var(--color-accent)", boxShadow: "0 0 0 1px var(--color-accent-hover), 0 1px 2px rgba(31,95,214,0.40), inset 0 1px 0 rgba(255,255,255,0.14)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "16px", letterSpacing: "-0.02em", color: "var(--color-on-accent)", whiteSpace: "pre-wrap" }}>Get Pro</span>
+      </button>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px", paddingTop: "18px", borderTop: "1px solid #F0F0F0" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <Check size={16} color="var(--color-accent)" />
+          <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "20px", letterSpacing: "-0.01em", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Unlimited files and viewers</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <Check size={16} color="var(--color-accent)" />
+          <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "20px", letterSpacing: "-0.01em", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Agents over MCP, no weekly cap</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <Check size={16} color="var(--color-accent)" />
+          <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "20px", letterSpacing: "-0.01em", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Team libraries and fonts</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <Check size={16} color="var(--color-accent)" />
+          <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "20px", letterSpacing: "-0.01em", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>Video export and full history</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <Check size={16} color="var(--color-accent)" />
+          <span style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "20px", letterSpacing: "-0.01em", color: "var(--color-text)", whiteSpace: "pre-wrap" }}>50 GB storage per editor</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-page)", width: "480px", height: "fit-content", alignItems: "center", padding: "40px" }}>
+  <PlanCard />
+</div>

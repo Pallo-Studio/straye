@@ -1,0 +1,86 @@
+import type { CSSProperties } from "react";
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+
+  );
+}
+
+type SiteNavProps = {
+  style?: CSSProperties;
+};
+
+function SiteNav({ style }: SiteNavProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "#F7F7F7", height: "fit-content", alignItems: "center", width: "390px" }}>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "20px 16px 0", backgroundImage: "linear-gradient(180deg,#C9DDFF 0%,#EEF3FC 60%,#F7F7F7 100%)", height: "fit-content", paddingBottom: "24px" }}>
+    <SiteNav style={{ width: "358px", height: "52px" }} />
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", gap: "28px", width: "100%", padding: "16px 16px 160px", flexDirection: "column", paddingBottom: "96px" }}>
+    <aside style={{ display: "flex", flexDirection: "column", gap: "28px", width: "100%", flexShrink: "0", paddingTop: "0px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", height: "40px", padding: "0 14px", borderRadius: "12px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04)" }}>
+        <span style={{ fontFamily: "Geist", fontSize: "14px", color: "#8A8A8A", flex: "1", whiteSpace: "pre-wrap" }}>Search docs</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "12px", color: "#8A8A8A", padding: "2px 6px", borderRadius: "6px", backgroundColor: "#F2F2F2", whiteSpace: "pre-wrap" }}>Ctrl K</span>
+      </div>
+    </aside>
+    <article style={{ display: "flex", flexDirection: "column", gap: "22px", width: "100%", maxWidth: "700px", flex: "1 1 auto" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", paddingBottom: "8px" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Self-host</span>
+        <h1 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "38px", lineHeight: "42px", letterSpacing: "-0.05em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Install with Docker</h1>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Run Straye on your own server in about ten minutes. You get every feature of the hosted plan, with no seat or agent limits.</p>
+      </div>
+      <div style={{ display: "flex", gap: "14px", padding: "18px 20px", borderRadius: "18px", backgroundColor: "#E6EEFD", boxShadow: "0 0 0 1px rgba(41,111,240,0.14)" }}>
+        <p style={{ fontFamily: "Geist", fontSize: "15px", lineHeight: "24px", color: "#1C3F80", whiteSpace: "pre-wrap" }}><span style={{ fontWeight: "500" }}>Before you start.</span>{" You need Docker with Compose, a machine with 2 GB of memory, and a domain pointing at it if other people will use it."}</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "26px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>1. Get the code</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Clone the repository. It holds the app, the Convex backend and the Compose file.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", padding: "20px 22px", borderRadius: "18px", backgroundImage: "linear-gradient(180deg,#141414,#1C1C1C)", boxShadow: "0 0 0 1px #000000, inset 0 1px 0 rgba(255,255,255,0.06)" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", lineHeight: "24px", color: "#E8E8EA", whiteSpace: "pre-wrap" }}>git clone https://github.com/Pallo-Studio/straye</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "26px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>2. Configure</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Copy the example file and set your site address and a secret. Leave email unset to print sign-in links to the log while you test.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", padding: "20px 22px", borderRadius: "18px", backgroundImage: "linear-gradient(180deg,#141414,#1C1C1C)", boxShadow: "0 0 0 1px #000000, inset 0 1px 0 rgba(255,255,255,0.06)" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", lineHeight: "24px", color: "#E8E8EA", whiteSpace: "pre-wrap" }}>cd straye<br />cp .env.example .env<br /># SITE_URL=https://design.example.com<br /># BETTER_AUTH_SECRET=$(openssl rand -base64 32)</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "26px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>3. Start it</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Compose starts the app and the Convex backend. Open your address and create the first account, which becomes the admin.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", padding: "20px 22px", borderRadius: "18px", backgroundImage: "linear-gradient(180deg,#141414,#1C1C1C)", boxShadow: "0 0 0 1px #000000, inset 0 1px 0 rgba(255,255,255,0.06)" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "14px", lineHeight: "24px", color: "#E8E8EA", whiteSpace: "pre" }}>docker compose up -d</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <h2 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "26px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>4. Connect an agent</h2>
+        <p style={{ fontFamily: "Geist", fontSize: "17px", lineHeight: "28px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Add your server to Claude Code. It opens a browser to sign in with your Straye account the first time.</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", padding: "20px 22px", borderRadius: "18px", backgroundImage: "linear-gradient(180deg,#141414,#1C1C1C)", boxShadow: "0 0 0 1px #000000, inset 0 1px 0 rgba(255,255,255,0.06)" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", lineHeight: "24px", color: "#E8E8EA", whiteSpace: "pre-wrap" }}>claude mcp add straye --transport http https://design.example.com/mcp</span>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", paddingTop: "24px", borderTop: "1px solid rgba(20,20,20,0.08)" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "4px", flex: "1 1 240px", padding: "18px 20px", borderRadius: "18px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04)" }}>
+          <span style={{ fontFamily: "Geist", fontSize: "13px", color: "#8A8A8A", whiteSpace: "pre-wrap" }}>Previous</span>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Plans and limits</span>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px", flex: "1 1 240px", padding: "18px 20px", borderRadius: "18px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 1px 1px -0.5px rgba(20,20,20,0.04)" }}>
+          <span style={{ fontFamily: "Geist", fontSize: "13px", color: "#8A8A8A", whiteSpace: "pre-wrap" }}>Next</span>
+          <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "16px", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Environment variables</span>
+        </div>
+      </div>
+    </article>
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px", backgroundColor: "#FFFFFF" }}>
+    <SiteFooter style={{ width: "358px", padding: "48px 0 32px", gap: "40px" }} />
+  </div>
+</div>

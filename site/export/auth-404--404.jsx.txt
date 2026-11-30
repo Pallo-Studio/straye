@@ -1,0 +1,54 @@
+import type { CSSProperties } from "react";
+
+type CTAWhiteProps = {
+  style?: CSSProperties;
+};
+
+function CTAWhite({ style }: CTAWhiteProps) {
+  return (
+
+  );
+}
+
+type CTABlackProps = {
+  style?: CSSProperties;
+};
+
+function CTABlack({ style }: CTABlackProps) {
+  return (
+
+  );
+}
+
+type LogoProps = {
+  style?: CSSProperties;
+};
+
+function Logo({ style }: LogoProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "#F7F7F7", width: "1440px", height: "900px", alignItems: "center", justifyContent: "space-between", padding: "36px 16px 32px", backgroundImage: "linear-gradient(180deg, #86B3FF 0%, #C9DDFF 38%, #EEF3FC 72%, #F7F7F7 100%)" }}>
+  <Logo />
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "28px", width: "100%", maxWidth: "640px" }}>
+    <div style={{ display: "flex", position: "relative", padding: "4px 20px", border: "1.5px solid #296FF0", backgroundColor: "rgba(41,111,240,0.06)" }}>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "168px", lineHeight: "168px", letterSpacing: "-0.07em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>404</span>
+      <div style={{ position: "absolute", left: "-5px", top: "-5px", width: "9px", height: "9px", backgroundColor: "#FFFFFF", border: "1.5px solid #296FF0" }} />
+      <div style={{ position: "absolute", right: "-5px", top: "-5px", width: "9px", height: "9px", backgroundColor: "#FFFFFF", border: "1.5px solid #296FF0" }} />
+      <div style={{ position: "absolute", left: "-5px", bottom: "-5px", width: "9px", height: "9px", backgroundColor: "#FFFFFF", border: "1.5px solid #296FF0" }} />
+      <div style={{ position: "absolute", right: "-5px", bottom: "-5px", width: "9px", height: "9px", backgroundColor: "#FFFFFF", border: "1.5px solid #296FF0" }} />
+      <div style={{ position: "absolute", left: "50%", bottom: "-30px", padding: "3px 8px", borderRadius: "6px", backgroundColor: "#296FF0", transform: "translateX(-50%)", fontFamily: "Geist Mono", fontSize: "12px", color: "#FFFFFF", whiteSpace: "pre-wrap" }}>0 × 0</div>
+    </div>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px", paddingTop: "24px" }}>
+      <h1 style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "40px", lineHeight: "44px", letterSpacing: "-0.05em", color: "var(--color-ink)", textAlign: "center", whiteSpace: "pre-wrap" }}>This frame is empty</h1>
+      <p style={{ fontFamily: "Geist", fontSize: "18px", lineHeight: "28px", color: "var(--color-ink-2)", textAlign: "center", whiteSpace: "pre-wrap" }}>The page you wanted moved or never existed. Try the home page or the docs.</p>
+    </div>
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "12px" }}>
+      <CTABlack />
+      <CTAWhite />
+    </div>
+  </div>
+  <p style={{ fontFamily: "Geist", fontSize: "13px", lineHeight: "20px", color: "#8A8A8A", textAlign: "center", whiteSpace: "pre-wrap" }}>Error 404. Made by Pallo Studio.</p>
+</div>

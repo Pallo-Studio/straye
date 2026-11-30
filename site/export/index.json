@@ -1,0 +1,263 @@
+[
+  {
+    "page": "components",
+    "pageId": "eqcy1icseyrb",
+    "id": "huz8ri5ksf21",
+    "name": "Brand + buttons",
+    "width": 960,
+    "file": "components--brand-buttons.jsx.txt",
+    "bytes": 4099
+  },
+  {
+    "page": "components",
+    "pageId": "eqcy1icseyrb",
+    "id": "a2l7zdjmqrme",
+    "name": "Nav",
+    "width": 1440,
+    "file": "components--nav.jsx.txt",
+    "bytes": 3414
+  },
+  {
+    "page": "components",
+    "pageId": "eqcy1icseyrb",
+    "id": "2mvvev08x52n",
+    "name": "Plan card",
+    "width": 480,
+    "file": "components--plan-card.jsx.txt",
+    "bytes": 4053
+  },
+  {
+    "page": "components",
+    "pageId": "eqcy1icseyrb",
+    "id": "q175dssv0po6",
+    "name": "Footer",
+    "width": 1440,
+    "file": "components--footer.jsx.txt",
+    "bytes": 4704
+  },
+  {
+    "page": "components",
+    "pageId": "eqcy1icseyrb",
+    "id": "5su17v8zj3ar",
+    "name": "Page hero",
+    "width": 1440,
+    "file": "components--page-hero.jsx.txt",
+    "bytes": 4837
+  },
+  {
+    "page": "home",
+    "pageId": "k00hy360yqke",
+    "id": "6p8iumwlzj6h",
+    "name": "Home",
+    "width": 1440,
+    "file": "home--home.jsx.txt",
+    "bytes": 96677
+  },
+  {
+    "page": "home",
+    "pageId": "k00hy360yqke",
+    "id": "3oou1wwlgyvd",
+    "name": "Home, phone",
+    "width": 390,
+    "file": "home--home-phone.jsx.txt",
+    "bytes": 71334
+  },
+  {
+    "page": "pricing",
+    "pageId": "rbh8t31qzzra",
+    "id": "nyginqlq9btw",
+    "name": "Pricing",
+    "width": 1440,
+    "file": "pricing--pricing.jsx.txt",
+    "bytes": 23014
+  },
+  {
+    "page": "pricing",
+    "pageId": "rbh8t31qzzra",
+    "id": "64j1kc0eookx",
+    "name": "Pricing, phone",
+    "width": 390,
+    "file": "pricing--pricing-phone.jsx.txt",
+    "bytes": 23246
+  },
+  {
+    "page": "self-host",
+    "pageId": "fp1svdkxuqj0",
+    "id": "mqtg9epekoht",
+    "name": "Self-host",
+    "width": 1440,
+    "file": "self-host--self-host.jsx.txt",
+    "bytes": 17987
+  },
+  {
+    "page": "self-host",
+    "pageId": "fp1svdkxuqj0",
+    "id": "hyjh878enq3r",
+    "name": "Self-host, phone",
+    "width": 390,
+    "file": "self-host--self-host-phone.jsx.txt",
+    "bytes": 18315
+  },
+  {
+    "page": "contact",
+    "pageId": "87x0ya26iatn",
+    "id": "5qw032l7xk2d",
+    "name": "Contact",
+    "width": 1440,
+    "file": "contact--contact.jsx.txt",
+    "bytes": 8418
+  },
+  {
+    "page": "contact",
+    "pageId": "87x0ya26iatn",
+    "id": "992t58p1qc37",
+    "name": "Contact, phone",
+    "width": 390,
+    "file": "contact--contact-phone.jsx.txt",
+    "bytes": 8538
+  },
+  {
+    "page": "privacy",
+    "pageId": "icb4qvj249tk",
+    "id": "z2ojzoell1on",
+    "name": "Privacy",
+    "width": 1440,
+    "file": "privacy--privacy.jsx.txt",
+    "bytes": 4308
+  },
+  {
+    "page": "privacy",
+    "pageId": "icb4qvj249tk",
+    "id": "ntffuofaos3x",
+    "name": "Privacy, phone",
+    "width": 390,
+    "file": "privacy--privacy-phone.jsx.txt",
+    "bytes": 4433
+  },
+  {
+    "page": "terms",
+    "pageId": "rb0xit5tu27r",
+    "id": "5vas6a7x55y3",
+    "name": "Terms",
+    "width": 1440,
+    "file": "terms--terms.jsx.txt",
+    "bytes": 4051
+  },
+  {
+    "page": "terms",
+    "pageId": "rb0xit5tu27r",
+    "id": "nfbpnnfqtwai",
+    "name": "Terms, phone",
+    "width": 390,
+    "file": "terms--terms-phone.jsx.txt",
+    "bytes": 4176
+  },
+  {
+    "page": "licence",
+    "pageId": "hl38yeehmy02",
+    "id": "zrk0xiq7iz3k",
+    "name": "Licence",
+    "width": 1440,
+    "file": "licence--licence.jsx.txt",
+    "bytes": 6765
+  },
+  {
+    "page": "licence",
+    "pageId": "hl38yeehmy02",
+    "id": "bly0j5l7v35f",
+    "name": "Phone",
+    "width": 390,
+    "file": "licence--phone.jsx.txt",
+    "bytes": 6884
+  },
+  {
+    "page": "changelog",
+    "pageId": "1qa5r1pwpa0i",
+    "id": "a18ke7we10k1",
+    "name": "Changelog",
+    "width": 1440,
+    "file": "changelog--changelog.jsx.txt",
+    "bytes": 6208
+  },
+  {
+    "page": "changelog",
+    "pageId": "1qa5r1pwpa0i",
+    "id": "uz186joxd7by",
+    "name": "Phone",
+    "width": 390,
+    "file": "changelog--phone.jsx.txt",
+    "bytes": 6360
+  },
+  {
+    "page": "docs",
+    "pageId": "07wb9n4i0trp",
+    "id": "ze0x3rlgj5r9",
+    "name": "Docs",
+    "width": 1440,
+    "file": "docs--docs.jsx.txt",
+    "bytes": 11665
+  },
+  {
+    "page": "docs",
+    "pageId": "07wb9n4i0trp",
+    "id": "k22amodvi3pl",
+    "name": "Phone",
+    "width": 390,
+    "file": "docs--phone.jsx.txt",
+    "bytes": 8378
+  },
+  {
+    "page": "auth-404",
+    "pageId": "ptii9e6nndnc",
+    "id": "336n7r137klb",
+    "name": "Sign in",
+    "width": 1440,
+    "file": "auth-404--sign-in.jsx.txt",
+    "bytes": 4793
+  },
+  {
+    "page": "auth-404",
+    "pageId": "ptii9e6nndnc",
+    "id": "js0yor2fwo5r",
+    "name": "404",
+    "width": 1440,
+    "file": "auth-404--404.jsx.txt",
+    "bytes": 3029
+  },
+  {
+    "page": "auth-404",
+    "pageId": "ptii9e6nndnc",
+    "id": "tmap5m40z2tg",
+    "name": "Sign up",
+    "width": 1440,
+    "file": "auth-404--sign-up.jsx.txt",
+    "bytes": 5446
+  },
+  {
+    "page": "auth-404",
+    "pageId": "ptii9e6nndnc",
+    "id": "2d6ug0x4kwv3",
+    "name": "Phone",
+    "width": 390,
+    "file": "auth-404--phone.jsx.txt",
+    "bytes": 4791
+  },
+  {
+    "page": "auth-404",
+    "pageId": "ptii9e6nndnc",
+    "id": "7jamn1w52tvt",
+    "name": "Phone",
+    "width": 390,
+    "file": "auth-404--phone.jsx.txt",
+    "bytes": 5463
+  },
+  {
+    "page": "auth-404",
+    "pageId": "ptii9e6nndnc",
+    "id": "b286lfusbdr8",
+    "name": "Phone",
+    "width": 390,
+    "file": "auth-404--phone.jsx.txt",
+    "bytes": 3028
+  }
+]

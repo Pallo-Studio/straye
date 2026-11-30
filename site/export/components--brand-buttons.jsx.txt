@@ -1,0 +1,80 @@
+import { ArrowRight } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { GithubIcon } from "@hugeicons/core-free-icons";
+import type { CSSProperties } from "react";
+
+type ButtonOutlineProps = {
+  style?: CSSProperties;
+};
+
+function ButtonOutline({ style }: ButtonOutlineProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "36px", padding: "0 16px", borderRadius: "10px", backgroundImage: "linear-gradient(180deg,#ffffff,#f7f7f7)", boxShadow: "0 0 0 1px #E4E4E7, 0 1px 2px rgba(40,40,40,0.08)", ...style }}>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", letterSpacing: "-0.02em", color: "var(--color-text)", lineHeight: "20px", whiteSpace: "pre-wrap" }}>Talk to us</span>
+    </div>
+  );
+}
+
+type ButtonPrimaryProps = {
+  style?: CSSProperties;
+};
+
+function ButtonPrimary({ style }: ButtonPrimaryProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "36px", padding: "0 16px", borderRadius: "10px", backgroundColor: "var(--color-accent)", boxShadow: "0 0 0 1px var(--color-accent-hover), 0 1px 2px rgba(31,95,214,0.40), inset 0 1px 0 rgba(255,255,255,0.14)", ...style }}>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "14px", letterSpacing: "-0.02em", color: "var(--color-on-accent)", lineHeight: "20px", whiteSpace: "pre-wrap" }}>Start free</span>
+    </div>
+  );
+}
+
+type CTAWhiteProps = {
+  style?: CSSProperties;
+};
+
+function CTAWhite({ style }: CTAWhiteProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "8px", height: "48px", padding: "0 22px 0 18px", borderRadius: "999px", backgroundImage: "linear-gradient(180deg,#ffffff,#f7f7f7)", boxShadow: "0 0 0 1px #E4E4E7, 0 1px 2px rgba(40,40,40,0.08)", ...style }}>
+      <HugeiconsIcon icon={GithubIcon} size={18} color="var(--color-text)" />
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "16px", letterSpacing: "-0.02em", color: "var(--color-text)", lineHeight: "20px", whiteSpace: "pre-wrap" }}>Self-host on GitHub</span>
+    </div>
+  );
+}
+
+type CTABlackProps = {
+  style?: CSSProperties;
+};
+
+function CTABlack({ style }: CTABlackProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "12px", height: "48px", padding: "0 6px 0 22px", borderRadius: "999px", backgroundImage: "linear-gradient(180deg,#3a3a3a -30%,#1d1d1d 50%)", boxShadow: "0 0 0 1px #1d1d1d, 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.12)", ...style }}>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "16px", letterSpacing: "-0.02em", color: "var(--color-on-inverse)", lineHeight: "20px", whiteSpace: "pre-wrap" }}>Start free</span>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "36px", height: "36px", borderRadius: "999px", backgroundColor: "#333335", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08)" }}>
+        <ArrowRight size={16} color="var(--color-on-inverse)" />
+      </div>
+    </div>
+  );
+}
+
+type LogoProps = {
+  style?: CSSProperties;
+};
+
+function Logo({ style }: LogoProps) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "8px", ...style }}>
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" style={{ width: "22px", height: "22px" }}>
+        <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--color-text)" />
+        <rect x="9" y="9" width="12" height="12" rx="4" fill="var(--color-accent)" stroke="var(--color-surface)" strokeWidth="2" />
+      </svg>
+      <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "17px", letterSpacing: "-0.03em", color: "var(--color-text)", lineHeight: "22px", whiteSpace: "pre-wrap" }}>Straye</span>
+    </div>
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "row", backgroundColor: "var(--color-page)", width: "960px", height: "200px", alignItems: "center", justifyContent: "center", gap: "24px" }}>
+  <Logo />
+  <CTABlack />
+  <CTAWhite />
+  <ButtonPrimary />
+  <ButtonOutline />
+</div>

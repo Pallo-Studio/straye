@@ -1,0 +1,90 @@
+## 6p8iumwlzj6h
+9yc59s3q1sa2 Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+6753djrs9pt7 Plan, Free :: ["Free","For trying it out with a friend.","$0","for up to two editors","Start free","Two editors, unlimited viewers","Unlimited files","250 agent calls a week","7 days of version history","1 GB storage"]
+lh03skob2gua Plan, Pro :: ["Pro","For teams shipping with agents every day.","$12","per editor a month","Get Pro","Unlimited files and viewers","Agents over MCP, no weekly cap","Team libraries and fonts","Video export and full history","50 GB storage per editor"]
+omp6uzjmzqwo Plan, Agency :: ["Agency","For studios with client workspaces.","$20","per editor a month","Get Agency","Everything in Pro","Client workspaces you manage","Seats and features per client","Move and copy files between clients","Activity log for every workspace"]
+xv0npqzjt6vo Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## 3oou1wwlgyvd
+3oou1wwlgyvd;9yc59s3q1sa2 Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+3oou1wwlgyvd;6753djrs9pt7 Plan, Free :: ["Free","For trying it out with a friend.","$0","for up to two editors","Start free","Two editors, unlimited viewers","Unlimited files","250 agent calls a week","7 days of version history","1 GB storage"]
+3oou1wwlgyvd;lh03skob2gua Plan, Pro :: ["Pro","For teams shipping with agents every day.","$12","per editor a month","Get Pro","Unlimited files and viewers","Agents over MCP, no weekly cap","Team libraries and fonts","Video export and full history","50 GB storage per editor"]
+3oou1wwlgyvd;omp6uzjmzqwo Plan, Agency :: ["Agency","For studios with client workspaces.","$20","per editor a month","Get Agency","Everything in Pro","Client workspaces you manage","Seats and features per client","Move and copy files between clients","Activity log for every workspace"]
+3oou1wwlgyvd;xv0npqzjt6vo Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## nyginqlq9btw
+z61in6ts42yq Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+9lt2914lvl63 Plan, Free :: ["Free","For trying it out with a friend.","$0","for up to two editors","Start free","Two editors, unlimited viewers","Unlimited files","250 agent calls a week","7 days of version history","1 GB storage"]
+7stnr0qxw34l Plan, Pro :: ["Pro","For teams shipping with agents every day.","$12","per editor a month","Get Pro","Unlimited files and viewers","Agents over MCP, no weekly cap","Team libraries and fonts","Video export and full history","50 GB storage per editor"]
+z7byqo7g0z9e Plan, Agency :: ["Agency","For studios with client workspaces.","$20","per editor a month","Get Agency","Everything in Pro","Client workspaces you manage","Seats and features per client","Move and copy files between clients","Activity log for every workspace"]
+1pnwik1hpud5 CTA band :: ["Open a file. Invite your agent.","Free for two editors on our cloud. Free forever on yours.","Start designing free","Self-host on GitHub"]
+7txd8nmk0k7c Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## 64j1kc0eookx
+64j1kc0eookx;z61in6ts42yq Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+64j1kc0eookx;9lt2914lvl63 Plan, Free :: ["Free","For trying it out with a friend.","$0","for up to two editors","Start free","Two editors, unlimited viewers","Unlimited files","250 agent calls a week","7 days of version history","1 GB storage"]
+64j1kc0eookx;7stnr0qxw34l Plan, Pro :: ["Pro","For teams shipping with agents every day.","$12","per editor a month","Get Pro","Unlimited files and viewers","Agents over MCP, no weekly cap","Team libraries and fonts","Video export and full history","50 GB storage per editor"]
+64j1kc0eookx;z7byqo7g0z9e Plan, Agency :: ["Agency","For studios with client workspaces.","$20","per editor a month","Get Agency","Everything in Pro","Client workspaces you manage","Seats and features per client","Move and copy files between clients","Activity log for every workspace"]
+64j1kc0eookx;1pnwik1hpud5 CTA band :: ["Open a file. Invite your agent.","Free for two editors on our cloud. Free forever on yours.","Start designing free","Self-host on GitHub"]
+64j1kc0eookx;7txd8nmk0k7c Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## mqtg9epekoht
+n8jwr6o1xk2y Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+f7rcnl55ohg5 CTA band :: ["Open a file. Invite your agent.","Free for two editors on our cloud. Free forever on yours.","Start designing free","Self-host on GitHub"]
+0o0wy5wsn6gg Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## hyjh878enq3r
+hyjh878enq3r;n8jwr6o1xk2y Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+hyjh878enq3r;f7rcnl55ohg5 CTA band :: ["Open a file. Invite your agent.","Free for two editors on our cloud. Free forever on yours.","Start designing free","Self-host on GitHub"]
+hyjh878enq3r;0o0wy5wsn6gg Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## 5qw032l7xk2d
+2pdnl8k4tt1d Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Contact","Talk to a person","Questions about plans, agency workspaces or self-hosting. We reply within one working day."]
+27i51nv3y3iq Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## 992t58p1qc37
+992t58p1qc37;2pdnl8k4tt1d Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Contact","Talk to a person","Questions about plans, agency workspaces or self-hosting. We reply within one working day."]
+992t58p1qc37;27i51nv3y3iq Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## z2ojzoell1on
+nodxl7fy96ol Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Last updated 27 November 2026","Privacy policy","What we collect when you use the hosted version of Straye, why, and what you can do about it."]
+8fq26rjlqc6c Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## ntffuofaos3x
+ntffuofaos3x;nodxl7fy96ol Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Last updated 27 November 2026","Privacy policy","What we collect when you use the hosted version of Straye, why, and what you can do about it."]
+ntffuofaos3x;8fq26rjlqc6c Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## 5vas6a7x55y3
+uj6k0rukzsf3 Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Last updated 27 November 2026","Terms of service","The agreement between you and Pallo Studio when you use the hosted version of Straye."]
+9u6k7k15hmaf Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## nfbpnnfqtwai
+nfbpnnfqtwai;uj6k0rukzsf3 Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Last updated 27 November 2026","Terms of service","The agreement between you and Pallo Studio when you use the hosted version of Straye."]
+nfbpnnfqtwai;9u6k7k15hmaf Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## zrk0xiq7iz3k
+9xa3zefmmznu Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Licence","Open source, AGPL-3.0","What you can do with Straye's code, what needs a commercial licence, and the open source work we build on."]
+dcmof4x3o0f4 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## bly0j5l7v35f
+bly0j5l7v35f;9xa3zefmmznu Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Licence","Open source, AGPL-3.0","What you can do with Straye's code, what needs a commercial licence, and the open source work we build on."]
+bly0j5l7v35f;dcmof4x3o0f4 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## a18ke7we10k1
+ijpwz80yjtgl Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Changelog","What's new in Straye","Every release, newest first. Self-hosters get each one with a single pull."]
+3wm528axo418 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## uz186joxd7by
+uz186joxd7by;ijpwz80yjtgl Page hero :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free","Changelog","What's new in Straye","Every release, newest first. Self-hosters get each one with a single pull."]
+uz186joxd7by;3wm528axo418 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## ze0x3rlgj5r9
+dx4bzlblvlsm Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+z77c7f0kjkl9 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## k22amodvi3pl
+k22amodvi3pl;dx4bzlblvlsm Site nav :: ["Straye","Product","Agents","Pricing","Self-host","Docs","Sign in","Start free"]
+k22amodvi3pl;z77c7f0kjkl9 Site footer :: ["Straye","An open-source design canvas for teams and their agents. Made by Pallo Studio.","Product","Features","Agents","Pricing","Changelog","Open source","GitHub","Self-host guide","Docs","Licence","Company","Pallo Studio","Contact","Privacy","Terms","© 2026 Pallo Studio","straye.dev"]
+## 336n7r137klb
+uftwoytxr6po Logo :: ["Straye"]
+y0byijm0hf45 Button / Primary :: ["Sign in with a passkey"]
+## js0yor2fwo5r
+2e7pmoy5ed1t Logo :: ["Straye"]
+qwmpbl6mmzqh CTA / Black :: ["Back to home"]
+a07284e0sp4p CTA / White :: ["Read the docs"]
+## tmap5m40z2tg
+nlkxu2hjack8 Logo :: ["Straye"]
+j8yoqizd8skt Button / Primary :: ["Sign up with a passkey"]
+## 2d6ug0x4kwv3
+2d6ug0x4kwv3;uftwoytxr6po Logo :: ["Straye"]
+2d6ug0x4kwv3;y0byijm0hf45 Button / Primary :: ["Sign in with a passkey"]
+## 7jamn1w52tvt
+7jamn1w52tvt;nlkxu2hjack8 Logo :: ["Straye"]
+7jamn1w52tvt;j8yoqizd8skt Button / Primary :: ["Sign up with a passkey"]
+## b286lfusbdr8
+b286lfusbdr8;2e7pmoy5ed1t Logo :: ["Straye"]
+b286lfusbdr8;qwmpbl6mmzqh CTA / Black :: ["Back to home"]
+b286lfusbdr8;a07284e0sp4p CTA / White :: ["Read the docs"]

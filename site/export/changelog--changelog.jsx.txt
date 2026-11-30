@@ -1,0 +1,71 @@
+import type { CSSProperties } from "react";
+
+type SiteFooterProps = {
+  style?: CSSProperties;
+};
+
+function SiteFooter({ style }: SiteFooterProps) {
+  return (
+
+  );
+}
+
+type PageHeroProps = {
+  style?: CSSProperties;
+};
+
+function PageHero({ style }: PageHeroProps) {
+  return (
+
+  );
+}
+
+<div style={{ display: "flex", flexDirection: "column", backgroundColor: "var(--color-canvas)", width: "1440px", height: "fit-content", alignItems: "center", overflow: "hidden" }}>
+  <PageHero />
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "24px", width: "100%", padding: "0 16px 160px" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "24px 48px", width: "100%", maxWidth: "960px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", flex: "0 0 160px", paddingTop: "34px" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>24 Nov 2026</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#1C55C2", whiteSpace: "pre-wrap" }}>v0.6</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", flex: "1 1 320px", padding: "32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Big files stay fast</span>
+        <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Each page now loads on its own, so a file with forty pages opens as fast as one with four. Rooms close to their memory limit refuse new layers instead of crashing.</p>
+        <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Publishing a page writes only the index rows it changed.</p>
+      </div>
+    </div>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "24px 48px", width: "100%", maxWidth: "960px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", flex: "0 0 160px", paddingTop: "34px" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>3 Oct 2026</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#1C55C2", whiteSpace: "pre-wrap" }}>v0.5</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", flex: "1 1 320px", padding: "32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Prototypes and breakpoints</span>
+        <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Link frames into clickable flows. Design one page at desktop, tablet and phone widths with overrides that follow the base. Layout grids, an inspect panel, video fills, rich text and two icon libraries.</p>
+      </div>
+    </div>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "24px 48px", width: "100%", maxWidth: "960px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", flex: "0 0 160px", paddingTop: "34px" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>2 Oct 2026</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#1C55C2", whiteSpace: "pre-wrap" }}>v0.4</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", flex: "1 1 320px", padding: "32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>Components, booleans and shaders</span>
+        <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>Main components with variants, properties and instance overrides. Union, subtract, intersect and exclude on any shapes. Live shader fills powered by Paper Shaders.</p>
+      </div>
+    </div>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "24px 48px", width: "100%", maxWidth: "960px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", flex: "0 0 160px", paddingTop: "34px" }}>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>1 Oct 2026</span>
+        <span style={{ fontFamily: "Geist Mono", fontSize: "13px", color: "#1C55C2", whiteSpace: "pre-wrap" }}>v0.1</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", flex: "1 1 320px", padding: "32px", borderRadius: "28px", backgroundColor: "#FFFFFF", boxShadow: "0 0 0 1px rgba(20,20,20,0.06), 0 3px 3px -1.5px rgba(20,20,20,0.04), 0 16px 32px -16px rgba(20,20,20,0.08)" }}>
+        <span style={{ fontFamily: "Geist", fontWeight: "500", fontSize: "24px", letterSpacing: "-0.035em", color: "var(--color-ink)", whiteSpace: "pre-wrap" }}>First release</span>
+        <p style={{ fontFamily: "Geist", fontSize: "16px", lineHeight: "27px", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" }}>An HTML and CSS canvas with live multiplayer, comments and an MCP server, so Claude Code, Cursor and any other agent can design next to you.</p>
+      </div>
+    </div>
+  </div>
+  <div style={{ display: "flex", justifyContent: "center", width: "100%", padding: "0 16px", backgroundColor: "#FFFFFF" }}>
+    <SiteFooter />
+  </div>
+</div>
