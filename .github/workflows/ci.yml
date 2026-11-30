@@ -2,8 +2,11 @@ name: CI
 
 on:
   pull_request:
+    # labeled: adding the `perf` label to a PR runs the perf suite (below).
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -39,9 +42,13 @@ jobs:
   # perf/run.ts; measurements never retry, and each target's warm-up runs are thrown away.
   # It runs on a boat.dev VM with 8 vCPU: on GitHub's 4-core runner, Chrome drawing the 5,000-layer page starves the
   # local backend until plain queries pass their one-second limit, so the suite measured the runner, not the app.
+  # It runs on request: a PR labelled `perf`, or "Run workflow" in the Actions tab. Run on every PR, it sat waiting
+  # for that runner whenever it was offline, and every PR showed a check that never finished.
   perf:
     needs: check
-    if: github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: boat-large
     timeout-minutes: 30
     env:
