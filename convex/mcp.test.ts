@@ -253,6 +253,70 @@ describe("the /mcp HTTP action", () => {
   });
 });
 
+describe("where tool calls run", () => {
+  /** One agent session; ids are swapped for their order of appearance so two runs can be compared. */
+  async function session(runtime: "node" | "default") {
+    if (runtime === "node") vi.stubEnv("MCP_TOOLS_RUNTIME", "node");
+    const t = setup();
+    const { users } = await team(t, people);
+    const { secret } = await keyFor(t, users["soren@straye.dev"].as);
+    const step = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(t, secret, name, args);
+      expect(result.isError, `${name}: ${result.texts.join(" ")}`).toBe(false);
+      return result;
+    };
+    const fileId = (await step("create_file", { name: "Parity" })).parsed[0].fileId as string;
+    const first = (await step("get_basic_info", { fileId })).parsed[1];
+    const page = (await step("create_page", { fileId, name: "Second" })).parsed;
+    const pages = (await step("get_basic_info", { fileId })).parsed[1];
+    const wrote = await step("write_html", {
+      fileId,
+      targetNodeId: first.rootNodeId,
+      mode: "insert-children",
+      html: '<div style="width: 240px; height: 120px; display: flex; gap: 8px"><p>One</p><p>Two</p></div>',
+    });
+    const box = wrote.parsed[1].createdNodes[0].id as string;
+    await step("update_styles", { fileId, updates: [{ nodeIds: [box], styles: { backgroundColor: "#EAF1FE" } }] });
+    // Across pages: a doc op that still runs in the Node action, from either path.
+    const secondRoot = JSON.stringify(pages)
+      .match(/"rootNodeId":"([^"]+)"/g)
+      ?.at(-1)
+      ?.split('"')[3] as string;
+    const moved = await step("move_nodes", { fileId, moves: [{ nodeId: box, parentId: secondRoot }] });
+    const jsx = await step("get_jsx", { fileId, nodeId: box });
+    const children = await step("get_children", { fileId, nodeId: secondRoot });
+    const ids = new Map<string, string>();
+    const plain = (value: unknown) =>
+      JSON.stringify(value).replace(/\b(?:root_node_)?[a-z0-9]{12,32}\b/g, (id) => {
+        if (!ids.has(id)) ids.set(id, `id${ids.size}`);
+        return ids.get(id) as string;
+      });
+    vi.unstubAllEnvs();
+    for (const [name, value] of Object.entries({ ...envForTests, INTERNAL_API_SECRET: "internal" }))
+      vi.stubEnv(name, value);
+    return plain({ page: page.length, moved: moved.texts, jsx: jsx.texts, children: children.texts });
+  }
+
+  it("gives the same answers whether a call runs here or in the Node action", async () => {
+    const here = await session("default");
+    const node = await session("node");
+    expect(JSON.parse(here)).toEqual(JSON.parse(node));
+    expect(here).toContain("One");
+  });
+
+  it("sends only the tools that draw to the Node action, decided before they run", async () => {
+    const { drawsWith } = await import("./lib/mcpCloud");
+    for (const name of ["get_screenshot", "get_fill_image", "export", "export_combined_pdf"])
+      expect(drawsWith(name, {})).toBe(true);
+    for (const name of ["get_basic_info", "write_html", "update_styles", "move_nodes", "get_jsx", "find_nodes"])
+      expect(drawsWith(name, {})).toBe(false);
+    // SEO with a frame to render as the social image draws after writing; one with a URL doesn't draw.
+    expect(drawsWith("set_page_seo", { seo: { socialImage: { frameId: "f" } } })).toBe(true);
+    expect(drawsWith("set_page_seo", { seo: { socialImage: { url: "https://example.com/a.png" } } })).toBe(false);
+    expect(drawsWith("set_page_seo", { seo: { title: "Home" } })).toBe(false);
+  });
+});
+
 describe("the MCP file ops", () => {
   it("resolve the file the key's owner is looking at, with their page and selection", async () => {
     const t = setup();

@@ -6,11 +6,12 @@ import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { createAuth } from "../auth";
 import { siteUrl } from "./env";
+import { callToolHere, cloudToolsOn, drawsWith, NEEDS_NODE } from "./mcpCloud";
 import { mcpOp } from "./mcpOps";
 
 // The MCP server's HTTP side on the Convex site (http.ts routes): POST/GET/DELETE /mcp and its OAuth discovery
-// documents. The protocol and the bearer checks run here, in the default runtime; each tool call runs in a Node
-// action (mcpTools.ts call), where docs load and the renderer draws.
+// documents. The protocol and the bearer checks run here, in the default runtime, and so do most tool calls
+// (lib/mcpCloud.ts); tools that draw run in a Node action (mcpTools.ts call), where the renderer is.
 
 /** Convex actions take at most 16 MiB of arguments; a tool call's are passed as text, with room to spare. */
 const MAX_ARGS_BYTES = 15 * 1024 * 1024;
@@ -47,6 +48,11 @@ export function mcpBackend(ctx: ActionCtx): McpBackend {
         return errorResult(
           `That call's arguments are ${Math.round(text.length / 1024 / 1024)} MB, over the 15 MB a tool call can take. Split it, or pass large images as https URLs.`,
         );
+      // Most tools run right here, in the default runtime (lib/mcpCloud.ts); ones that draw run in the Node action.
+      if (cloudToolsOn() && !drawsWith(name, args)) {
+        const here = await callToolHere(ctx, { hash, identity, name, args, deadline });
+        if (here !== NEEDS_NODE) return here;
+      }
       const answer: string = await ctx.runAction(internal.mcpTools.call, {
         hash,
         identity,
