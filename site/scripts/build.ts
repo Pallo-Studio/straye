@@ -93,6 +93,8 @@ const LINKS: Record<string, string> = {
   "Get Agency": `${APP}/sign-up`,
   "Create account": `${APP}/sign-up`,
   "See pricing": "/pricing",
+  "Back to home": "/",
+  "Read the docs": "/docs",
   Pricing: "/pricing",
   Product: "/",
   Features: "/",
