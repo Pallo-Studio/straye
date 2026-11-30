@@ -3,7 +3,7 @@ import { customMutation, customQuery } from "convex-helpers/server/customFunctio
 import type { Doc, Id } from "../_generated/dataModel";
 import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
 import { authComponent } from "../auth";
-import { READ_ONLY_MESSAGE, readOnly } from "./plans";
+import { billedTeam, READ_ONLY_MESSAGE, readOnly } from "./plans";
 
 export type Role = Doc<"members">["role"];
 
@@ -133,7 +133,7 @@ export async function requireRole(ctx: QueryCtx, min: Role): Promise<Access> {
   if (!hasRole(access.member.role, min)) throw new ConvexError({ code: "not_allowed", message: ROLE_MESSAGE[min] });
   // Unpaid past the grace period: it still opens, nothing in it changes. Admins keep their settings (billing,
   // removing people), so they can bring it back.
-  if (min === "editor" && readOnly(access.team))
+  if (min === "editor" && readOnly(await billedTeam(ctx, access.team)))
     throw new ConvexError({ code: "read_only", message: READ_ONLY_MESSAGE });
   return access;
 }

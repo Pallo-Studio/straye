@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type Access, hasRole, pausedFor, type Role } from "./access";
 import { featureOff, featureOn } from "./features";
 import { agentDisplayName, CANVAS_SCOPE } from "./oauth";
-import { READ_ONLY_MESSAGE, readOnly } from "./plans";
+import { billedTeam, READ_ONLY_MESSAGE, readOnly } from "./plans";
 
 // An MCP caller is an agent acting for one person on one team: through an access key they made, or through an
 // OAuth connection they approved by signing in ("sign in with your Straye account"). Either way it resolves to the
@@ -208,8 +208,8 @@ export async function keyAccessRecording(ctx: MutationCtx, hash: string): Promis
 }
 
 /** Refuses writes for a viewer's agent, with the message the MCP client shows. */
-export function requireKeyRole(access: KeyAccess, min: Role): void {
-  if (min !== "viewer" && readOnly(access.team))
+export async function requireKeyRole(ctx: QueryCtx, access: KeyAccess, min: Role): Promise<void> {
+  if (min !== "viewer" && readOnly(await billedTeam(ctx, access.team)))
     throw new ConvexError({ code: "read_only", message: READ_ONLY_MESSAGE });
   if (!hasRole(access.role, min)) {
     throw new ConvexError({

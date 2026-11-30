@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { type Controller, controllerMutation, controllerQuery, memberOn, refuse, teamKind } from "./lib/access";
 import { recordEvent } from "./lib/events";
 import { cleanFileName } from "./lib/files";
+import { holdRoomForCopies } from "./lib/storage";
 import { enterAs } from "./organisations";
 import { deleteFileForGood } from "./purge";
 
@@ -216,6 +217,8 @@ export const copy = controllerMutation({
         detail: from.name,
       });
     }
+    // Refused when the copies' images don't fit, which undoes them.
+    await holdRoomForCopies(ctx, copies, target);
     return { copies, teamName: target.name };
   },
 });

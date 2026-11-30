@@ -186,9 +186,30 @@ export const syncTables = {
     size: v.number(),
     contentType: v.optional(v.string()),
     meta: v.record(v.string(), v.string()),
+    /** The workspace whose storage this counts against (lib/storage.ts): uploads and team fonts only. */
+    chargedTo: v.optional(v.id("teams")),
   })
     .index("by_key", ["key"])
     .index("by_storage", ["storageId"]),
+
+  /** Bytes of uploads and team fonts each paying workspace keeps (lib/storage.ts), against its plan's storage. */
+  storageUsage: defineTable({
+    teamId: v.id("teams"),
+    bytes: v.number(),
+  }).index("by_team", ["teamId"]),
+
+  /**
+   * Room held for a copy of a file while its images are copied (docClone.ts): taken when the copy is made, drawn
+   * down as each image is recorded, released when the copy is done. Counted as used until then, or until it expires.
+   */
+  storageHolds: defineTable({
+    teamId: v.id("teams"),
+    fileId: v.id("files"),
+    bytes: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_team", ["teamId"])
+    .index("by_file", ["fileId"]),
 
   /**
    * An upload the browser was handed a target for (uploads.ts): who may finish it, for which file or team, and what

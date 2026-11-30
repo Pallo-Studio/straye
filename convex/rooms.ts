@@ -4,7 +4,7 @@ import { action, internalMutation, internalQuery } from "./_generated/server";
 import { deleteBlob } from "./blobs";
 import { accessForFile, publicFunction } from "./lib/access";
 import { requireFile } from "./lib/files";
-import { readOnly } from "./lib/plans";
+import { billedTeam, readOnly } from "./lib/plans";
 import { ROOM_TOKEN_TTL_MS, type RoomClaims, type RoomRole, signRoomToken } from "./lib/roomToken";
 import { thumbnailOutdated } from "./lib/thumbnails";
 
@@ -53,7 +53,8 @@ export const claims = internalQuery({
       name: access.member.name,
       // The room knows viewers and editors; a guest is a viewer there (lib/roomToken.ts RoomRole). In a workspace
       // that is read only for an unpaid bill, everyone is (lib/plans.ts).
-      role: access.member.role === "guest" || readOnly(access.team) ? "viewer" : access.member.role,
+      role:
+        access.member.role === "guest" || readOnly(await billedTeam(ctx, access.team)) ? "viewer" : access.member.role,
     };
   },
 });

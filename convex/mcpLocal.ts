@@ -5,7 +5,7 @@ import { refuse } from "./lib/access";
 import { requireFile } from "./lib/files";
 import { keyAccess } from "./lib/keys";
 import { limitOrThrow, spendMcpCall } from "./lib/limits";
-import { readOnly } from "./lib/plans";
+import { billedTeam, readOnly } from "./lib/plans";
 
 // What the local MCP server (`straye mcp`, packages/cli) may do with one file, checked against its access key every
 // time, like every call on the cloud path (convex/mcp.ts). Read by the /mcp/local route (lib/mcpLocalHttp.ts).
@@ -31,7 +31,7 @@ export const access = internalQuery({
       // Changes are credited to the agent, as on the cloud path.
       by: agentUserId(key.agent.id),
       // A viewer's agent reads; so does everyone's in a workspace read only for an unpaid bill.
-      write: key.role !== "viewer" && !readOnly(key.team),
+      write: key.role !== "viewer" && !readOnly(await billedTeam(ctx, key.team)),
     };
   },
 });
@@ -47,7 +47,7 @@ export const chargeCloud = internalMutation({
   handler: async (ctx, { hash }) => {
     const key = await keyAccess(ctx, hash);
     await limitOrThrow(ctx, "mcpBurst", key.agent.id);
-    await spendMcpCall(ctx, key.team);
+    await spendMcpCall(ctx, await billedTeam(ctx, key.team));
     return null;
   },
 });

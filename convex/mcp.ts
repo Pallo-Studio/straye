@@ -9,8 +9,9 @@ import { cleanFileName, requireFile, visibleFile } from "./lib/files";
 import { type KeyAccess, keyAccess, keyAccessRecording, requireKeyRole, utcDay } from "./lib/keys";
 import { limitOrThrow, spendMcpCall } from "./lib/limits";
 import { peopleOf } from "./lib/people";
-import { readOnly } from "./lib/plans";
+import { billedTeam, readOnly } from "./lib/plans";
 import { seedShell } from "./lib/seed";
+import { holdRoomForCopies } from "./lib/storage";
 import { role } from "./schema";
 
 // The file and team data of the MCP server (<CONVEX_SITE_URL>/mcp, lib/mcpHttp.ts). Every MCP request comes with an
@@ -33,7 +34,8 @@ const identity = v.object({
   role,
 });
 
-function identityOf(access: KeyAccess) {
+async function identityOf(ctx: QueryCtx, access: KeyAccess) {
+  const billed = await billedTeam(ctx, access.team);
   return {
     kind: access.agent.kind,
     keyId: access.agent.id,
@@ -44,7 +46,7 @@ function identityOf(access: KeyAccess) {
     teamId: access.team._id,
     teamName: access.team.name,
     // An unpaid workspace past its grace period is read only for agents too (lib/plans.ts readOnly).
-    role: access.role !== "viewer" && readOnly(access.team) ? ("viewer" as const) : access.role,
+    role: access.role !== "viewer" && readOnly(billed) ? ("viewer" as const) : access.role,
   };
 }
 
@@ -62,7 +64,7 @@ export const identify = internalMutation({
       await ctx.db.patch(access.key._id, { clientName: name });
       access.agent.clientName = name;
     }
-    return identityOf(access);
+    return identityOf(ctx, access);
   },
 });
 
@@ -82,7 +84,7 @@ export const begin = internalMutation({
     await limitOrThrow(ctx, "mcpBurst", access.key?._id ?? access.grant?._id ?? access.team._id);
     // Local calls run their doc work on the person's machine and cost the service a read and a write, so the weekly
     // allowance (sized for the cloud path) doesn't apply to them.
-    if (!local) await spendMcpCall(ctx, access.team);
+    if (!local) await spendMcpCall(ctx, await billedTeam(ctx, access.team));
     const now = Date.now();
     const day = utcDay(now);
     if (access.key) {
@@ -104,7 +106,7 @@ export const begin = internalMutation({
       if (usage) await ctx.db.patch(usage._id, { count: usage.count + 1 });
       else await ctx.db.insert("mcpUsage", { teamId: access.team._id, grantId, day, count: 1 });
     }
-    return identityOf(access);
+    return identityOf(ctx, access);
   },
 });
 
@@ -226,7 +228,7 @@ export const createFile = internalMutation({
   }),
   handler: async (ctx, { hash, name, cloneFileId }) => {
     const access = await keyAccess(ctx, hash);
-    requireKeyRole(access, "editor");
+    await requireKeyRole(ctx, access, "editor");
     const source = cloneFileId ? await requireFile(ctx, access, fileIdFrom(ctx, cloneFileId)) : null;
     const now = Date.now();
     const finalName = name?.trim() ? cleanFileName(name) : source ? cleanFileName(`${source.name} copy`) : "Untitled";
@@ -240,6 +242,7 @@ export const createFile = internalMutation({
       isScratchpad: false,
       thumbnailKey: source?.thumbnailKey,
     });
+    if (source) await holdRoomForCopies(ctx, [{ id, from: source._id }], access.team);
     // A clone's docs are copied from the original; a new file starts with its first page.
     if (source) await ctx.scheduler.runAfter(0, internal.docClone.cloneFile, { from: source._id, to: id });
     else await seedShell(ctx, id);
@@ -596,7 +599,7 @@ export const setCommentThreadStatus = internalMutation({
   returns: v.object({ commentThreadId: v.string(), status: v.string() }),
   handler: async (ctx, { hash, fileId, commentThreadId, status }) => {
     const access = await keyAccess(ctx, hash);
-    requireKeyRole(access, "editor");
+    await requireKeyRole(ctx, access, "editor");
     if (status !== "open" && status !== "resolved")
       throw new ConvexError({ code: "invalid", message: `Invalid status "${status}". Use "open" or "resolved".` });
     const file = await requireFile(ctx, access, fileIdFrom(ctx, fileId));

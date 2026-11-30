@@ -1,4 +1,5 @@
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { r2, r2Configured } from "./r2";
 
@@ -21,6 +22,8 @@ export type PutOptions = {
   /** A Content-Disposition stored with the object (R2), for downloads read straight from the bucket. */
   disposition?: string;
   cacheControl?: string;
+  /** The copy of a file these images are for, whose room was held when it was made (blobs.record). */
+  hold?: Id<"files">;
 };
 
 export type BlobStore = {
@@ -61,17 +64,36 @@ export function blobStore(ctx: ActionCtx): BlobStore {
           ...(options.disposition ? { disposition: options.disposition } : {}),
           ...(options.cacheControl ? { cacheControl: options.cacheControl } : {}),
         });
-        await ctx.runMutation(internal.blobs.record, {
-          key,
-          backend: "r2",
-          size: body.byteLength,
-          contentType,
-          meta,
-        });
+        try {
+          await ctx.runMutation(internal.blobs.record, {
+            key,
+            backend: "r2",
+            size: body.byteLength,
+            contentType,
+            meta,
+            ...(options.hold ? { hold: options.hold } : {}),
+          });
+        } catch (error) {
+          // Refused (no room left): the object written above goes too.
+          await r2().deleteObject(ctx, key);
+          throw error;
+        }
         return;
       }
       const storageId = await ctx.storage.store(toBlob(body, contentType));
-      await ctx.runMutation(internal.blobs.record, { key, storageId, size: body.byteLength, contentType, meta });
+      try {
+        await ctx.runMutation(internal.blobs.record, {
+          key,
+          storageId,
+          size: body.byteLength,
+          contentType,
+          meta,
+          ...(options.hold ? { hold: options.hold } : {}),
+        });
+      } catch (error) {
+        await ctx.storage.delete(storageId);
+        throw error;
+      }
     },
     async get(key) {
       const found = await ctx.runQuery(internal.blobs.find, { key });

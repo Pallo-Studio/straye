@@ -77,6 +77,7 @@ export async function storeBytes(
   if (bytes.byteLength > (VIDEO_TYPES[type] ? MAX_VIDEO_BYTES : MAX_ASSET_BYTES))
     refuse(VIDEO_TYPES[type] ? "Videos can be up to 50 MB." : "Images can be up to 25 MB.");
   const key = newAssetKey("assets", fileId, extension as string);
+  await ctx.runQuery(internal.blobs.requireRoom, { key, bytes: bytes.byteLength });
   await blobStore(ctx).put(key, bytes, {
     contentType: type,
     meta: { fileId, uploadedBy },

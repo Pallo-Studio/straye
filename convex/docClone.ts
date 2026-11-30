@@ -2,7 +2,7 @@
 
 import { ShellDoc } from "@straye/doc";
 import { installDocEngines } from "@straye/doc/engines";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import * as Y from "yjs";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -30,11 +30,20 @@ async function copyBlobs(ctx: ActionCtx, to: Id<"files">, moves: [string, string
     if (await blobs.exists(key)) continue;
     const source = await blobs.get(from);
     if (!source) continue;
-    await blobs.put(key, await source.bytes(), {
-      ...(source.contentType ? { contentType: source.contentType } : {}),
-      meta: { ...source.meta, fileId: to },
-      cacheControl: "public, max-age=31536000, immutable",
-    });
+    try {
+      await blobs.put(key, await source.bytes(), {
+        ...(source.contentType ? { contentType: source.contentType } : {}),
+        meta: { ...source.meta, fileId: to },
+        cacheControl: "public, max-age=31536000, immutable",
+        // The copy's mutation held room for its images (lib/storage.ts holdRoomForCopies).
+        hold: to,
+      });
+    } catch (error) {
+      // An image the original gained after the copy was made, with no room left for it: the copy goes ahead
+      // without it rather than not at all.
+      if (error instanceof ConvexError && (error.data as { code?: string })?.code === "quota") continue;
+      throw error;
+    }
     copied++;
   }
   return copied;
@@ -44,6 +53,17 @@ export const cloneFile = internalAction({
   args: { from: v.id("files"), to: v.id("files") },
   returns: v.object({ docs: v.number(), assets: v.number() }),
   handler: async (ctx, { from, to }) => {
+    try {
+      return await cloneDocs(ctx, from, to);
+    } finally {
+      // Whatever room the copy didn't use goes back, whether it finished or not.
+      await ctx.runMutation(internal.blobs.releaseHold, { fileId: to });
+    }
+  },
+});
+
+async function cloneDocs(ctx: ActionCtx, from: Id<"files">, to: Id<"files">) {
+  {
     const shell = await loadDoc(ctx, from, SHELL);
     const pageIds = new ShellDoc(shell.ydoc).pages().map((page) => page.id);
     const docs = [{ doc: SHELL, ydoc: shell.ydoc }];
@@ -68,8 +88,8 @@ export const cloneFile = internalAction({
     for (const pageId of pageIds) await ctx.runAction(internal.docWork.publish, { fileId: to, pageId });
     await ownThumbnail(ctx, to);
     return { docs: docs.length, assets };
-  },
-});
+  }
+}
 
 /** The copy's card starts out on its original's picture; it gets its own copy of it under thumbnails/<copyId>/. */
 async function ownThumbnail(ctx: ActionCtx, to: Id<"files">) {

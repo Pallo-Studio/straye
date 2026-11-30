@@ -7,6 +7,7 @@ import { type Access, editorMutation, guestMutation, guestQuery, memberQuery, re
 import { assertNotScratchpad, cleanFileName, requireFile, requireFolder, visibleFile } from "./lib/files";
 import { peopleAmong, personKind } from "./lib/people";
 import { seedShell } from "./lib/seed";
+import { holdRoomForCopies } from "./lib/storage";
 import { deleteFileForGood } from "./purge";
 
 const MAX_BATCH = 100;
@@ -327,6 +328,8 @@ export const duplicate = editorMutation({
       await ctx.scheduler.runAfter(0, internal.docClone.cloneFile, { from: file._id, to: id });
       copies.push({ id, from: file._id });
     }
+    // Refused when the copies' images don't fit, which undoes them.
+    await holdRoomForCopies(ctx, copies, ctx.access.team);
     return copies;
   },
 });

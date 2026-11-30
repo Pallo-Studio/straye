@@ -229,19 +229,25 @@ function Summary({ status }: { status: Status }) {
       : status.periodEnd
         ? `Renews ${shortDate(status.periodEnd)}.`
         : "";
-  const line = paid
-    ? `${editors(seats)} × ${dollars(perSeat)} a month, billed ${interval === "year" ? "yearly" : "monthly"}. ${when}`
-    : "Two editors and unlimited viewers. Upgrade when your team grows.";
+  const line = status.paidBy
+    ? paid
+      ? `${status.paidBy} pays for this workspace, on its ${status.plan === "agency" ? "Agency" : "Pro"} plan.`
+      : `${status.paidBy} manages this workspace, on its Free plan.`
+    : paid
+      ? `${editors(seats)} × ${dollars(perSeat)} a month, billed ${interval === "year" ? "yearly" : "monthly"}. ${when}`
+      : "Two editors and unlimited viewers. Upgrade when your team grows.";
   const failing = status.readOnly || status.pastDueSince !== null;
-  const meta = !paid
-    ? "No card on file"
-    : status.readOnly
-      ? "Read only"
-      : status.pastDueSince !== null
-        ? "Payment failed"
-        : status.cancelAt
-          ? "Cancelling"
-          : "Active";
+  const meta = status.paidBy
+    ? "Managed"
+    : !paid
+      ? "No card on file"
+      : status.readOnly
+        ? "Read only"
+        : status.pastDueSince !== null
+          ? "Payment failed"
+          : status.cancelAt
+            ? "Cancelling"
+            : "Active";
   return (
     <section className="flex flex-col gap-1 rounded-[20px] bg-inset p-1 shadow-ring">
       <header className="flex items-center justify-between px-3.5 pt-2.5 pb-2 text-[13px] leading-4 text-text-2">
@@ -255,14 +261,17 @@ function Summary({ status }: { status: Status }) {
           </h2>
           <p className="text-sm leading-5 text-text-2">{line}</p>
         </div>
-        <p className="text-[40px] leading-10 font-semibold tracking-[-0.035em] tabular-nums max-sm:text-[32px] max-sm:leading-8">
-          {dollars(total)}
-          <span className="ml-1 text-sm font-normal tracking-normal text-text-2">
-            {paid ? (interval === "year" ? "a year" : "a month") : "forever"}
-          </span>
-        </p>
+        {/* A client workspace has no bill of its own: its agency's covers it. */}
+        {!status.paidBy && (
+          <p className="text-[40px] leading-10 font-semibold tracking-[-0.035em] tabular-nums max-sm:text-[32px] max-sm:leading-8">
+            {dollars(total)}
+            <span className="ml-1 text-sm font-normal tracking-normal text-text-2">
+              {paid ? (interval === "year" ? "a year" : "a month") : "forever"}
+            </span>
+          </p>
+        )}
       </div>
-      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[16px] bg-line-soft shadow-plate max-md:grid-cols-1">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[16px] bg-line-soft shadow-plate max-sm:grid-cols-1">
         <Cell label="Editor seats" foot="Viewers and guests are free.">
           <Figure value={status.seatsUsed} max={status.seats} />
           <SeatPills used={status.seatsUsed} total={status.seats} />
@@ -290,6 +299,24 @@ function Summary({ status }: { status: Status }) {
           </p>
           <HistoryStrip days={status.historyDays} />
         </Cell>
+        <Cell
+          label="Storage"
+          foot={
+            status.storageLimit === null
+              ? "Uploads and fonts, with no limit."
+              : status.storageUsed >= status.storageLimit
+                ? "Full. New uploads wait for room or more seats."
+                : "Uploads and fonts, shared by the workspace."
+          }
+        >
+          <p className="text-[28px] leading-7 font-semibold tracking-[-0.035em] tabular-nums">
+            {bytes(status.storageUsed)}
+            {status.storageLimit !== null && (
+              <span className="font-normal text-text-fade"> / {bytes(status.storageLimit)}</span>
+            )}
+          </p>
+          <Meter value={status.storageUsed} max={status.storageLimit} />
+        </Cell>
       </div>
     </section>
   );
@@ -303,6 +330,13 @@ function Cell({ label, foot, children }: { label: string; foot: string; children
       <p className="mt-auto text-[13px] leading-[18px] text-text-2">{foot}</p>
     </div>
   );
+}
+
+/** 0 MB, 340 MB, 1.2 GB, 50 GB. */
+function bytes(value: number): string {
+  const GB = 1024 ** 3;
+  if (value >= GB) return `${Number((value / GB).toFixed(1))} GB`;
+  return `${Math.round(value / 1024 ** 2)} MB`;
 }
 
 /** "184 / 250": the count, the limit in the faintest grey. */
