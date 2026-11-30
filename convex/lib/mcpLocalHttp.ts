@@ -265,6 +265,9 @@ export function hostIO(
     const key = `${fileId}/${doc}`;
     let loaded = docs.get(key);
     if (!loaded) {
+      // Only the shells and the latest page are kept: a tool that walks every page of a big file holds one page at a
+      // time, as the Node action does. A page dropped while in use is fine: its writes are in the store already.
+      if (doc !== SHELL) for (const kept of [...docs.keys()]) if (!kept.endsWith(`/${SHELL}`)) docs.delete(kept);
       loaded = loadDoc(ctx, fileId, doc);
       docs.set(key, loaded);
       loaded.catch(() => docs.delete(key));

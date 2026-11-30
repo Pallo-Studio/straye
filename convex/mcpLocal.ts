@@ -51,3 +51,20 @@ export const chargeCloud = internalMutation({
     return null;
   },
 });
+
+/**
+ * The largest stored doc of a file, in bytes (its compacted snapshot), or 0 for an id that isn't a file. Cloud tool
+ * calls on a file with a doc this big run in the Node action, which has the memory to open it (lib/mcpCloud.ts).
+ */
+export const largestDoc = internalQuery({
+  args: { fileId: v.string() },
+  returns: v.number(),
+  handler: async (ctx, { fileId }) => {
+    const id = ctx.db.normalizeId("files", fileId);
+    if (!id) return 0;
+    let largest = 0;
+    const heads = ctx.db.query("docHeads").withIndex("by_file", (q) => q.eq("fileId", id));
+    for await (const head of heads) largest = Math.max(largest, head.bytes);
+    return largest;
+  },
+});

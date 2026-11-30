@@ -5,6 +5,7 @@ import { hostDocOp } from "../../src/lib/server/mcp/doc-host";
 import { errorResult, ToolError, type ToolResult } from "../../src/lib/server/mcp/results";
 import { callTool, type ToolHost } from "../../src/lib/server/mcp/tools";
 import { NO_RENDERER } from "../../src/lib/server/render/page";
+import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { storeBytes, storeExportFile } from "../assets";
@@ -41,6 +42,12 @@ export function drawsWith(name: string, args: Record<string, unknown>): boolean 
   }
   return false;
 }
+
+/**
+ * A file whose largest doc is stored at more than this runs in the Node action: an opened page takes 10 to 20 times
+ * its stored size in memory, and the default runtime has 64 MB for everything.
+ */
+export const LARGEST_DOC_HERE = 1024 * 1024;
 
 /** Set MCP_TOOLS_RUNTIME=node on the deployment to run every tool call in the Node action, as before. */
 export function cloudToolsOn(): boolean {
@@ -92,6 +99,8 @@ export async function callToolHere(
   ctx: ActionCtx,
   input: { hash: string; identity: unknown; name: string; args: Record<string, unknown>; deadline: number },
 ): Promise<ToolResult | typeof NEEDS_NODE> {
+  const fileId = typeof input.args.fileId === "string" ? input.args.fileId : null;
+  if (fileId && (await ctx.runQuery(internal.mcpLocal.largestDoc, { fileId })) > LARGEST_DOC_HERE) return NEEDS_NODE;
   const host = cloudHost(ctx, input.hash);
   try {
     const result = await callTool(
