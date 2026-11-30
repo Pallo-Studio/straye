@@ -54,6 +54,7 @@ import type * as lib_invites from "../lib/invites.js";
 import type * as lib_keys from "../lib/keys.js";
 import type * as lib_libraryData from "../lib/libraryData.js";
 import type * as lib_limits from "../lib/limits.js";
+import type * as lib_mcpCloud from "../lib/mcpCloud.js";
 import type * as lib_mcpHttp from "../lib/mcpHttp.js";
 import type * as lib_mcpLocalHttp from "../lib/mcpLocalHttp.js";
 import type * as lib_mcpOps from "../lib/mcpOps.js";
@@ -156,6 +157,7 @@ declare const fullApi: ApiFromModules<{
   "lib/keys": typeof lib_keys;
   "lib/libraryData": typeof lib_libraryData;
   "lib/limits": typeof lib_limits;
+  "lib/mcpCloud": typeof lib_mcpCloud;
   "lib/mcpHttp": typeof lib_mcpHttp;
   "lib/mcpLocalHttp": typeof lib_mcpLocalHttp;
   "lib/mcpOps": typeof lib_mcpOps;

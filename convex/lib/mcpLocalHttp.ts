@@ -2,7 +2,9 @@ import { ShellDoc } from "@straye/doc";
 import { ConvexError } from "convex/values";
 import * as Y from "yjs";
 import { KeyRefused } from "../../src/lib/server/mcp/convex";
+import type { DocIO } from "../../src/lib/server/mcp/doc-host";
 import { ToolError } from "../../src/lib/server/mcp/results";
+import type { RenderFont } from "../../src/lib/server/mcp/room-rpc";
 import type { McpOp } from "../../src/lib/server/mcp/tools";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -11,7 +13,7 @@ import { storeDataUrlImage } from "../assets";
 import { assetKeyFromUrl, CONTENT_TYPES } from "./assets";
 import { blobStore } from "./blobStore";
 import { sha256Hex } from "./crypto";
-import { appendUpdates, loadDoc } from "./docLoad";
+import { appendUpdates, type LoadedDoc, loadDoc } from "./docLoad";
 import { mcpOp } from "./mcpOps";
 import { publishLoaded } from "./publish";
 import { checkDocName, SHELL } from "./syncAccess";
@@ -65,10 +67,10 @@ async function bookkeeping(
   access: { fileId: Id<"files">; write: boolean; keyId: string; agentName: string },
   op: string,
   args: Record<string, unknown>,
+  shell: () => Promise<Y.Doc> = async () => (await loadDoc(ctx, access.fileId, SHELL)).ydoc,
 ): Promise<{ result: unknown } | null> {
   const { fileId } = access;
-  const livePages = async () =>
-    new Set(new ShellDoc((await loadDoc(ctx, fileId, SHELL)).ydoc).pages().map((page) => page.id));
+  const livePages = async () => new Set(new ShellDoc(await shell()).pages().map((page) => page.id));
   switch (op) {
     case "locate": {
       const nodeIds = strings(args.nodeIds);
@@ -160,10 +162,12 @@ export async function serveLocal(ctx: ActionCtx, request: Request): Promise<Resp
   }
 }
 
-async function fileAccess(ctx: ActionCtx, hash: string, fileId: unknown) {
+async function checkFileAccess(ctx: ActionCtx, hash: string, fileId: unknown) {
   if (typeof fileId !== "string") throw new ToolError("Pass a fileId.");
   return ctx.runQuery(internal.mcpLocal.access, { hash, fileId });
 }
+
+const fileAccess = checkFileAccess;
 
 async function handle(ctx: ActionCtx, hash: string, body: Record<string, unknown>): Promise<unknown> {
   switch (body.type) {
@@ -179,54 +183,28 @@ async function handle(ctx: ActionCtx, hash: string, body: Record<string, unknown
       return mcpOp(ctx, op, args);
     }
     case "read": {
-      const access = await fileAccess(ctx, hash, body.fileId);
-      const loaded = await loadDoc(ctx, access.fileId, checkDocName(String(body.doc)));
-      return { state: toBase64(Y.encodeStateAsUpdate(loaded.ydoc)) };
+      const state = await hostIO(ctx, hash, "local").read(String(body.fileId), String(body.doc));
+      return { state: toBase64(state) };
     }
     case "push": {
-      const access = await fileAccess(ctx, hash, body.fileId);
-      if (!access.write) throw new ToolError(READ_ONLY);
       const data = fromBase64(String(body.update ?? ""));
-      if (!data.length) return { pushed: false };
-      await appendUpdates(ctx, access.fileId, [{ doc: checkDocName(String(body.doc)), data }], { by: access.by });
+      if (!data.length) {
+        await fileAccess(ctx, hash, body.fileId);
+        return { pushed: false };
+      }
+      await hostIO(ctx, hash, "local").push(String(body.fileId), String(body.doc), data);
       return { pushed: true };
     }
-    case "docOp": {
-      const op = String(body.op);
-      const access = await fileAccess(ctx, hash, body.fileId);
-      const kept = await bookkeeping(ctx, access, op, (body.args as Record<string, unknown>) ?? {});
-      if (kept) return kept.result;
-      const writes = CLOUD_WRITE_OPS.has(op);
-      if (!writes && !CLOUD_READ_OPS.has(op)) throw new ToolError(`That doc op runs on your machine: ${op}`);
-      if (writes && !access.write) throw new ToolError(READ_ONLY);
-      await ctx.runMutation(internal.mcpLocal.chargeCloud, { hash });
-      // Credited to the key's own agent, whatever the request says.
-      const args = {
-        ...((body.args as Record<string, unknown>) ?? {}),
-        agent: { keyId: access.keyId, name: access.agentName },
-      };
-      const answered = await ctx.runAction(internal.docOps.run, {
-        fileId: access.fileId,
-        op,
-        args: JSON.stringify(args),
-      });
-      const parsed = JSON.parse(answered) as { ok: boolean; result?: unknown; error?: string };
-      if (!parsed.ok) throw new ToolError(parsed.error ?? "Straye couldn't finish that.");
-      return parsed.result ?? null;
-    }
-    case "storeImage": {
-      const access = await fileAccess(ctx, hash, body.fileId);
-      if (!access.write) throw new ToolError(READ_ONLY);
-      await ctx.runMutation(internal.mcpLocal.chargeCloud, { hash });
-      return storeDataUrlImage(ctx, access.fileId, access.keyId, String(body.dataUrl ?? ""));
-    }
+    case "docOp":
+      return hostIO(ctx, hash, "local").remote(
+        String(body.fileId),
+        String(body.op),
+        (body.args as Record<string, unknown>) ?? {},
+      );
+    case "storeImage":
+      return hostIO(ctx, hash, "local").storeImage(String(body.fileId), String(body.dataUrl ?? ""));
     case "publish": {
-      const access = await fileAccess(ctx, hash, body.fileId);
-      if (!access.write) throw new ToolError(READ_ONLY);
-      const shell = await loadDoc(ctx, access.fileId, SHELL);
-      const pageId = checkDocName(String(body.pageId));
-      if (!new ShellDoc(shell.ydoc).pages().some((page) => page.id === pageId)) return { published: false };
-      const { published } = await publishLoaded(ctx, access.fileId, shell, await loadDoc(ctx, access.fileId, pageId));
+      const published = await hostIO(ctx, hash, "local").publish(String(body.fileId), String(body.pageId));
       return { published };
     }
     case "readAsset": {
@@ -244,11 +222,126 @@ async function handle(ctx: ActionCtx, hash: string, body: Record<string, unknown
         contentType: stored.contentType ?? CONTENT_TYPES[extension] ?? "",
       };
     }
-    case "fonts": {
-      const access = await fileAccess(ctx, hash, body.fileId);
-      return ctx.runQuery(internal.mcp.fileFonts, { fileId: access.fileId });
-    }
+    case "fonts":
+      return hostIO(ctx, hash, "local").fonts(String(body.fileId));
     default:
       throw new ToolError(`Unknown request: ${String(body.type)}`);
   }
+}
+
+/**
+ * Reading and writing a file's docs for a tool host (src/lib/server/mcp/doc-host.ts), checked against the caller's
+ * key on every call. Two callers:
+ *   local  the local MCP server over POST /mcp/local: doc ops it can't run itself are charged like a cloud call,
+ *          and only the ones the local server needs are allowed
+ *   cloud  the cloud MCP server running a tool in this runtime (lib/mcpCloud.ts): the call was charged when it
+ *          began (mcp.ts begin), and any doc op the tools use goes to the Node action
+ */
+export function hostIO(
+  ctx: ActionCtx,
+  hash: string,
+  caller: "local" | "cloud",
+): Omit<DocIO, "publish"> & {
+  publish(fileId: string, pageId: string): Promise<boolean>;
+  storeImage(fileId: string, dataUrl: string): Promise<string>;
+} {
+  // One access check per file for the host's lifetime (a tool call on the cloud, a request on /mcp/local).
+  const checked = new Map<string, ReturnType<typeof checkFileAccess>>();
+  const fileAccess = (_ctx: ActionCtx, _hash: string, fileId: unknown): ReturnType<typeof checkFileAccess> => {
+    const id = String(fileId);
+    let access = checked.get(id);
+    if (!access) {
+      access = checkFileAccess(ctx, hash, fileId);
+      checked.set(id, access);
+      access.catch(() => checked.delete(id));
+    }
+    return access;
+  };
+  // Each doc is read from the store once for the host's lifetime and kept in step with what the host writes, so a
+  // tool that reads the shell three times (routing, the page, publishing) pays for it once. Doc ops that change docs
+  // elsewhere (the Node action) drop the file's docs, so the next read is fresh.
+  const docs = new Map<string, Promise<LoadedDoc>>();
+  const cached = (fileId: Id<"files">, doc: string): Promise<LoadedDoc> => {
+    const key = `${fileId}/${doc}`;
+    let loaded = docs.get(key);
+    if (!loaded) {
+      // Only the shells and the latest page are kept: a tool that walks every page of a big file holds one page at a
+      // time, as the Node action does. A page dropped while in use is fine: its writes are in the store already.
+      if (doc !== SHELL) for (const kept of [...docs.keys()]) if (!kept.endsWith(`/${SHELL}`)) docs.delete(kept);
+      loaded = loadDoc(ctx, fileId, doc);
+      docs.set(key, loaded);
+      loaded.catch(() => docs.delete(key));
+    }
+    return loaded;
+  };
+  const forget = (fileId: Id<"files">) => {
+    for (const key of [...docs.keys()]) if (key.startsWith(`${fileId}/`)) docs.delete(key);
+  };
+  return {
+    async readDoc(fileId, doc) {
+      const access = await fileAccess(ctx, hash, fileId);
+      // The kept doc itself: the host's changes go into it and are pushed (below), so it stays as the store has it.
+      return (await cached(access.fileId, checkDocName(doc))).ydoc;
+    },
+    async read(fileId, doc) {
+      const access = await fileAccess(ctx, hash, fileId);
+      return Y.encodeStateAsUpdate((await cached(access.fileId, checkDocName(doc))).ydoc);
+    },
+    async push(fileId, doc, update) {
+      const access = await fileAccess(ctx, hash, fileId);
+      if (!access.write) throw new ToolError(READ_ONLY);
+      if (!update.length) return;
+      const name = checkDocName(doc);
+      await appendUpdates(ctx, access.fileId, [{ doc: name, data: update }], { by: access.by });
+      // The kept copy takes the update too; it's stored already, so it isn't one of the copy's own changes.
+      const kept = docs.get(`${access.fileId}/${name}`);
+      if (kept) {
+        const loaded = await kept;
+        Y.applyUpdate(loaded.ydoc, update);
+        loaded.made.length = 0;
+      }
+    },
+    async publish(fileId, pageId) {
+      const access = await fileAccess(ctx, hash, fileId);
+      if (!access.write) throw new ToolError(READ_ONLY);
+      const page = checkDocName(pageId);
+      const shell = await cached(access.fileId, SHELL);
+      if (!new ShellDoc(shell.ydoc).pages().some((listed) => listed.id === page)) return false;
+      // Publishing saves what it changes in the kept docs (lib/publish.ts), so they stay as the store has them.
+      const { published } = await publishLoaded(ctx, access.fileId, shell, await cached(access.fileId, page));
+      return published;
+    },
+    async fonts(fileId) {
+      const access = await fileAccess(ctx, hash, fileId);
+      return (await ctx.runQuery(internal.mcp.fileFonts, { fileId: access.fileId })) as RenderFont[];
+    },
+    async remote(fileId, op, given) {
+      const access = await fileAccess(ctx, hash, fileId);
+      const kept = await bookkeeping(ctx, access, op, given, async () => (await cached(access.fileId, SHELL)).ydoc);
+      if (kept) return kept.result;
+      const writes = CLOUD_WRITE_OPS.has(op);
+      if (caller === "local" && !writes && !CLOUD_READ_OPS.has(op))
+        throw new ToolError(`That doc op runs on your machine: ${op}`);
+      if (writes && !access.write) throw new ToolError(READ_ONLY);
+      if (caller === "local") await ctx.runMutation(internal.mcpLocal.chargeCloud, { hash });
+      // Credited to the key's own agent, whatever the request says.
+      const args = { ...given, agent: { keyId: access.keyId, name: access.agentName } };
+      const answered = await ctx.runAction(internal.docOps.run, {
+        fileId: access.fileId,
+        op,
+        args: JSON.stringify(args),
+      });
+      // The op may have changed the file's docs (a move, a copy): read them afresh from here on.
+      forget(access.fileId);
+      const parsed = JSON.parse(answered) as { ok: boolean; result?: unknown; error?: string };
+      if (!parsed.ok) throw new ToolError(parsed.error ?? "Straye couldn't finish that.");
+      return parsed.result ?? null;
+    },
+    async storeImage(fileId, dataUrl) {
+      const access = await fileAccess(ctx, hash, fileId);
+      if (!access.write) throw new ToolError(READ_ONLY);
+      if (caller === "local") await ctx.runMutation(internal.mcpLocal.chargeCloud, { hash });
+      return storeDataUrlImage(ctx, access.fileId, access.keyId, dataUrl);
+    },
+  };
 }
