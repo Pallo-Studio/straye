@@ -66,8 +66,9 @@ self.addEventListener("install", (event) => {
         }),
       );
       const shell = await caches.open(SHELL);
-      const page = await fetch(SHELL_KEY, { cache: "no-cache" }).catch(() => null);
-      if (page && page.ok) await shell.put(SHELL_KEY, page);
+      // The app's root, not /index.html: hosts such as Cloudflare answer /index.html with a redirect to /.
+      const page = await fetch("/", { cache: "no-cache" }).catch(() => null);
+      if (page && page.ok) await shell.put(SHELL_KEY, await unredirected(page));
       await self.skipWaiting();
     })(),
   );
@@ -130,9 +131,22 @@ async function shell(event) {
   const kept = await (await caches.open(SHELL)).match(SHELL_KEY);
   if (kept) {
     event.waitUntil(self.registration.update().catch(() => {}));
-    return kept;
+    return kept.redirected ? unredirected(kept) : kept;
   }
   return fetch(event.request);
+}
+
+/**
+ * The same page as a response that wasn't redirected. A browser refuses a redirected response for a page load (the
+ * load fails with ERR_FAILED), and fetch marks any response it followed a redirect for.
+ */
+async function unredirected(response) {
+  if (!response.redirected) return response;
+  return new Response(await response.blob(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 `;
 }
