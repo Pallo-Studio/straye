@@ -7,6 +7,7 @@ import { sizeStyles } from "../panels/use-selection";
 import { type EditorStore, intersects, type Rect } from "../store";
 import { lastTextType, newTextStyles } from "../text-memory";
 import { gridCellAt, measureGrid } from "../tools/grid-overlay";
+import { startOrbit } from "../tools/orbit-gizmo";
 import { PathTools } from "../tools/path-tools";
 import {
   groupQuad,
@@ -953,6 +954,11 @@ export class Interactions {
   beginRotate(event: React.PointerEvent<HTMLElement>) {
     const store = this.store;
     if (store.view.readOnly) return;
+    // Alt orbits instead: the drag turns the layers about X and Y (tools/orbit-gizmo.tsx).
+    if (event.altKey) {
+      startOrbit(store, event, "free");
+      return;
+    }
     const ids = store.doc.roots(store.view.selection.filter((id) => !store.isLocked(id) && store.node(id)));
     const items: RotateItem[] = [];
     for (const id of ids) {
@@ -963,7 +969,7 @@ export class Interactions {
         id,
         cx: quad.cx,
         cy: quad.cy,
-        initial: rotationOf(node.styles.transform),
+        initial: rotationOf(node),
         left: px(node.styles.left) ?? 0,
         top: px(node.styles.top) ?? 0,
         placed: !store.inFlow(id) && (node.parentId === null || node.styles.position === "absolute"),
@@ -998,14 +1004,17 @@ export class Interactions {
     store.edit((doc) => {
       for (const item of gesture.items) {
         const next = normalizeAngle(item.initial + delta);
-        const styles: StyleInput = { transform: next ? `rotate(${next}deg)` : null };
+        // The turn alone: a flip, a tilt or a depth the layer has stays (transform fields, @straye/doc).
+        doc.setTransform([item.id], { rotate: next || null });
         if (gesture.group && item.placed) {
           const moved = rotateAbout({ x: item.cx, y: item.cy }, gesture.center, delta);
           const travel = toLocal(item.parentAngle, moved.x - item.cx, moved.y - item.cy);
-          styles.left = Math.round((item.left + travel.x) * 100) / 100;
-          styles.top = Math.round((item.top + travel.y) * 100) / 100;
+          const styles: StyleInput = {
+            left: Math.round((item.left + travel.x) * 100) / 100,
+            top: Math.round((item.top + travel.y) * 100) / 100,
+          };
+          doc.updateStyles(item.id, styles);
         }
-        doc.updateStyles(item.id, styles);
       }
     });
     if (gesture.group) store.set({ selectionAngle: { key: gesture.group.key, angle: normalizeAngle(base + delta) } });

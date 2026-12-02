@@ -1,4 +1,4 @@
-import { type NodeData, px, type StyleInput } from "@straye/doc";
+import { type NodeData, px, readTransform, type StyleInput } from "@straye/doc";
 import { createContext, useContext } from "react";
 import { mainAxis } from "../canvas/layout";
 import { type EditorStore, useEditor, useView } from "../store";
@@ -135,10 +135,9 @@ export function contentSize(store: EditorStore, id: string | null, axis: "width"
   return (axis === "width" ? element.clientWidth : element.clientHeight) - (pad || 0);
 }
 
-/** "rotate(12deg)" to 12. */
-export function rotation(transform: string | undefined): number {
-  const match = /rotate\((-?\d*\.?\d+)deg\)/.exec(transform ?? "");
-  return match?.[1] ? Number(match[1]) : 0;
+/** A layer's own turn in degrees, from its transform fields (a legacy rotate() string reads the same). */
+export function rotation(node: Pick<NodeData, "styles" | "transform">): number {
+  return readTransform(node).rotate ?? 0;
 }
 
 /** Padding as the numbers typed: "32 48", from the shorthand or the longhands. */

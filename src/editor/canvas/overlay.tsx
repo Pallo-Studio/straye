@@ -2,7 +2,7 @@ import { breakpointFrames, counterpartIds, type NodeData, rangeLabel } from "@st
 import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ComponentGlyph, ComponentSetGlyph, InstanceGlyph, SlotGlyph } from "../panels/component-icons";
 import { type Camera, type Rect, useEditor, useView } from "../store";
-import { corners, groupQuad, type Quad, quadOf } from "./geometry";
+import { corners, groupQuad, type Point, type Quad, quadOf } from "./geometry";
 import { type Handle, type Interactions, naturalSize } from "./interactions";
 import { ToolOverlays } from "./tool-overlays";
 
@@ -120,6 +120,9 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
     width: quad.width * camera.zoom,
     height: quad.height * camera.zoom,
     angle: quad.angle,
+    ...(quad.points
+      ? { points: quad.points.map((p) => ({ x: p.x * camera.zoom + camera.x, y: p.y * camera.zoom + camera.y })) }
+      : {}),
   });
   const showHandles =
     !view.readOnly &&
@@ -190,6 +193,7 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
       {!busy &&
         measured.mirrors.map((quad, i) => {
           const q = screenQuad(quad);
+          if (q.points) return <PolygonOutline key={i} points={q.points} width={1.5} dashed />;
           return (
             <div
               // Keyed by place: the same layer can show in several breakpoints at one size.
@@ -391,8 +395,36 @@ function boundsOf(quad: Quad): Rect {
   };
 }
 
+/** An outline through four projected corners: a layer drawn in 3D (geometry.ts projectedQuad). */
+function PolygonOutline({ points, width, dashed }: { points: Point[]; width: number; dashed?: boolean }) {
+  const bounds = {
+    x: Math.min(...points.map((p) => p.x)) - width,
+    y: Math.min(...points.map((p) => p.y)) - width,
+    width: Math.max(...points.map((p) => p.x)) - Math.min(...points.map((p) => p.x)) + width * 2,
+    height: Math.max(...points.map((p) => p.y)) - Math.min(...points.map((p) => p.y)) + width * 2,
+  };
+  return (
+    <svg
+      data-quad-outline=""
+      className="absolute overflow-visible"
+      style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }}
+      aria-hidden
+    >
+      <polygon
+        points={points.map((p) => `${p.x - bounds.x},${p.y - bounds.y}`).join(" ")}
+        fill="none"
+        stroke={dashed ? "var(--color-accent-light)" : "var(--color-accent)"}
+        strokeWidth={width}
+        strokeDasharray={dashed ? "4 3" : undefined}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /** An outline that turns with its node. */
 function QuadOutline({ quad, width }: { quad: Quad; width: number }) {
+  if (quad.points) return <PolygonOutline points={quad.points} width={width} />;
   if (!quad.angle) {
     return (
       <Outline
@@ -432,7 +464,50 @@ const SMALL_BOX = 32;
 /** On screen, a box narrower or shorter than this shows no corner handles (see Handles). */
 const TINY_BOX = 12;
 
+/**
+ * Handles on a box drawn in 3D: at its projected corners, turned with nothing. Resizing still edits the layer's own
+ * width and height, as Figma does; the edges have no strips, since a projected edge has no one direction.
+ */
+function ProjectedHandles({
+  points,
+  angle,
+  interactions,
+}: {
+  points: Point[];
+  angle: number;
+  interactions: Interactions;
+}) {
+  const order: Handle[] = ["nw", "ne", "se", "sw"];
+  return (
+    <>
+      {points.map((point, i) => (
+        <div
+          key={`r${order[i]}`}
+          data-rotate={order[i]}
+          className="pointer-events-auto absolute size-4"
+          style={{
+            left: point.x - 8 + (i === 1 || i === 2 ? 8 : -8),
+            top: point.y - 8 + (i >= 2 ? 8 : -8),
+            cursor: ROTATE_CURSOR,
+          }}
+          onPointerDown={(event) => interactions.beginRotate(event)}
+        />
+      ))}
+      {points.map((point, i) => (
+        <div
+          key={order[i]}
+          data-handle={order[i]}
+          className="pointer-events-auto absolute size-2 border-[1.5px] border-accent bg-white"
+          style={{ left: point.x - 4, top: point.y - 4, cursor: cursorFor(order[i] as Handle, angle) }}
+          onPointerDown={(event) => interactions.beginResize(event, order[i] as Handle)}
+        />
+      ))}
+    </>
+  );
+}
+
 function Handles({ quad, interactions }: { quad: Quad; interactions: Interactions }) {
+  if (quad.points) return <ProjectedHandles points={quad.points} angle={quad.angle} interactions={interactions} />;
   const edge = 8;
   const { cx, cy, width: w, height: h, angle } = quad;
   // The edge strips straddle the outline, half inside. On a small box that inner half covers most of it (a button,

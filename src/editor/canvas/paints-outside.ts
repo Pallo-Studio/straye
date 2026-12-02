@@ -1,4 +1,4 @@
-import type { NodeData } from "@straye/doc";
+import { type NodeData, preserves3d } from "@straye/doc";
 import type { EditorStore, Rect } from "../store";
 
 /** Where an artboard paints: its own box, grown to take in layers that hang outside it. */
@@ -108,7 +108,8 @@ export function paintedExtent(store: EditorStore, id: string): PaintedExtent | n
   const own = store.rect(id);
   if (!root || !own) return null;
   const overflow = root.styles.overflow;
-  if (overflow === "hidden" || overflow === "clip") return { box: own, spills: false };
+  // A frame keeping its layers 3D can't clip (transform.ts): its stored overflow doesn't draw.
+  if ((overflow === "hidden" || overflow === "clip") && !preserves3d(root)) return { box: own, spills: false };
   let box = own;
   const stack = [...store.childIds(id)];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
@@ -119,7 +120,7 @@ export function paintedExtent(store: EditorStore, id: string): PaintedExtent | n
       box = union(box, rect);
     } else {
       const parent = node.parentId ? store.rect(node.parentId) : null;
-      if (mayEscape(node.styles as Record<string, unknown>, parent, own)) return null;
+      if (node.transform || mayEscape(node.styles as Record<string, unknown>, parent, own)) return null;
       // Placed text that sizes itself starts inside but may run far past the edge: take in the most it can cover.
       if (node.type === "text" && node.styles.position === "absolute" && parent) {
         const bound = textBound(node, parent);

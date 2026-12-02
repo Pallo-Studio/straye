@@ -652,8 +652,26 @@ export class EditorStore {
       }
     }
     if (this.view.pageLoading !== !ydoc) this.view = { ...this.view, pageLoading: !ydoc };
-    if (ydoc) this.catchUpRenames();
+    if (ydoc) {
+      this.catchUpRenames();
+      this.migrateTransforms(pageId);
+    }
     this.queueEmit();
+  }
+
+  /** Pages whose transform CSS was moved into the fields this session. */
+  private readonly migratedPages = new Set<Y.Doc>();
+
+  /**
+   * Moves the open page's transform strings into the fields (@straye/doc transform.ts) once it has loaded, in an
+   * origin nobody undoes, so it syncs like any edit and every client and the MCP read the same fields.
+   */
+  private migrateTransforms(pageId: string) {
+    if (this.view.readOnly || this.view.pageLoading) return;
+    const writer = this.pageDocs.get(pageId)?.writer;
+    if (!writer || writer.ydoc !== this.currentYdoc || this.migratedPages.has(writer.ydoc)) return;
+    this.migratedPages.add(writer.ydoc);
+    writer.migrateTransforms();
   }
 
   /** The source connected, loaded or let go of pages. */

@@ -5,6 +5,7 @@ import {
   mediaStack,
   type NodeData,
   nodeRuns,
+  preserves3d,
   px,
   sanitizeSvg,
   shaderOverlayStyle,
@@ -43,7 +44,9 @@ function renderStyle(node: NodeData): CSSProperties {
     const overflow = node.styles.overflow;
     const width = px(node.styles.width);
     const height = px(node.styles.height);
-    if ((overflow === "hidden" || overflow === "clip") && width !== null && height !== null) {
+    // A frame keeping its layers 3D never clips (transform.ts), so it never skips them either. A clipped artboard
+    // with a camera still clips what comes toward it, so a layer with a large depth can't be culled while visible.
+    if ((overflow === "hidden" || overflow === "clip") && !preserves3d(node) && width !== null && height !== null) {
       style.contentVisibility = "auto";
       style.containIntrinsicSize = `${width}px ${height}px`;
     }
@@ -116,7 +119,7 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
 
   return (
     <div ref={register} data-node-id={id} style={style}>
-      {(node.shader || node.video) && <FillLayers node={node} />}
+      {(node.shader || node.video) && !preserves3d(node) && <FillLayers node={node} />}
       {childIds.map((child) => (
         <NodeView key={child} id={child} />
       ))}

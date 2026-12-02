@@ -66,7 +66,8 @@ function noBorderOffset(node: NodeData): boolean {
 
 function turned(node: NodeData): boolean {
   for (const key of TURNS) if (node.styles[key]) return true;
-  return false;
+  // Transform fields (a turn, a flip, a tilt) and a frame's camera move what is drawn inside too.
+  return !!(node.transform || node.scene3d);
 }
 
 /**
@@ -77,6 +78,7 @@ export function modelBox(node: NodeData, lookup: NodeLookup, parentBox: (id: str
   if (node.hidden || !placedByModel(node)) return undefined;
   const styles = node.styles;
   for (const key of UNMODELED) if (styles[key]) return undefined;
+  if (node.transform) return undefined;
   const width = px(styles.width);
   const height = px(styles.height);
   if (width === null || height === null) return undefined;
