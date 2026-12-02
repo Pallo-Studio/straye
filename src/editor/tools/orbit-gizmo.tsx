@@ -1,4 +1,5 @@
 import { has3d, readTransform, type Transform, type TransformPatch } from "@straye/doc";
+import { cn } from "@straye/ui";
 import type React from "react";
 import { type Point, quadOf, toLocal } from "../canvas/geometry";
 import { type EditorStore, useEditor, useView } from "../store";
@@ -26,7 +27,11 @@ export function startOrbit(store: EditorStore, event: React.PointerEvent, axis: 
   const start = { x: event.clientX, y: event.clientY };
   const initial = new Map<string, Transform>(ids.map((id) => [id, readTransform(store.node(id) ?? { styles: {} })]));
   store.checkpoint();
-  const move = (e: PointerEvent) => {
+  // Pointer moves come far faster than frames; each write redraws the canvas and goes out to everyone in the file, so
+  // the latest move is written once a frame, as the inspector's scrub fields do, and the last one on release.
+  let waiting: PointerEvent | null = null;
+  let frame = 0;
+  const write = (e: PointerEvent) => {
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
     store.edit((doc) => {
@@ -40,7 +45,19 @@ export function startOrbit(store: EditorStore, event: React.PointerEvent, axis: 
       }
     });
   };
+  const flush = () => {
+    frame = 0;
+    const e = waiting;
+    waiting = null;
+    if (e) write(e);
+  };
+  const move = (e: PointerEvent) => {
+    waiting = e;
+    if (!frame) frame = requestAnimationFrame(flush);
+  };
   const end = () => {
+    cancelAnimationFrame(frame);
+    flush();
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
@@ -128,43 +145,73 @@ export function OrbitGizmo() {
     >
       <title>Orbit</title>
       {/* About Y: the flat ring, dragged sideways. */}
-      <ellipse rx={radius} ry={flat} fill="none" stroke="var(--color-accent)" strokeWidth={1.5} opacity={0.9} />
-      <ellipse
-        data-orbit="y"
-        rx={radius}
-        ry={flat}
-        fill="none"
-        stroke="transparent"
-        strokeWidth={10}
-        className="pointer-events-auto cursor-ew-resize"
-        onPointerDown={(event) => startOrbit(store, event, "y")}
-      >
-        <title>Turn about Y (Shift snaps to 15°)</title>
-      </ellipse>
+      <Ring axis="y" rx={radius} ry={flat} onPointerDown={(event) => startOrbit(store, event, "y")}>
+        Turn about Y (Shift snaps to 15°)
+      </Ring>
       {/* About X: the upright ring, dragged up and down. */}
-      <ellipse rx={flat} ry={radius} fill="none" stroke="#F2366B" strokeWidth={1.5} opacity={0.9} />
-      <ellipse
-        data-orbit="x"
-        rx={flat}
-        ry={radius}
-        fill="none"
-        stroke="transparent"
-        strokeWidth={10}
-        className="pointer-events-auto cursor-ns-resize"
-        onPointerDown={(event) => startOrbit(store, event, "x")}
-      >
-        <title>Turn about X (Shift snaps to 15°)</title>
-      </ellipse>
+      <Ring axis="x" rx={flat} ry={radius} onPointerDown={(event) => startOrbit(store, event, "x")}>
+        Turn about X (Shift snaps to 15°)
+      </Ring>
       {/* The origin: a crosshair that drags. */}
       <g
         data-orbit="origin"
-        className="pointer-events-auto cursor-move"
+        className="group pointer-events-auto cursor-move"
         onPointerDown={(event) => startOrigin(store, event, id, quad.angle)}
       >
         <title>Drag the origin (Shift snaps to edges and middles)</title>
-        <circle r={7} fill="white" stroke="var(--color-accent)" strokeWidth={1.5} />
+        <circle
+          r={7}
+          fill="white"
+          stroke="var(--color-accent)"
+          strokeWidth={1.5}
+          className="transition-[r] duration-150 ease-out group-hover:[r:8]"
+        />
         <path d="M-4 0H4M0 -4V4" stroke="var(--color-accent)" strokeWidth={1.5} />
       </g>
     </svg>
+  );
+}
+
+/**
+ * One ring: the accent line over a white halo, so it reads on a layer of any colour, like the selection's handles. Its
+ * wide transparent stroke takes the drag, and hovering it thickens the line, so it is clear which ring will turn.
+ */
+function Ring({
+  axis,
+  rx,
+  ry,
+  onPointerDown,
+  children,
+}: {
+  axis: "x" | "y";
+  rx: number;
+  ry: number;
+  onPointerDown: (event: React.PointerEvent) => void;
+  children: string;
+}) {
+  return (
+    <g className="group">
+      <ellipse rx={rx} ry={ry} fill="none" stroke="white" strokeWidth={3} opacity={0.85} />
+      <ellipse
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth={1.5}
+        className="transition-[stroke-width] duration-150 ease-out group-hover:[stroke-width:2.5]"
+      />
+      <ellipse
+        data-orbit={axis}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={10}
+        className={cn("pointer-events-auto", axis === "x" ? "cursor-ns-resize" : "cursor-ew-resize")}
+        onPointerDown={onPointerDown}
+      >
+        <title>{children}</title>
+      </ellipse>
+    </g>
   );
 }
