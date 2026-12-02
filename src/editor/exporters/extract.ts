@@ -1,4 +1,5 @@
 import { domToCanvas, domToPng } from "modern-screenshot";
+import { ownMatrix } from "../canvas/geometry";
 import { freezeShaderLayers } from "../shaders/scheduler";
 import type { EditorStore } from "../store";
 import { freezeVideoLayers } from "../video-fill/freeze";
@@ -956,6 +957,45 @@ function walk(element: HTMLElement, ctx: Context): SceneItem | null {
 }
 
 /**
+ * Paints the layers of each frame that keeps nested layers 3D back to front. The picture is drawn through an SVG
+ * foreignObject, which keeps every layer's projection but not the browser's depth sorting, so a cube would show its
+ * far faces over its near ones. Each such frame's layers get a z-index by how near their centre is to the camera, in
+ * the space of the 3D context they share. This works on the export's own copy of the DOM.
+ */
+function depthSort(element: HTMLElement) {
+  const frames = [element, ...Array.from(element.querySelectorAll<HTMLElement>("[data-node-id]"))].filter(
+    (node) => getComputedStyle(node).transformStyle === "preserve-3d",
+  );
+  for (const frame of frames) {
+    // The 3D context's root: the nearest frame above that flattens.
+    let root: HTMLElement | null = frame.offsetParent as HTMLElement | null;
+    while (root && getComputedStyle(root).transformStyle === "preserve-3d")
+      root = root.offsetParent as HTMLElement | null;
+    const layers = Array.from(frame.children).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement && !!child.dataset.nodeId,
+    );
+    const depth = (layer: HTMLElement) => {
+      let matrix = new DOMMatrix();
+      let current: HTMLElement | null = layer;
+      while (current && current !== root) {
+        const parent = current.offsetParent as HTMLElement | null;
+        matrix = new DOMMatrix()
+          .translate(current.offsetLeft + (parent?.clientLeft ?? 0), current.offsetTop + (parent?.clientTop ?? 0))
+          .multiply(ownMatrix(current))
+          .multiply(matrix);
+        current = parent;
+      }
+      return matrix.transformPoint(new DOMPoint(layer.offsetWidth / 2, layer.offsetHeight / 2, 0, 1)).z;
+    };
+    const sorted = layers.map((layer) => ({ layer, z: depth(layer) })).sort((a, b) => a.z - b.z);
+    sorted.forEach(({ layer }, i) => {
+      if (getComputedStyle(layer).position === "static") layer.style.position = "relative";
+      layer.style.zIndex = String(i + 1);
+    });
+  }
+}
+
+/**
  * A subtree drawn in 3D, as one high-DPI picture in the vector file. Its layers get their transforms back (they were
  * lifted to measure layout boxes), the picture covers everything they project to, and the browser draws it through
  * modern-screenshot, which keeps each layer's computed styles. A transform of the layer's own goes into the picture
@@ -966,6 +1006,7 @@ function raster3d(element: HTMLElement, b: Box, ctx: Context, ownInPicture: bool
   const inner = Array.from(element.querySelectorAll<HTMLElement>("[data-node-id]"));
   for (const node of inner) if (node.dataset.exportTransform) node.style.transform = node.dataset.exportTransform;
   if (ownInPicture) element.style.transform = own;
+  depthSort(element);
   // What it draws over: its projected box with its own transform, else its layout box, and wherever its layers
   // project to unless it clips them.
   let area: Box = ownInPicture ? box(element, ctx.origin) : b;

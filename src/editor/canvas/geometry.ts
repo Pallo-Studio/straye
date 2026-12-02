@@ -120,7 +120,7 @@ export function accumulatedMatrix(element: HTMLElement, root: HTMLElement): DOMM
 }
 
 /** An element's own transform about its origin. */
-function ownMatrix(element: HTMLElement): DOMMatrix {
+export function ownMatrix(element: HTMLElement): DOMMatrix {
   const style = getComputedStyle(element);
   const parts = [style.transform, style.translate, style.rotate, style.scale];
   if (parts.every((part) => !part || part === "none")) return new DOMMatrix();
