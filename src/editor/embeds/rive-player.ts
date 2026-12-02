@@ -138,6 +138,7 @@ class RivePlayer {
     }
     this.teardown(layer);
     const build = ++layer.building;
+    layer.canvas.setAttribute("data-embed-state", "loading");
     const handle = { asset: embed.asset, ...riveFile(embed.asset) };
     layer.handle = handle;
     void Promise.all([loadRiveRuntime(), handle.file])
@@ -149,12 +150,14 @@ class RivePlayer {
         layer.error = null;
         layer.scene.advance(0);
         layer.dirty = true;
+        layer.canvas.setAttribute("data-embed-state", "live");
         this.wake();
       })
       .catch((error: unknown) => {
         if (layer.building !== build) return;
         layer.error = error instanceof Error ? error.message : String(error);
         layer.canvas.setAttribute("data-embed-error", layer.error);
+        layer.canvas.setAttribute("data-embed-state", "error");
       });
   }
 

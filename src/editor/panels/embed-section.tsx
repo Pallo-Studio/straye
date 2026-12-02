@@ -54,6 +54,9 @@ const ALIGNMENT_LABELS: Record<RiveAlignment, string> = {
 
 const FIRST = "";
 
+/** Fire and Emit: text actions like Replace and Reset, so a list of inputs reads as one list. */
+const TRY_BUTTON = "h-6 shrink-0 rounded-[6px] px-2 text-xs leading-4 text-text-2 hover:bg-hover hover:text-text";
+
 /** Fires a trigger input on the layer's embed as the canvas draws it. */
 function fire(store: EditorStore, id: string, input: string) {
   const canvas = store.elements.get(id)?.querySelector<HTMLCanvasElement>(":scope > canvas[data-embed-layer]");
@@ -72,6 +75,15 @@ function writer<T extends Embed>(store: EditorStore, ids: string[], embed: T) {
       store.notify?.((problem as Error).message);
     }
   };
+}
+
+/** What went wrong, in plain words and what to do; the runtime's own message is kept for its tooltip. */
+function EmbedProblem({ detail, children }: { detail: string; children: string }) {
+  return (
+    <p className="text-[11px] leading-[14px] text-danger-text" title={detail}>
+      {children}
+    </p>
+  );
 }
 
 function RemoveEmbed({ store, ids, readOnly }: SectionProps) {
@@ -158,7 +170,11 @@ function RiveSection({ store, ids, readOnly, embed }: SectionProps & { embed: Ri
           }}
         />
       </Row>
-      {error && <p className="text-xs leading-4 text-danger">{error}</p>}
+      {error && (
+        <EmbedProblem detail={error}>
+          This Rive file didn't load. Replace it with a fresh export from Rive.
+        </EmbedProblem>
+      )}
       <SelectField
         label="Artboard"
         value={embed.artboard ?? FIRST}
@@ -204,7 +220,7 @@ function RiveSection({ store, ids, readOnly, embed }: SectionProps & { embed: Ri
       </Row>
       {machine && machine.inputs.length > 0 && (
         <div className="flex flex-col gap-1.5" data-embed-inputs="">
-          <span className="px-0.5 text-xs leading-4 text-text-2">Inputs</span>
+          <span className="text-xs leading-4 text-text-2">Inputs</span>
           {machine.inputs.map((input) => {
             const own = embed.inputs?.[input.name];
             if (input.type === "number")
@@ -229,10 +245,10 @@ function RiveSection({ store, ids, readOnly, embed }: SectionProps & { embed: Ri
               );
             return (
               <Row key={input.name}>
-                <span className="min-w-0 flex-1 truncate px-0.5 text-xs leading-4 text-text">{input.name}</span>
+                <span className="min-w-0 flex-1 truncate text-xs leading-4 text-text-2">{input.name}</span>
                 <button
                   type="button"
-                  className="h-6 rounded-[6px] bg-tray px-2 text-xs leading-4 text-text hover:bg-hover dark:bg-[#222226]"
+                  className={TRY_BUTTON}
                   onClick={() => {
                     for (const id of ids) fire(store, id, input.name);
                   }}
@@ -310,10 +326,22 @@ function SplineSection({ store, ids, readOnly, embed }: SectionProps & { embed: 
           </button>
         )}
       </Row>
-      {error && <p className="text-xs leading-4 text-danger">{error}</p>}
+      {error && (
+        <EmbedProblem detail={error}>
+          {embed.sourceUrl
+            ? "This scene didn't load. Refresh it from Spline, or paste its code export URL again."
+            : "This scene didn't load. Paste its code export URL again."}
+        </EmbedProblem>
+      )}
+      {!contents && !error && (
+        <p className="text-[11px] leading-[14px] text-text-fade">Reading the scene's variables and events</p>
+      )}
+      {contents && !variables.length && !contents.events.length && (
+        <p className="text-[11px] leading-[14px] text-text-fade">This scene has no variables or events.</p>
+      )}
       {variables.length > 0 && (
         <div className="flex flex-col gap-1.5" data-embed-variables="">
-          <span className="px-0.5 text-xs leading-4 text-text-2">Variables</span>
+          <span className="text-xs leading-4 text-text-2">Variables</span>
           {variables.map(([name, initial]) => {
             const own = embed.variables?.[name];
             if (typeof initial === "number")
@@ -352,16 +380,16 @@ function SplineSection({ store, ids, readOnly, embed }: SectionProps & { embed: 
       )}
       {contents && contents.events.length > 0 && (
         <div className="flex flex-col gap-1.5" data-embed-events="">
-          <span className="px-0.5 text-xs leading-4 text-text-2">Events</span>
+          <span className="text-xs leading-4 text-text-2">Events</span>
           {contents.events.flatMap((event) =>
             event.objects.map((object) => (
               <Row key={`${event.name}:${object.id}`}>
-                <span className="min-w-0 flex-1 truncate px-0.5 text-xs leading-4 text-text">
+                <span className="min-w-0 flex-1 truncate text-xs leading-4 text-text-2">
                   {event.name} on {object.name}
                 </span>
                 <button
                   type="button"
-                  className="h-6 rounded-[6px] bg-tray px-2 text-xs leading-4 text-text hover:bg-hover dark:bg-[#222226]"
+                  className={TRY_BUTTON}
                   title={`Emit ${event.name} on ${object.name}, as a prototype's Set embed input does`}
                   onClick={() => {
                     for (const id of ids) {
