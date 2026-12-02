@@ -16,10 +16,13 @@ export const RENDER_URL = `${RENDER_ORIGIN}/`;
 
 /**
  * No page scripts: the renderer's own steps run through DevTools evaluation, which the page's policy doesn't
- * limit. Images, clips and fonts load from anywhere the network rules below allow.
+ * limit. Images, clips and fonts load from anywhere the network rules below allow. 'wasm-unsafe-eval' is the one
+ * thing script-src grants: compiling WebAssembly, which the Rive runtime the server puts in the page needs
+ * (mcp/embeds.ts) and the page's policy does gate, even for DevTools code. It runs no script: with no source
+ * allowed, the page's own markup still can't start one, so nothing of the page's can reach WebAssembly.
  */
 export const RENDER_CSP =
-  "default-src 'none'; script-src 'none'; img-src * data: blob:; media-src * data: blob:; " +
+  "default-src 'none'; script-src 'wasm-unsafe-eval'; img-src * data: blob:; media-src * data: blob:; " +
   "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src * data:; connect-src * data: blob:";
 
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);

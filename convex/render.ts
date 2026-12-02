@@ -135,8 +135,12 @@ export async function makeRenderer(ctx: ActionCtx): Promise<Renderer | null> {
   const { chromiumRenderer } = await import("../src/lib/server/render/chromium");
   // The deployment's own origins may sit inside the renderer's network (a self-hosted stack); everything else a page
   // asks for must be on the public internet (render/network.ts).
-  return chromiumRenderer(config.url, [siteOrigin(), ...assetBases()].filter(Boolean));
+  // The app's origin (SITE_URL) too: it serves the Rive runtime's wasm that render pages with embeds load.
+  return chromiumRenderer(config.url, [siteOrigin(), appOrigin(), ...assetBases()].filter(Boolean));
 }
+
+/** The app (SITE_URL), which serves the pinned Rive runtime (scripts/rive-runtime.ts). */
+export const appOrigin = () => (process.env.SITE_URL ?? "").replace(/\/+$/, "");
 
 /** The Convex site, where render pages resolve relative URLs (uploads are absolute already). */
 export const siteOrigin = () => (process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "");

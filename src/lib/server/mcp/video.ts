@@ -10,6 +10,7 @@ import {
 import { nameShim, type RenderPage } from "../render/page";
 import { animationPageScript } from "./animations";
 import { type BrowserEnv, base64, load, type Rect, ratioFor, rectOf, withPage } from "./browser";
+import { embedFrameScript, installPageEmbeds } from "./embeds";
 import { createGifEncoder } from "./gif";
 import { ToolError } from "./results";
 import { installPageShaders } from "./shaders";
@@ -402,6 +403,7 @@ export async function muxVideo(format: "mp4" | "webm", recorded: Recorded, fps: 
 /** Records one node as a GIF: the same frames as a video, encoded in the page. */
 async function recordGif(
   page: RenderPage,
+  html: string,
   job: VideoJob,
   background: string,
   frames: number,
@@ -415,10 +417,11 @@ async function recordGif(
   });
   await installPageShaders(page);
   const clips = (await page.evaluate(call(installVideos as never))) as number;
+  const embeds = await installPageEmbeds(page, html);
   await page.evaluate(gifSetup(size.width, size.height, job.fps, background));
   const started = Date.now();
   for (let i = 0; i < frames; i++) {
-    await stepFrame(page, size.ratio, i / job.fps, clips);
+    await stepFrame(page, size.ratio, i / job.fps, clips, embeds);
     const picture = base64(await page.screenshot({ clip: rect, type: "png", omitBackground: true }));
     await page.evaluate(call(gifFrame as never, picture, "image/png"));
     if (i === SAMPLE_FRAMES - 1 && frames > SAMPLE_FRAMES) {
@@ -430,14 +433,30 @@ async function recordGif(
   return { bytes: fromBase64(encoded), width: size.width, height: size.height };
 }
 
-/** Puts the page at one moment: shaders drawn, video fills and CSS animations seeked to `seconds` in. */
-async function stepFrame(page: RenderPage, ratio: number, seconds: number, clips: number): Promise<void> {
+/**
+ * Puts the page at one moment: shaders drawn, video fills and CSS animations seeked, and Rive embeds stepped (from
+ * their start, at 60 steps a second, embeds.ts) to `seconds` in.
+ */
+async function stepFrame(
+  page: RenderPage,
+  ratio: number,
+  seconds: number,
+  clips: number,
+  embeds: boolean,
+): Promise<void> {
   await page.evaluate(`window.__strayeDrawShaders(${ratio}, ${seconds})`);
   if (clips) await page.evaluate(call(seekVideos as never, seconds));
+  if (embeds) await page.evaluate(embedFrameScript(ratio, seconds));
   await page.evaluate(animationPageScript(seconds * 1000));
 }
 
-async function record(page: RenderPage, job: VideoJob, background: string, frames: number): Promise<Recorded> {
+async function record(
+  page: RenderPage,
+  html: string,
+  job: VideoJob,
+  background: string,
+  frames: number,
+): Promise<Recorded> {
   const rect: Rect = await rectOf(page, job.nodeId);
   const size = videoFrameSize(job.scale, rect);
   // The viewport holds the node at the frame's density, so each screenshot comes out at the video's size.
@@ -448,6 +467,7 @@ async function record(page: RenderPage, job: VideoJob, background: string, frame
   });
   await installPageShaders(page);
   const clips = (await page.evaluate(call(installVideos as never))) as number;
+  const embeds = await installPageEmbeds(page, html);
   const mime = job.format === "webm" ? "image/png" : "image/jpeg";
   await page.evaluate(
     call(startEncoding as never, {
@@ -460,7 +480,7 @@ async function record(page: RenderPage, job: VideoJob, background: string, frame
   );
   const started = Date.now();
   for (let i = 0; i < frames; i++) {
-    await stepFrame(page, size.ratio, i / job.fps, clips);
+    await stepFrame(page, size.ratio, i / job.fps, clips, embeds);
     const picture = base64(
       await page.screenshot({
         clip: rect,
@@ -494,7 +514,7 @@ export async function renderVideo(
     const gif = await withPage(env, async (page) => {
       await load(page, html);
       try {
-        return await recordGif(page, job, background, frames);
+        return await recordGif(page, html, job, background, frames);
       } catch (error) {
         if (error instanceof ToolError) throw error;
         const message = error instanceof Error ? error.message : String(error);
@@ -506,7 +526,7 @@ export async function renderVideo(
   const recorded = await withPage(env, async (page) => {
     await load(page, html);
     try {
-      return await record(page, job, background, frames);
+      return await record(page, html, job, background, frames);
     } catch (error) {
       if (error instanceof ToolError) throw error;
       const message = error instanceof Error ? error.message : String(error);

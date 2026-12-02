@@ -2,6 +2,7 @@ import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY } from "../../p
 import { NO_RENDERER, type Renderer, type RenderPage } from "../render/page";
 import { freezePageAnimations } from "./animations";
 import { OUT_OF_TIME, runBatch } from "./batch";
+import { drawPageEmbeds } from "./embeds";
 import { imagePdf, layOutPrintSheets, type PdfPage, printSheets } from "./pdf";
 import { ToolError } from "./results";
 import { drawPageShaders } from "./shaders";
@@ -46,8 +47,9 @@ async function waitForAssets(): Promise<void> {
 }
 
 /**
- * Puts a render page in the tab, waits for its fonts and images, draws its shader fills (at 2x) and holds its CSS
- * animations still: each at its poster time, or every one at `time` (ms) when given (get_screenshot's time).
+ * Puts a render page in the tab, waits for its fonts and images, draws its shader fills and embeds (at 2x, embeds at
+ * their poster time) and holds its CSS animations still: each at its poster time, or every one at `time` (ms) when
+ * given (get_screenshot's time).
  */
 export async function load(page: RenderPage, html: string, options: { time?: number } = {}): Promise<void> {
   await page.setViewport({ width: 1600, height: 1200, deviceScaleFactor: 1 });
@@ -55,6 +57,8 @@ export async function load(page: RenderPage, html: string, options: { time?: num
   await page.run(waitForAssets);
   // Shader fills draw once the page is in (at 2x, enough for screenshots and most exports).
   await drawPageShaders(page, 2);
+  // Rive embeds too, with the runtime the server puts in the page (embeds.ts).
+  await drawPageEmbeds(page, html, 2);
   await freezePageAnimations(page, options.time);
 }
 
@@ -275,7 +279,10 @@ export async function renderImages(
             const ratio = ratioFor(item.scale, rect);
             await fitViewport(page, rect, ratio);
             // Larger exports redraw shader fills at their own density rather than stretching the 2x drawing.
-            if (ratio > 2) await drawPageShaders(page, ratio);
+            if (ratio > 2) {
+              await drawPageShaders(page, ratio);
+              await drawPageEmbeds(page, job.html, ratio);
+            }
             const type = item.format === "jpg" ? "jpeg" : (item.format as "png" | "webp");
             const bytes = await page.screenshot({
               type,
@@ -468,8 +475,10 @@ export async function renderPdf(env: BrowserEnv, html: string, nodeIds: string[]
     const known = printing;
 
     await page.run(addPdfTextLayer, TEXT_LAYER_FIXED_IN);
-    // Printed pages are clones of the drawing, and a cloned canvas is blank: shader fills become pictures first.
+    // Printed pages are clones of the drawing, and a cloned canvas is blank: shader fills and embeds become pictures
+    // first.
     await drawPageShaders(page, 2, true);
+    await drawPageEmbeds(page, html, 2, true);
     // Each printed page shows a copy of the artboard holding its node, shifted so the node sits at the page's top
     // left. Copying the whole drawing for every page made a combined PDF of n artboards print n * n of them, which
     // ran past the print timeout for a few dozen frames.
