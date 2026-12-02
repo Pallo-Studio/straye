@@ -386,10 +386,16 @@ export class PrototypeCode {
       press: "While pressing",
       afterDelay: "After delay",
       key: "Key",
+      embedEvent: "On embed event",
     }[interaction.trigger.type];
     const what = interaction.actions
       .map((action) => {
-        const target = "destinationId" in action ? this.doc.node(action.destinationId)?.name : undefined;
+        const target =
+          "destinationId" in action
+            ? this.doc.node(action.destinationId)?.name
+            : action.type === "setEmbedInput"
+              ? `${action.input} on ${this.doc.node(action.targetId)?.name ?? "a missing layer"}`
+              : undefined;
         const label = {
           navigate: "navigate to",
           back: "back",
@@ -399,6 +405,7 @@ export class PrototypeCode {
           scrollTo: "scroll to",
           openUrl: "open link",
           changeTo: "change variant",
+          setEmbedInput: "set embed input",
         }[action.type];
         return target ? `${label} ${target}` : label;
       })

@@ -168,12 +168,12 @@ describe("video fills in the doc", () => {
     const { doc, id } = docWithVideo(fill({ speed: 1.5, start: 2 }));
     const jsx = toJsx(doc, [id]);
     expect(jsx).toContain("<video");
-    expect(jsx).toContain(`src="${SRC}"`);
-    expect(jsx).toContain(`poster="${POSTER}"`);
+    expect(jsx).toContain(`src={"${SRC}"}`);
+    expect(jsx).toContain(`poster={"${POSTER}"}`);
     expect(jsx).toMatch(/autoPlay\n\s+loop\n\s+muted\n\s+playsInline/);
     expect(jsx).toContain("video.playbackRate = 1.5; video.currentTime = 2;");
     const tailwind = toTailwindJsx(doc, [id]);
-    expect(tailwind).toContain('className="absolute inset-0 -z-10 size-full rounded-[inherit] object-cover"');
+    expect(tailwind).toContain('className={"absolute inset-0 -z-10 size-full rounded-[inherit] object-cover"}');
   });
 
   it("leaves out flags that are off", () => {
@@ -270,7 +270,7 @@ describe("video fills in instances", () => {
     doc.setVideo([layer], other);
     const code = componentCode(doc, [instance], "inline") ?? "";
     expect(code).toMatch(/mediaVideo = \(?\s*<video/);
-    expect(code).toContain(`src="${other.src}"`);
+    expect(code).toContain(`src={"${other.src}"}`);
     expect(code).toContain("{mediaVideo}");
   });
 });

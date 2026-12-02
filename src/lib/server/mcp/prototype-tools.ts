@@ -58,6 +58,7 @@ function artboardOf(doc: CanvasDoc, id: string): string | null {
 function describeAction(doc: CanvasDoc, action: Action) {
   const out: Record<string, unknown> = { ...action };
   if ("destinationId" in action) out.destinationName = doc.node(action.destinationId)?.name ?? null;
+  if (action.type === "setEmbedInput") out.targetName = doc.node(action.targetId)?.name ?? null;
   if (action.type === "changeTo")
     out.variantName =
       findMain(doc.componentSource, action.variantId)?.node.name ?? doc.node(action.variantId)?.name ?? null;

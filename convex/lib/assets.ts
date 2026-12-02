@@ -1,4 +1,6 @@
-// Stored files people and agents see by URL: uploaded images and clips (assets/<fileId>/), dashboard thumbnails
+import { MAX_RIVE_BYTES, RIVE_TYPE, riveFileProblem } from "../../packages/doc/src/embed";
+
+// Stored files people and agents see by URL: uploaded images, clips and Rive files (assets/<fileId>/), dashboard thumbnails
 // (thumbnails/<fileId>/), team fonts (fonts/<teamId>/) and MCP exports (exports/<fileId>/). Pure, with no Convex
 // imports, so Convex, the browser and the Worker build and recognise their URLs the same way.
 //
@@ -31,6 +33,26 @@ export const IMAGE_TYPES: Record<string, string> = {
 /** Video fills (packages/doc video.ts): MP4 or WebM. */
 export const VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
 
+/** Rive embeds (packages/doc embed.ts): a .riv, sent as application/x-rive, up to 20 MB. */
+export const RIVE_TYPES: Record<string, string> = { [RIVE_TYPE]: "riv" };
+export { MAX_RIVE_BYTES };
+
+/** Why bytes sent as a .riv aren't one the runtime plays (packages/doc riveFileProblem), or null when they are. */
+export function sniffRive(head: Uint8Array): string | null {
+  return riveFileProblem(head);
+}
+
+/**
+ * The most bytes an asset of `type` may have, and what to say past it: Rive files 20 MB, clips 50 MB, images 25 MB.
+ * Null for a type assets don't take.
+ */
+export function assetLimit(type: string): { bytes: number; message: string } | null {
+  if (RIVE_TYPES[type]) return { bytes: MAX_RIVE_BYTES, message: "Rive files can be up to 20 MB." };
+  if (VIDEO_TYPES[type]) return { bytes: MAX_VIDEO_BYTES, message: "Videos can be up to 50 MB." };
+  if (IMAGE_TYPES[type]) return { bytes: MAX_ASSET_BYTES, message: "Images can be up to 25 MB." };
+  return null;
+}
+
 export const THUMBNAIL_TYPES: Record<string, string> = {
   "image/webp": "webp",
   "image/png": "png",
@@ -47,6 +69,7 @@ export const CONTENT_TYPES: Record<string, string> = {
   svg: "image/svg+xml",
   mp4: "video/mp4",
   webm: "video/webm",
+  riv: RIVE_TYPE,
   woff2: "font/woff2",
   woff: "font/woff",
   ttf: "font/ttf",

@@ -183,7 +183,7 @@ Everything people upload and every email goes through Convex.
 
 ## MCP server
 
-`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below), set_transform_3d (3D transforms below), and set_keyframes, set_animation and list_animation_presets (Animation below): 58 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
+`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below), set_transform_3d (3D transforms below), set_keyframes, set_animation and list_animation_presets (Animation below), and place_rive and set_embed_inputs (Rive embeds below): 60 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
 
 ```sh
 # Sign in with your Straye account (then /mcp, Authenticate, in Claude Code)
@@ -631,3 +631,37 @@ Layers play CSS animations on the canvas (`packages/doc` `animation.ts`, `keyfra
 - MCP: `set_keyframes` (create, replace, rename, delete), `set_animation` (a list, or a preset with timing),
   `list_animation_presets`; `write_html` imports `<style>` `@keyframes` (onto the shell) and lifts inline `animation`
   styles into the field, as `update_styles` does; `get_node_info` and `get_computed_styles` report the list.
+
+## Rive embeds
+
+A frame or rectangle can play a Rive file (`.riv`) behind its content (`packages/doc` `embed.ts`), on a canvas layer
+like a video fill's: `node.embed` is `{ kind: "rive", asset, artboard?, stateMachine?, animation?, fit, alignment,
+inputs?, posterTime? }`, overridden per instance or breakpoint like a shader (`<key>|embed`, false takes the main's
+off). `kind` leaves room for other runtimes.
+
+- Uploads: a `.riv` dropped on the canvas (or picked in the Embed section) goes through the asset upload as
+  `application/x-rive` (`convex/assets.ts`, `convex/uploadsNode.ts`), up to 20 MB, counted against storage, and is
+  refused unless its first bytes are `RIVE` and format version 7. The frame it makes is the first artboard's size.
+- Runtime: `@rive-app/canvas`, pinned in `package.json`, is imported the first time an embed draws (never preloaded,
+  `scripts/route-preload.ts`). Its wasm and script are served from the app's own origin at
+  `/vendor/rive/<version>/` (`scripts/rive-runtime.ts`: `bun run dev` answers from `node_modules`, `vite build`
+  copies them into `dist`), never a CDN. One loop plays every embed on the motion clock (`src/editor/embeds`), each
+  file decoded once for every layer drawing it.
+- Stills: exports and thumbnails draw each embed at its poster time (1000 ms unless set). The render page carries
+  each as `<canvas data-rive>`; the server fetches the runtime's script from `SITE_URL` and puts it in the page through
+  the DevTools protocol (`src/lib/server/mcp/embeds.ts`), and the page loads the wasm from there too. `RENDER_CSP`
+  allows `script-src 'wasm-unsafe-eval'` for that, and nothing else; the self-hosted renderer counts `SITE_URL` among
+  the deployment's own origins. Video export steps each embed to every frame's moment. Without `SITE_URL` the
+  embeds are left blank and the rest of the picture still draws.
+- Prototypes: the `setEmbedInput` action sets a number or boolean input (or fires a trigger) on an embed in the same
+  frame, and the `embedEvent` trigger runs when the layer's embed reports a Rive event by that name. In present mode
+  the canvas takes the pointer, so the state machine's own listeners work.
+- Code: JSX draws embeds with `@rive-app/react-canvas` (`useRive` with the file, artboard, state machine, layout and
+  starting inputs, in one `RiveEmbed` component); HTML puts a `<canvas>` in the box and ends with the pinned runtime
+  from jsDelivr, with its integrity hash.
+- MCP: `place_rive` takes the file as base64, one of the file's uploads, or an https URL (fetched once from the
+  public internet and stored). The call runs in a Node action, whose arguments Convex caps at 5 MiB, so base64 carries
+  a .riv of about 3.5 MB at most; larger files go by URL or upload. It puts the file on a layer or a new frame, and, with a renderer, reads the file to size the
+  frame, check the names and list the inputs. `set_embed_inputs` sets starting values; `write_html` takes
+  `data-rive`; `get_node_info` reports the embed.
+

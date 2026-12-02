@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { screenshot } from "../mcp/browser";
+import { renderImages, renderPdf, screenshot } from "../mcp/browser";
 import { ToolError } from "../mcp/results";
 import {
   type CloudflareCall,
@@ -160,6 +161,90 @@ describe("the Cloudflare REST backend", () => {
     expect(() => readMark(`<div id="${DONE_ID}" data-error="${encodeURIComponent("boom")}"></div>`)).toThrow("boom");
     expect(() => readMark("<html></html>")).toThrow(/never finished/);
     expect(pageProgram([], "1")).toContain("document.fonts.ready");
+  });
+
+  it("replays the Rive embed draw in the screenshot call, after the runtime it needs", async () => {
+    const origin = "https://cf-embeds.example.test";
+    vi.stubEnv("SITE_URL", origin);
+    const runtime = readFileSync(new URL("../../../../node_modules/@rive-app/canvas/rive.js", import.meta.url), "utf8");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(runtime)),
+    );
+    try {
+      const calls: CloudflareCall[] = [];
+      const placed = { rect: { x: 0, y: 0, width: 100, height: 100 }, imagesPending: false };
+      const renderer = cloudflareRenderer(async (call) => {
+        calls.push(call);
+        if (call.action === "content") {
+          const mark = `<div id="${DONE_ID}" data-out="${encodeURIComponent(JSON.stringify(placed))}"></div>`;
+          return {
+            ok: true,
+            bytes: new TextEncoder().encode(JSON.stringify({ success: true, result: mark })),
+            contentType: "application/json",
+          };
+        }
+        return { ok: true, bytes: new Uint8Array([9]), contentType: "image/jpeg" };
+      });
+      const html = `<html><body><div data-node-id="n1"><canvas data-embed-layer data-rive='{"asset":"x.riv"}'></canvas></div></body></html>`;
+      await screenshot({ renderer }, html, "n1", 1);
+      const shot = calls.find((call) => call.action === "screenshot") as CloudflareCall;
+      const script = (shot.body.addScriptTag as { content: string }[])[0]?.content ?? "";
+      const install = script.indexOf(runtime.slice(0, 200));
+      const draw = script.indexOf("canvas[data-embed-layer][data-rive]");
+      expect(install).toBeGreaterThan(-1);
+      expect(draw).toBeGreaterThan(install);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("the Rive runtime in Cloudflare calls", () => {
+  it("rides along once per call, however many times the embeds are drawn", async () => {
+    vi.stubEnv("SITE_URL", "https://cf-embeds-once.example.test");
+    const runtime = readFileSync(new URL("../../../../node_modules/@rive-app/canvas/rive.js", import.meta.url), "utf8");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(runtime)),
+    );
+    try {
+      const calls: CloudflareCall[] = [];
+      const placed = { rect: { x: 0, y: 0, width: 100, height: 100 }, imagesPending: false };
+      const renderer = cloudflareRenderer(async (call) => {
+        calls.push(call);
+        if (call.action === "content") {
+          const mark = `<div id="${DONE_ID}" data-out="${encodeURIComponent(JSON.stringify(placed))}"></div>`;
+          return {
+            ok: true,
+            bytes: new TextEncoder().encode(JSON.stringify({ success: true, result: mark })),
+            contentType: "application/json",
+          };
+        }
+        return { ok: true, bytes: new Uint8Array([9]), contentType: "image/png" };
+      });
+      const html = `<html><body><div data-node-id="n1"><canvas data-embed-layer data-rive='{"asset":"x.riv"}'></canvas></div></body></html>`;
+      // Two items past 2x redraw the embeds at their own density; a PDF draws them again as pictures to print.
+      const items = [
+        { nodeId: "n1", format: "png", scale: "3x" },
+        { nodeId: "n1", format: "webp", scale: "4x" },
+      ];
+      await renderImages({ renderer }, [{ html, items }]);
+      await renderPdf({ renderer }, html, ["n1"]);
+      const acting = calls.filter((call) => call.action !== "content");
+      expect(acting.map((call) => call.action)).toEqual(["screenshot", "screenshot", "pdf"]);
+      const count = (script: string, part: string) => script.split(part).length - 1;
+      const scripts = acting.map((call) => (call.body.addScriptTag as { content: string }[])[0]?.content ?? "");
+      expect(scripts.map((script) => count(script, runtime.slice(0, 200)))).toEqual([1, 1, 1]);
+      // The draws themselves are all still there, after the runtime.
+      expect(scripts.map((script) => count(script, "canvas[data-embed-layer][data-rive]"))).toEqual([2, 3, 2]);
+      for (const script of scripts)
+        expect(script.indexOf(runtime.slice(0, 200))).toBeLessThan(script.indexOf("canvas[data-embed-layer]"));
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });
 

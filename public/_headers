@@ -7,6 +7,11 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The Rive runtime's files (scripts/rive-runtime.ts): the version is in the path, so they never change either.
+/vendor/rive/*
+  Cache-Control: public, max-age=31536000, immutable
+  Access-Control-Allow-Origin: *
+
 # The service worker (scripts/service-worker.ts): a new deploy must reach the browser on its next check.
 /sw.js
   Cache-Control: no-cache

@@ -5,6 +5,7 @@ import { ConvexError, v } from "convex/values";
 import { KeyRefused } from "../src/lib/server/mcp/convex";
 import { errorResult, ToolError } from "../src/lib/server/mcp/results";
 import { callTool, type ToolHost } from "../src/lib/server/mcp/tools";
+import { mayLoad, publicFetch } from "../src/lib/server/render/network";
 import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, internalAction } from "./_generated/server";
 import { storeBytes, storeDataUrlImage, storeExportFile } from "./assets";
@@ -45,6 +46,10 @@ function hostFor(ctx: ActionCtx, renderer: ToolHost["renderer"]): ToolHost {
       asTool(() =>
         storeExportFile(ctx, { fileId: fileIdOf(fileId), agentKeyId: keyId, name, extension, contentType, bytes }),
       ),
+    async deleteAsset(url) {
+      const key = assetKeyFromUrl(url);
+      if (key) await blobStore(ctx).delete(key);
+    },
     async readAsset(url) {
       const key = assetKeyFromUrl(url);
       if (!key) return null;
@@ -54,6 +59,10 @@ function hostFor(ctx: ActionCtx, renderer: ToolHost["renderer"]): ToolHost {
       return { bytes: await stored.bytes(), contentType: stored.contentType ?? CONTENT_TYPES[extension] ?? "" };
     },
     renderer,
+    // URLs agents hand over (place_rive's url) are fetched only from the public internet.
+    mayFetch: (url) => mayLoad(url, new Set()),
+    // And fetched through connections that check each address they dial, so a name can't rebind between the two.
+    fetcher: publicFetch,
     appOrigin: siteUrl(),
     siteOrigin: siteOrigin(),
   };

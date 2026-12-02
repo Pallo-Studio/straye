@@ -14,6 +14,7 @@ import {
 } from "./browser";
 import { pinnedNodeIds, shapeCommentResult } from "./comments";
 import type { FileRef, Identity } from "./convex";
+import { RIVE_TYPE, readRiveContents, resolveRive } from "./embed-place";
 import { fontFamilyInfo } from "./fonts";
 import { GUIDES, IMAGE_GENERATION_OFF } from "./guides";
 import { searchIconsTool } from "./icon-tools";
@@ -62,6 +63,8 @@ export type ToolHost = {
   storeImage: StoreImage;
   /** Stores bytes the server made (a social image) with the file's uploads; answers the asset URL. */
   storeAsset(fileId: string, keyId: string, bytes: Uint8Array, contentType: string): Promise<string>;
+  /** Deletes an asset storeAsset stored, by its URL, for a call that failed after storing it. */
+  deleteAsset?(url: string): Promise<void>;
   /** Stores an export download; answers a link that lasts an hour. */
   storeExport(
     fileId: string,
@@ -78,6 +81,13 @@ export type ToolHost = {
   readAsset(url: string): Promise<{ bytes: Uint8Array; contentType: string } | "missing" | null>;
   /** What draws screenshots and exports, or null when the deployment has none. */
   renderer: Renderer | null;
+  /** Whether the server may fetch a URL an agent gave (public internet only, render/network.ts). Node only. */
+  mayFetch?: (url: string) => Promise<boolean>;
+  /**
+   * What fetches those URLs: one that checks every address it connects to (render/network.ts publicFetch), since
+   * mayFetch's own lookup can answer differently from the fetch's. Node only.
+   */
+  fetcher?: typeof fetch;
   /** The app's origin (SITE_URL), for file URLs. */
   appOrigin: string;
   /** The Convex site (CONVEX_SITE_URL), where render pages resolve relative URLs. */
@@ -421,6 +431,47 @@ async function runJob(context: Context, file: FileRef, job: RenderJob, located: 
   };
 }
 
+/**
+ * place_rive's arguments for the page: its .riv stored with the file (embed-place.ts) and named by its asset URL,
+ * and what the file holds as the deployment's renderer reads it (artboards, state machines, inputs), for sizing the
+ * frame and checking the names given. A file the renderer can't read still places; the result says why.
+ */
+async function placeRiveArgs(
+  context: Context,
+  file: FileRef,
+  args: Record<string, unknown>,
+): Promise<{ args: Record<string, unknown>; stored: string | null }> {
+  const resolved = await resolveRive(file.id, args, {
+    store: (bytes) => context.host.storeAsset(file.id, context.identity.keyId, bytes, RIVE_TYPE),
+    read: async (url) => {
+      const stored = await context.host.readAsset(url);
+      return stored === "missing" || stored === null ? stored : { bytes: stored.bytes };
+    },
+    ...(context.host.mayFetch ? { mayFetch: context.host.mayFetch } : {}),
+    ...(context.host.fetcher ? { fetcher: context.host.fetcher } : {}),
+  });
+  let contents: unknown = null;
+  let unread: string | null = null;
+  if (context.host.renderer) {
+    try {
+      contents = await readRiveContents({ renderer: context.host.renderer }, resolved.asset, context.host.appOrigin);
+    } catch (error) {
+      unread = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const { file: _bytes, url: _url, ...rest } = args;
+  return {
+    args: {
+      ...rest,
+      asset: resolved.asset,
+      ...(resolved.name ? { fileName: resolved.name } : {}),
+      ...(contents ? { contents } : {}),
+      ...(unread ? { unread } : {}),
+    },
+    stored: resolved.stored ? resolved.asset : null,
+  };
+}
+
 /** An image fill's bytes as a data: URL: uploads straight from storage, anything else fetched. */
 async function fetchImage(context: Context, url: string): Promise<{ dataUrl: string } | null> {
   if (url.startsWith("data:")) return { dataUrl: url };
@@ -579,7 +630,22 @@ export async function callTool(context: Context, name: string, args: Record<stri
     }
   }
 
-  const outcome = await roomCall(context, file, name, args);
+  // place_rive stores its file first, so the page can read it; a call that then fails deletes it again, rather
+  // than leave a file nothing uses counted against the workspace's storage.
+  const placing = name === "place_rive" ? await placeRiveArgs(context, file, args) : null;
+  const discard = async () => {
+    if (placing?.stored) await context.host.deleteAsset?.(placing.stored).catch(() => {});
+  };
+  let outcome: Awaited<ReturnType<typeof roomCall>>;
+  try {
+    outcome = await roomCall(context, file, name, placing?.args ?? args);
+  } catch (error) {
+    // A refusal means the page took nothing. Any other failure (the transport) may come after the page took the
+    // call, with the new layer already pointing at the file, so the file stays.
+    if (error instanceof ToolError) await discard();
+    throw error;
+  }
+  if (outcome.result?.isError) await discard();
   if (outcome.result)
     return {
       content: [outcome.header, ...outcome.result.content],

@@ -4,6 +4,7 @@ import viteReact from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { themeBootScript } from "./packages/ui/src/theme";
+import { riveRuntime } from "./scripts/rive-runtime";
 import { routePreload } from "./scripts/route-preload";
 import { serviceWorker } from "./scripts/service-worker";
 
@@ -119,6 +120,8 @@ export default defineConfig(({ mode }) => ({
     convexPreconnect(mode),
     routePreload(),
     serviceWorker(BUILD_ID),
+    // The Rive runtime's wasm and script, from this origin (scripts/rive-runtime.ts).
+    riveRuntime(),
   ],
   define: { "import.meta.env.VITE_STRAYE_BUILD": JSON.stringify(BUILD_ID) },
   // Yjs checks its own identity at import time, so a second copy (a nested install, or a dep that Vite discovers

@@ -46,6 +46,7 @@ import {
   TRANSFORM_FIELD,
 } from "./components";
 import { longhandsOf, mergeStyles, px } from "./css";
+import { copyEmbed, type Embed, isEmbedValue } from "./embed";
 import { htmlToSpecs } from "./html";
 import { copyIconRef, isIconRef } from "./icon";
 import {
@@ -820,6 +821,9 @@ export class CanvasDoc {
     const video = spec.instance && !instance ? (spec.instance.resolvedVideo ?? spec.video) : spec.video;
     if (video && spec.type !== "text") map.set("video", copyVideoFill(video));
     else if (instance && spec.instance?.noVideo) map.set("video", false);
+    const embed = spec.instance && !instance ? (spec.instance.resolvedEmbed ?? spec.embed) : spec.embed;
+    if (embed && spec.type !== "text") map.set("embed", copyEmbed(embed));
+    else if (instance && spec.instance?.noEmbed) map.set("embed", false);
     if (spec.icon && spec.type === "svg") map.set("icon", copyIconRef(spec.icon));
     const prototype: NodeSpec = { type: spec.type };
     copyPrototypeFields(prototype, (key) => spec[key]);
@@ -1768,6 +1772,29 @@ export class CanvasDoc {
   }
 
   /**
+   * An embed (a Rive file) drawn behind the nodes' content (null removes it). Text nodes take none. Like setVideo:
+   * inside an instance it overrides the main's; removing one the main draws stores false so it stays removed.
+   */
+  setEmbed(ids: string[], embed: Embed | null): void {
+    this.transact(() => {
+      for (const id of ids) {
+        if (isVirtualId(id)) {
+          const node = this.node(id);
+          if (!node || node.type === "text") continue;
+          if (embed) this.setOverride(id, "embed", copyEmbed(embed));
+          else if (node.embed) this.setOverride(id, "embed", false);
+          continue;
+        }
+        const map = this.nodeY(id);
+        if (embed) {
+          if (map.get("type") !== "text") map.set("embed", copyEmbed(embed));
+        } else if (this.isInstance(id) && this.instanceMain(id)?.embed) map.set("embed", false);
+        else map.delete("embed");
+      }
+    });
+  }
+
+  /**
    * The layers' animations, replaced as a list (null or an empty list removes them). Inside an instance the list
    * overrides the main's; removing animations the main plays stores an empty list, so they stay off, on the
    * instance's root as on its layers (components.ts).
@@ -2161,6 +2188,11 @@ export class CanvasDoc {
       if (node.video) spec.instance.resolvedVideo = copyVideoFill(node.video);
       if (ownVideo === false) spec.instance.noVideo = true;
       else if (ownVideo) spec.video = copyVideoFill(ownVideo);
+      // And its embed.
+      const ownEmbed = this.ownEmbed(node, raw);
+      if (node.embed) spec.instance.resolvedEmbed = copyEmbed(node.embed);
+      if (ownEmbed === false) spec.instance.noEmbed = true;
+      else if (ownEmbed) spec.embed = copyEmbed(ownEmbed);
     } else {
       if (node.breakpoint && !node.breakpoint.missing) {
         // A breakpoint copies as its link and overrides; its layers come along only for where the base is missing.
@@ -2174,6 +2206,7 @@ export class CanvasDoc {
       }
       if (node.shader) spec.shader = copyShader(node.shader);
       if (node.video) spec.video = copyVideoFill(node.video);
+      if (node.embed) spec.embed = copyEmbed(node.embed);
     }
     // A stored instance copies only the interactions it has itself; those of its main stay inherited.
     const prototype = node.instance && !node.source ? (this.rawNode(id) ?? node) : node;
@@ -2243,6 +2276,14 @@ export class CanvasDoc {
     const main = findMain(this.componentSource, node.instance?.componentId ?? "")?.node.video;
     if (!node.video) return main ? false : undefined;
     return main && JSON.stringify(main) === JSON.stringify(node.video) ? undefined : node.video;
+  }
+
+  /** The embed an instance sets on its root over its main's, as ownShader reads its shader. */
+  private ownEmbed(node: NodeData, raw: NodeData | null): Embed | false | undefined {
+    if (raw) return raw.embed ?? (raw.instance?.noEmbed ? false : undefined);
+    const main = findMain(this.componentSource, node.instance?.componentId ?? "")?.node.embed;
+    if (!node.embed) return main ? false : undefined;
+    return main && JSON.stringify(main) === JSON.stringify(node.embed) ? undefined : node.embed;
   }
 
   private ownShader(node: NodeData, raw: NodeData | null): ShaderFill | false | undefined {
@@ -2668,6 +2709,9 @@ export function readNode(id: string, map: YNode): NodeData {
   const video = map.get("video") as VideoFill | false | undefined;
   if (video && typeof video === "object" && typeof video.src === "string") node.video = copyVideoFill(video);
   else if (video === false && node.instance) node.instance.noVideo = true;
+  const embed = map.get("embed");
+  if (isEmbedValue(embed)) node.embed = copyEmbed(embed);
+  else if (embed === false && node.instance) node.instance.noEmbed = true;
   const icon = map.get("icon");
   if (isIconRef(icon)) node.icon = copyIconRef(icon);
   const semantics = map.get("semantics") as Semantics | undefined;

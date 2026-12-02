@@ -12,6 +12,7 @@ import {
   type Trigger,
 } from "@straye/doc";
 import * as Y from "yjs";
+import { rivePlayer } from "../../embeds/rive-player";
 import { EditorStore } from "../../store";
 import type { LayerState } from "./smart-plan";
 
@@ -318,6 +319,18 @@ export class PlayerEngine {
     return out;
   }
 
+  /**
+   * An event a layer's embed reported (a Rive event, by name; embeds/rive-player.ts): the layer's embedEvent
+   * interactions for that name run. False when none did.
+   */
+  embedEvent(id: string, name: string, anchor: Element | null): boolean {
+    const found = (this.store.node(id)?.interactions ?? []).filter(
+      (interaction) => interaction.trigger.type === "embedEvent" && interaction.trigger.name === name,
+    );
+    for (const interaction of found) this.run(id, interaction, anchor);
+    return found.length > 0;
+  }
+
   /** Every layer on screen that does something on click: what the misclick hint outlines. */
   hotspots(): string[] {
     const roots = [this.view.screen.frameId, ...this.view.overlays.map((overlay) => overlay.frameId)];
@@ -406,7 +419,29 @@ export class PlayerEngine {
         return;
       case "changeTo":
         return this.changeTo(from, action.variantId, action.transition);
+      case "setEmbedInput":
+        return this.setEmbedInput(action.targetId, action.input, action.value);
     }
+  }
+
+  /**
+   * Sets an input of a layer's embed on screen (or fires a trigger, with no value), wherever the screens and
+   * overlays draw it. False when no embed of that layer is showing.
+   */
+  setEmbedInput(id: string, input: string, value?: number | boolean): boolean {
+    let done = false;
+    const screens = [this.view.screen, ...this.view.overlays];
+    for (const { key, frameId } of screens) {
+      const container = this.host?.container(key);
+      if (!container) continue;
+      for (const drawn of this.drawnId(frameId, id)) {
+        const canvas = container.querySelector<HTMLCanvasElement>(
+          `[data-node-id="${CSS.escape(drawn)}"] > canvas[data-embed-layer]`,
+        );
+        if (canvas && rivePlayer.setInput(canvas, input, value)) done = true;
+      }
+    }
+    return done;
   }
 
   /**

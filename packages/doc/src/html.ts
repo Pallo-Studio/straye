@@ -1,4 +1,5 @@
 import { parseStyleAttribute, splitTopLevel } from "./css";
+import { normalizeEmbed } from "./embed";
 import { normalizeGridStyles } from "./grid";
 import {
   isRunProp,
@@ -850,7 +851,27 @@ function cloneSpec(element: HtmlElement, styles: Styles, base: Pick<NodeSpec, "n
  * shader fill. A fill that can't be read is an error, so an agent learns what to fix rather than losing it.
  */
 function elementToSpecs(element: HtmlElement): NodeSpec[] {
-  return withVideoFill(element, withShaderFill(element, elementSpecs(element)));
+  return withEmbed(element, withVideoFill(element, withShaderFill(element, elementSpecs(element))));
+}
+
+/**
+ * A box written with `data-rive='{"asset":"https://.../file.riv","stateMachine":"..."}'` keeps its Rive embed
+ * (embed.ts), like data-video. The canvas Straye's HTML export draws it on (data-rive-canvas) is skipped.
+ */
+function withEmbed(element: HtmlElement, specs: NodeSpec[]): NodeSpec[] {
+  const raw = element.attrs["data-rive"];
+  if (raw === undefined) return specs;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('data-rive must be JSON, like {"asset":"https://.../file.riv","stateMachine":"State Machine 1"}.');
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new Error('data-rive must be a JSON object, like {"asset":"https://.../file.riv"}.');
+  const embed = normalizeEmbed({ ...(parsed as object), kind: "rive" });
+  for (const spec of specs) if (spec.type === "frame" || spec.type === "rectangle") spec.embed = embed;
+  return specs;
 }
 
 /** A box written with `data-video='{"src":"https://..."}'` keeps its video fill (video.ts), like data-shader. */
@@ -884,6 +905,7 @@ function withShaderFill(element: HtmlElement, specs: NodeSpec[]): NodeSpec[] {
 
 function elementSpecs(element: HtmlElement): NodeSpec[] {
   if (SKIP.has(element.tag) || element.tag === "br") return [];
+  if (element.tag === "canvas" && element.attrs["data-rive-canvas"] !== undefined) return [];
   if (PASS_THROUGH.has(element.tag)) return childrenToSpecs(element.children);
 
   const parsed = cleanStyles(parseStyleAttribute(element.attrs.style ?? ""));

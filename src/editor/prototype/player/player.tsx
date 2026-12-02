@@ -28,6 +28,8 @@ import { NodeView } from "../../canvas/node-view";
 import { useCollab } from "../../collab";
 import { CommentsLayer, type Thread } from "../../comments/layer";
 import { ThreadPopover } from "../../comments/thread";
+import { EmbedPointers } from "../../embeds/rive-layer";
+import { EMBED_EVENT, type EmbedEventDetail } from "../../embeds/rive-player";
 import { ensureFonts, primaryFamily } from "../../fonts";
 import { CheckIcon, ChevronDown, LinkIcon, MoonIcon, SunIcon } from "../../icons";
 import { useMotionPlaying } from "../../motion/clock";
@@ -126,7 +128,10 @@ export function Player({
         <VideoSound.Provider value>
           {/* And animations with the prototype trigger play here, as the screen shows. */}
           <MotionPrototype.Provider value>
-            <Stage key={view.generation} engine={engine} view={view} onClose={onClose} />
+            {/* Embeds take the pointer, so a Rive state machine's hover and click listeners work. */}
+            <EmbedPointers.Provider value>
+              <Stage key={view.generation} engine={engine} view={view} onClose={onClose} />
+            </EmbedPointers.Provider>
           </MotionPrototype.Provider>
         </VideoSound.Provider>
       </div>
@@ -586,6 +591,8 @@ function ScreenLayer({
     [register, screen.key],
   );
 
+  useEmbedEvents(ref, engine, interactive);
+
   // Scroll behaviour, applied to the rendered layers (the doc's styles stay as designed).
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-applied whenever the layers re-render.
   useLayoutEffect(() => {
@@ -638,6 +645,23 @@ function ScreenLayer({
   );
 }
 
+/**
+ * Events the embeds on a screen or overlay report (embeds/rive-player.ts) as the prototype's embedEvent triggers, on
+ * the layer holding the embed.
+ */
+function useEmbedEvents(ref: React.RefObject<HTMLElement | null>, engine: PlayerEngine, interactive: boolean) {
+  useEffect(() => {
+    const container = ref.current;
+    if (!container || !interactive) return;
+    const onEvent = (event: Event) => {
+      const detail = (event as CustomEvent<EmbedEventDetail>).detail;
+      if (detail) engine.embedEvent(detail.nodeId, detail.name, event.target as Element);
+    };
+    container.addEventListener(EMBED_EVENT, onEvent);
+    return () => container.removeEventListener(EMBED_EVENT, onEvent);
+  }, [ref, engine, interactive]);
+}
+
 /** The layers under an event, deepest first, up to the screen or overlay it happened in. */
 function layerPath(target: EventTarget | null, until: Element): { ids: string[]; deepest: Element | null } {
   const ids: string[] = [];
@@ -665,7 +689,9 @@ function triggerHandlers(engine: PlayerEngine) {
       if (linked && event.currentTarget.contains(linked) && followLink(engine, linked.dataset.link ?? "")) return;
       const { ids } = layerPath(event.target, event.currentTarget);
       const anchor = anchorFor(event.target, event.currentTarget, ids, engine);
-      if (!engine.click(ids, anchor)) engine.misclick();
+      // A click an embed takes (its state machine's listeners) isn't a misclick.
+      const embed = (event.target as Element).matches?.("canvas[data-embed-layer]");
+      if (!engine.click(ids, anchor) && !embed) engine.misclick();
     },
     onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
       if (commenting() || event.pointerType === "touch") return;
@@ -886,6 +912,7 @@ function OverlayLayer({
     },
     [register, overlay.key],
   );
+  useEmbedEvents(ref, engine, true);
   if (!frame) return null;
   const at = overlayPosition(overlay, size, viewport);
   return (

@@ -29,6 +29,7 @@ import type { Interactions } from "./canvas/interactions";
 import { copySelection, type PasteMode, pasteFrom, pasteFromClipboard, placeImage } from "./clipboard";
 import type { Collab } from "./collab";
 import { createComponentFromSelection, detachSelection, placeComponent } from "./component-actions";
+import { isRiveFile, placeRive } from "./embeds/place";
 import { COMPONENT_DRAG } from "./panels/assets-panel";
 import { copyAsPng, copyAsReact, copyAsTailwind, describeError, exportLayer } from "./panels/export-section";
 import { PLACE_IMAGE } from "./panels/tool-rail";
@@ -604,7 +605,7 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
       void pasteFrom(store, event.clipboardData, mode).catch((error: unknown) => store.onError?.(error));
     };
 
-    // Images dropped from the desktop land where they are dropped.
+    // Images and Rive files dropped from the desktop land where they are dropped.
     const onDragOver = (event: DragEvent) => {
       const types = event.dataTransfer?.types ?? [];
       if ((types.includes("Files") || types.includes(COMPONENT_DRAG)) && !store.view.readOnly) event.preventDefault();
@@ -620,12 +621,18 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
         placeComponent(store, ref, event.clientX, event.clientY, event.altKey);
         return;
       }
-      const files = Array.from(event.dataTransfer?.files ?? []).filter((file) => file.type.startsWith("image/"));
+      const files = Array.from(event.dataTransfer?.files ?? []).filter(
+        (file) => file.type.startsWith("image/") || isRiveFile(file),
+      );
       if (!files.length || store.view.readOnly) return;
       if (!(event.target as Element | null)?.closest?.("[data-canvas]")) return;
       event.preventDefault();
       void (async () => {
-        for (const file of files) await placeImage(store, file, { clientX: event.clientX, clientY: event.clientY });
+        const at = { clientX: event.clientX, clientY: event.clientY };
+        for (const file of files) {
+          if (isRiveFile(file)) await placeRive(store, file, at);
+          else await placeImage(store, file, at);
+        }
       })().catch((error: unknown) => store.onError?.(error));
     };
 

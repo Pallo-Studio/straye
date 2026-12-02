@@ -68,6 +68,15 @@ export function actionProblem(doc: CanvasDoc, node: NodeData, action: Action): s
         .join(", ")}.`;
     return null;
   }
+  if (action.type === "setEmbedInput") {
+    const target = doc.node(action.targetId);
+    if (!target) return `No node ${action.targetId} to set an input on.`;
+    if (!target.embed) return `"${target.name}" has no embed: setEmbedInput sets an input of a layer's Rive embed.`;
+    const screen = screenOf(doc, node.id);
+    if (!screen || screenOf(doc, target.id) !== screen)
+      return `setEmbedInput works on an embed in the same top-level frame, and "${target.name}" is in another one.`;
+    return null;
+  }
   return null;
 }
 
@@ -81,11 +90,15 @@ export function setInteractions(doc: CanvasDoc, id: string, input: unknown): Int
   if (!node) throw new Refusal(`No node ${id}.`);
   if (isVirtualId(id)) throw new Refusal(INSTANCE_LAYERS);
   const interactions = checked(() => cleanInteractions(input));
-  for (const interaction of interactions)
+  for (const interaction of interactions) {
+    // An embed's events reach the layer holding the embed (embed.ts).
+    if (interaction.trigger.type === "embedEvent" && !node.embed)
+      throw new Refusal(`"${node.name}" has no embed: an embedEvent trigger goes on the layer holding the Rive embed.`);
     for (const action of interaction.actions) {
       const problem = actionProblem(doc, node, action);
       if (problem) throw new Refusal(problem);
     }
+  }
   doc.transact(() => {
     const map = doc.ynode(id);
     if (interactions.length) map.set("interactions", interactions);

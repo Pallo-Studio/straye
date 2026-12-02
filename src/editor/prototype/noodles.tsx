@@ -199,6 +199,8 @@ function shortTrigger(interaction: Interaction): string {
       return `${interaction.trigger.delay} ms`;
     case "key":
       return triggerLabel(interaction.trigger).replace(/^Key /, "");
+    case "embedEvent":
+      return interaction.trigger.name;
   }
 }
 

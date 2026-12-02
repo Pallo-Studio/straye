@@ -1,4 +1,5 @@
 import { type Animation, copyAnimations, readAnimations } from "./animation";
+import { type Embed, isEmbedValue } from "./embed";
 import { inheritInteractions, qualifyInteractions } from "./prototype-model";
 import { normalizeRuns, retextRuns, richRuns, runsText, type TextRun } from "./rich-text";
 import type { ShaderFill } from "./shader";
@@ -249,6 +250,8 @@ function applyOverride(node: NodeData, override: Override | undefined) {
   else if (override.shader && node.type !== "text") node.shader = override.shader;
   if (override.video === false) delete node.video;
   else if (override.video && node.type !== "text") node.video = override.video;
+  if (override.embed === false) delete node.embed;
+  else if (override.embed && node.type !== "text") node.embed = override.embed;
   if (override.semantics) node.semantics = { ...node.semantics, ...override.semantics };
   if (override.transform) setOrDelete(node, "transform", mergeTransform(node.transform, override.transform));
   if (override.scene3d) setOrDelete(node, "scene3d", mergeScene(node.scene3d, override.scene3d));
@@ -273,6 +276,11 @@ function setOrDelete<K extends "transform" | "scene3d" | "animation">(
 /** The video an instance's root draws: its own, none when it took the main's off, else the main's. */
 function rootVideo(instance: NodeData, main: NodeData): NodeData["video"] {
   return instance.video ?? (instance.instance?.noVideo ? undefined : main.video);
+}
+
+/** The embed an instance's root draws: its own, none when it took the main's off, else the main's. */
+function rootEmbed(instance: NodeData, main: NodeData): NodeData["embed"] {
+  return instance.embed ?? (instance.instance?.noEmbed ? undefined : main.embed);
 }
 
 /** The shader an instance's root draws: its own, none when it took the main's off, else the main's. */
@@ -318,6 +326,7 @@ export function expandInstance(source: ComponentSource, raw: NodeData): Expansio
       overrides: instance.overrides,
       ...(instance.noShader ? { noShader: true } : {}),
       ...(instance.noVideo ? { noVideo: true } : {}),
+      ...(instance.noEmbed ? { noEmbed: true } : {}),
     },
   };
   const shader = rootShader(raw, main.node);
@@ -326,6 +335,9 @@ export function expandInstance(source: ComponentSource, raw: NodeData): Expansio
   const video = rootVideo(raw, main.node);
   if (video) out.root.video = video;
   else delete out.root.video;
+  const embed = rootEmbed(raw, main.node);
+  if (embed) out.root.embed = embed;
+  else delete out.root.embed;
   // The instance's HTML is its main's, with what the instance set over it.
   const semantics = { ...main.node.semantics, ...raw.semantics };
   if (Object.keys(semantics).length) out.root.semantics = semantics;
@@ -435,6 +447,7 @@ class Walker {
     if (child.interactions) node.interactions = child.interactions;
     if (child.scroll) node.scroll = child.scroll;
     if (child.video) node.video = child.video;
+    if (child.embed) node.embed = child.embed;
     if (child.icon) node.icon = child.icon;
     if (child.semantics) node.semantics = { ...child.semantics };
     if (child.transform) node.transform = { ...child.transform };
@@ -491,6 +504,12 @@ class Walker {
     if (!videoSet && child.video === undefined) {
       const video = rootVideo(child, nested.node);
       if (video) node.video = video;
+    }
+    // And its embed.
+    const embedSet = levels.some((level, i) => level.overrides[keys[i] as string]?.embed !== undefined);
+    if (!embedSet && child.embed === undefined) {
+      const embed = rootEmbed(child, nested.node);
+      if (embed) node.embed = embed;
     }
     node.instance = {
       componentId: ref,
@@ -587,6 +606,7 @@ export type OverrideValue =
   | boolean
   | ShaderFill
   | VideoFill
+  | Embed
   | TextRun[]
   | [number, number]
   | Animation[];
@@ -596,7 +616,7 @@ export function flattenOverrides(overrides: Record<string, Override>): Record<st
   for (const [key, override] of Object.entries(overrides)) {
     for (const [prop, value] of Object.entries(override.styles ?? {}))
       out[overrideFieldKey(key, styleField(prop))] = value;
-    for (const field of ["text", "runs", "hidden", "name", "svg", "swap", "shader", "video"] as const) {
+    for (const field of ["text", "runs", "hidden", "name", "svg", "swap", "shader", "video", "embed"] as const) {
       const value = override[field];
       if (value !== undefined) out[overrideFieldKey(key, field)] = value;
     }
@@ -632,6 +652,7 @@ export function readOverrides(entries: Iterable<[string, unknown]>): Record<stri
       }
     } else if (field === "shader" && (value === false || isShaderValue(value))) override.shader = value;
     else if (field === "video" && (value === false || isVideoValue(value))) override.video = value;
+    else if (field === "embed" && (value === false || isEmbedValue(value))) override.embed = value;
     else if (field === "animation" && Array.isArray(value)) override.animation = readAnimations(value) ?? [];
     else if (field.startsWith(SEMANTIC_FIELD) && ["string", "number", "boolean"].includes(typeof value))
       override.semantics = { ...override.semantics, [field.slice(SEMANTIC_FIELD.length)]: value };
@@ -658,7 +679,7 @@ export function underKey(flat: string, key: string): boolean {
 export function overriddenFields(override: Override | undefined): string[] {
   if (!override) return [];
   const out: string[] = [];
-  for (const field of ["text", "hidden", "name", "svg", "swap", "shader", "video", "animation"] as const)
+  for (const field of ["text", "hidden", "name", "svg", "swap", "shader", "video", "embed", "animation"] as const)
     if (override[field] !== undefined) out.push(field);
   for (const prop of Object.keys(override.styles ?? {})) out.push(`styles.${prop}`);
   for (const field of Object.keys(override.semantics ?? {})) out.push(`semantics.${field}`);

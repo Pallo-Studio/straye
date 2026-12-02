@@ -2,6 +2,7 @@ import { type Animation, animationLonghands, isAnimationStyle } from "./animatio
 import type { AnimationOutput } from "./animation-code";
 import { applyStyles, findMain, PATH_SEP, PLACEMENT_PROPS, parseRef, qualifyRef, stripPlacement } from "./components";
 import { CanvasDoc } from "./doc";
+import { type Embed, RIVE_EMBED_COMPONENT, RIVE_IMPORT, riveJsx } from "./embed";
 import { effectiveStyles, iconElementJsx, shaderElementJsx, styleObject, svgNodeJsx } from "./export";
 import { type IconRef, iconImports, unmodifiedIcon } from "./icon";
 import { PrototypeCode, textLinkWriter, withPrototypeHeader } from "./prototype-code";
@@ -106,6 +107,8 @@ class Generator {
   private names = new Set<string>();
   /** Every shader fill the code draws, for its imports. */
   readonly shaders: ShaderFill[] = [];
+  /** Whether a layer drew an embed, so the code needs the Rive import and RiveEmbed (embed.ts). */
+  embeds = false;
   /** Every unmodified library icon the code draws with its package's component, for its imports. */
   readonly icons: IconRef[] = [];
   /** Nested instances whose component is a link, given their href as a prop (rootSemantics). */
@@ -298,6 +301,17 @@ class Generator {
         fallback: layer.video ? videoJsx(layer.video, indent(2)).trimStart() : "null",
         type: "ReactNode",
       };
+    } else if (field === "embed") {
+      // An embed an instance sets or removes: the RiveEmbed itself, defaulting to the main's.
+      if (layer.type === "text") return null;
+      prop = {
+        name: this.propName(component, preferred ?? `${layer.name} embed`),
+        key,
+        field,
+        kind: "node",
+        fallback: layer.embed ? this.embedValue(layer.embed, 2) : "null",
+        type: "ReactNode",
+      };
     } else if (field === "slot") {
       // A slot named "Children" (or the only one, unnamed) is React's children; others are named node props.
       const wanted = camel(layer.slot?.name ?? layer.name);
@@ -390,6 +404,7 @@ class Generator {
       if (override.swap !== undefined) entries.push(["swap", override.swap]);
       if (override.shader !== undefined) entries.push(["shader", override.shader]);
       if (override.video !== undefined) entries.push(["video", override.video]);
+      if (override.embed !== undefined) entries.push(["embed", override.embed]);
       // Transform and camera fields go in as the CSS the layer then draws, its main's fields with these over them.
       const fields = override.transform || override.scene3d ? this.fieldStyles(component, key, override) : {};
       for (const [css, value] of Object.entries(override.styles ?? {}))
@@ -473,7 +488,14 @@ class Generator {
     }
     if (field === "shader") return value ? `{${this.shaderValue(value as ShaderFill, 1)}}` : "{null}";
     if (field === "video") return value ? `{${videoJsx(value as VideoFill, indent(1)).trimStart()}}` : "{null}";
+    if (field === "embed") return value ? `{${this.embedValue(value as Embed, 1)}}` : "{null}";
     return literal(String(value));
+  }
+
+  /** An embed as an element value, noted for the Rive import and RiveEmbed. */
+  private embedValue(embed: Embed, depth: number): string {
+    this.embeds = true;
+    return riveJsx(embed, indent(depth)).trimStart();
   }
 
   /** A shader fill as an element value, noted for the import line. */
@@ -551,15 +573,20 @@ class Generator {
         .rawChildIds(id)
         .map((child) => this.body(component, child, depth + (slot ? 2 : 1), false))
         .filter(Boolean);
-      // An instance can set its own shader or video on this layer: then that fill is a prop, the main's by default,
-      // drawn in the fill's place in the stack.
+      // An instance can set its own shader, video or embed on this layer: then that one is a prop, the main's by
+      // default, drawn in its place in the stack.
       const shaderProp = component.props.get(`${id}|shader`);
       const videoProp = component.props.get(`${id}|video`);
+      const embedProp = component.props.get(`${id}|embed`);
       const shader =
-        shaderProp || videoProp
-          ? this.shader(doc, node, depth + 1, { shader: shaderProp?.name, video: videoProp?.name })
+        shaderProp || videoProp || embedProp
+          ? this.shader(doc, node, depth + 1, {
+              shader: shaderProp?.name,
+              video: videoProp?.name,
+              embed: embedProp?.name,
+            })
           : this.shader(doc, node, depth + 1);
-      if ((shaderProp && !node.shader) || (videoProp && !node.video)) {
+      if ((shaderProp && !node.shader) || (videoProp && !node.video) || (embedProp && !node.embed)) {
         styles.position ??= "relative";
         styles.isolation = "isolate";
       }
@@ -686,6 +713,11 @@ class Generator {
           const prop = this.need(component, component.mainId, "video");
           if (prop) attrs.push(`${prop.name}=${this.valueOf("video", raw.video ?? false)}`);
         }
+        // And an embed.
+        if (raw && (raw.embed || raw.instance?.noEmbed)) {
+          const prop = this.need(component, component.mainId, "embed");
+          if (prop) attrs.push(`${prop.name}=${this.valueOf("embed", raw.embed ?? false)}`);
+        }
         const html = this.rootSemantics(component, node, raw?.semantics);
         attrs.push(...html.attrs);
         const content = raw
@@ -737,10 +769,16 @@ class Generator {
   }
 
   /** A layer's shader fill as its first child, noted for the import line. */
-  private shader(doc: CanvasDoc, node: NodeData, depth: number, props?: { shader?: string; video?: string }): string {
+  private shader(
+    doc: CanvasDoc,
+    node: NodeData,
+    depth: number,
+    props?: { shader?: string; video?: string; embed?: string },
+  ): string {
     if (node.type === "text") return "";
     // The shader and the video in their place in the fill stack, with the fills over each (export.ts).
     if (node.shader && !props?.shader) this.shaders.push(node.shader);
+    if (node.embed || props?.embed) this.embeds = true;
     return shaderElementJsx(doc, node, depth, node.styles, {
       ...(this.format === "tailwind" ? { tailwind: stylesToTailwind } : {}),
       ...(props ? { props } : {}),
@@ -900,10 +938,16 @@ export function componentCode(
   const definitions = generator.definitions();
   const body =
     usage.length === 1 ? (usage[0] as string) : `<>\n${usage.map((line) => line.replace(/^/gm, "  ")).join("\n")}\n</>`;
-  const imports = [shaderImports(generator.shaders), iconImports(generator.icons), generator.typeImports(definitions)]
+  const imports = [
+    shaderImports(generator.shaders),
+    iconImports(generator.icons),
+    generator.embeds ? RIVE_IMPORT : "",
+    generator.typeImports(definitions),
+  ]
     .filter(Boolean)
     .join("\n");
-  return `${imports ? `${imports}\n\n` : ""}${withPrototypeHeader(generator.proto, `${definitions}\n\n${body}`)}\n`;
+  const helpers = generator.embeds ? `${RIVE_EMBED_COMPONENT}\n\n` : "";
+  return `${imports ? `${imports}\n\n` : ""}${withPrototypeHeader(generator.proto, `${helpers}${definitions}\n\n${body}`)}\n`;
 }
 
 /** An animation list as the longhands it draws; an empty list as animation-name none, which stops the main's. */

@@ -1,6 +1,7 @@
 import { bakeAnimations, freezeAnimations } from "@straye/doc";
 import { domToCanvas, domToPng } from "modern-screenshot";
 import { ownMatrix } from "../canvas/geometry";
+import { freezeEmbedLayers } from "../embeds/freeze";
 import { freezeShaderLayers } from "../shaders/scheduler";
 import type { EditorStore } from "../store";
 import { freezeVideoLayers } from "../video-fill/freeze";
@@ -769,8 +770,9 @@ function walk(element: HTMLElement, ctx: Context): SceneItem | null {
     if (backdrop && backdrop !== "none" && element !== ctx.root)
       children.push(backdropPicture(element, backdrop, b, r, ctx));
     children.push(...backgroundItems(element, cs, b, r, ctx, textClip));
-    // Shader and video fills (frozen to pictures by freezeShaderLayers and freezeVideoLayers, a video's already
-    // fitted to the box) and the overlays of fills stacked over each, in the DOM's order, which is the fill stack's.
+    // Shader and video fills and embeds (frozen to pictures by freezeShaderLayers, freezeVideoLayers and
+    // freezeEmbedLayers, a video's already fitted to the box) and the overlays of fills stacked over each, in the
+    // DOM's order, which is the fill stack's.
     const inner = insetRadii(
       r,
       px(cs.borderTopWidth),
@@ -780,7 +782,7 @@ function walk(element: HTMLElement, ctx: Context): SceneItem | null {
     );
     for (const layer of Array.from(
       element.querySelectorAll<HTMLElement>(
-        ":scope > img[data-shader-layer], :scope > [data-shader-overlay], :scope > img[data-video-layer], :scope > [data-video-overlay]",
+        ":scope > img[data-shader-layer], :scope > [data-shader-overlay], :scope > img[data-video-layer], :scope > [data-video-overlay], :scope > img[data-embed-layer]",
       ),
     )) {
       const area = box(layer, ctx.origin);
@@ -1086,6 +1088,7 @@ async function extractSceneMounted(store: EditorStore, id: string, options: Extr
     const original = store.elements.get(id);
     if (original) await freezeShaderLayers(original, copy, options.rasterScale ?? 2);
     if (original) await freezeVideoLayers(original, copy, options.rasterScale ?? 2);
+    if (original) await freezeEmbedLayers(original, copy, options.rasterScale ?? 2);
     const all = [copy, ...Array.from(copy.querySelectorAll<HTMLElement>("[data-node-id]"))];
     for (const element of all) {
       const cs = getComputedStyle(element);

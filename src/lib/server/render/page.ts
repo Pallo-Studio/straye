@@ -27,10 +27,17 @@ export type PageScript = string | ((...args: never[]) => unknown);
  * not change the page.
  */
 export interface RenderPage {
+  /** Whether this is a live tab (Renderer.live): a script that changes the page runs once, and reads see it. */
+  readonly live: boolean;
   setViewport(viewport: Viewport): Promise<void>;
   /** Loads the HTML and waits for the network to go quiet. */
   setContent(html: string): Promise<void>;
   run(script: PageScript, ...args: unknown[]): Promise<void>;
+  /**
+   * Runs `script` as run does, unless a script under the same `key` already ran since the last setContent. For a
+   * large script that stays put once in (the Rive runtime): a REST backend would otherwise carry it once per call.
+   */
+  runOnce(key: string, script: string): Promise<void>;
   evaluate<T>(script: PageScript, ...args: unknown[]): Promise<T>;
   screenshot(options: ScreenshotOptions): Promise<Uint8Array>;
   pdf(options: PdfOptions): Promise<Uint8Array>;

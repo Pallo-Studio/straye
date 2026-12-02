@@ -9,12 +9,11 @@ import {
   runsJsx,
   type Styles,
   shaderElementJsx,
-  shaderFillsIn,
-  shaderImports,
   splitsFills,
   textLinkWriter,
   toJsx,
   toTailwindJsx,
+  withShaderImports,
 } from "@straye/doc";
 import { assetBase } from "../../../../convex/lib/assets";
 
@@ -70,6 +69,13 @@ export function computedStyles(doc: CanvasDoc, node: NodeData): Styles {
     if (node.parentId !== null) out.position ??= "relative";
     // Not CSS: the video fill, as write_html's data-video attribute and update_styles' video take it.
     out.video = JSON.stringify(node.video);
+  }
+  if (node.embed && node.type !== "text") {
+    // An embed draws on the same kind of layer (@straye/doc embed.ts).
+    out.isolation = "isolate";
+    if (node.parentId !== null) out.position ??= "relative";
+    // Not CSS: the embed, as write_html's data-rive attribute and place_rive take it.
+    out.embed = JSON.stringify(node.embed);
   }
   if (node.hidden) out.display = "none";
   // Not CSS: the structured fields, as update_styles and set_transform_3d take them.
@@ -166,6 +172,7 @@ function element(doc: CanvasDoc, id: string, depth: number, root: boolean, proto
   let styles = splitsFills(node) ? mediaStack(node, resolved).below : { ...resolved };
   delete styles.shader;
   delete styles.video;
+  delete styles.embed;
   delete styles.runs;
   delete styles.transform3d;
   delete styles.scene3d;
@@ -236,9 +243,9 @@ export function jsxFor(
 ): string {
   const node = doc.requireNode(id);
   if (node.hidden) return "";
-  // Shader fills are @paper-design/shaders-react components: their import goes above the markup.
-  const imports = shaderImports(shaderFillsIn(doc, [id]));
-  const head = imports ? `${imports}\n\n` : "";
+  // Shader fills are @paper-design/shaders-react components and embeds draw with RiveEmbed: their imports (and that
+  // component) go above the markup.
+  const head = withShaderImports(doc, [id], "");
   if (format === "tailwind") {
     // Prototype links and hover classes stay in; its notes don't (get_interactions reads those), so one root stays one.
     let animationHeader = "";

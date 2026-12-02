@@ -1,4 +1,5 @@
 import type { Animation } from "./animation";
+import type { Embed } from "./embed";
 import type { IconRef } from "./icon";
 import type { FlowStart, Interaction, Presentation, ScrollBehavior } from "./prototype-model";
 import type { TextRun } from "./rich-text";
@@ -77,6 +78,8 @@ export type NodeData = {
   shader?: ShaderFill;
   /** A video drawn behind the node's content, over its other fills and any shader (frames and rectangles; video.ts). */
   video?: VideoFill;
+  /** A runtime graphic (a Rive file) drawn behind the node's content, over its fills (frames and rectangles; embed.ts). */
+  embed?: Embed;
   /** SVG nodes inserted from the icon library: where they came from (icon.ts). */
   icon?: IconRef;
   /** What the layer is in HTML: its tag and attributes (semantics.ts). Code uses it; the canvas draws a box. */
@@ -197,6 +200,10 @@ export type NodeSpec = {
     resolvedAnimation?: Animation[];
     /** The instance took its main's video off its root. */
     noVideo?: boolean;
+    /** The embed it drew, for that plain frame. `embed` holds only one the instance set over its main's. */
+    resolvedEmbed?: Embed;
+    /** The instance took its main's embed off its root. */
+    noEmbed?: boolean;
     /** What the instance placed in its slots, by slot key. */
     slots?: Record<string, NodeSpec[]>;
   };
@@ -211,6 +218,7 @@ export type NodeSpec = {
   boolean?: BooleanGroup;
   shader?: ShaderFill;
   video?: VideoFill;
+  embed?: Embed;
   icon?: IconRef;
   semantics?: Semantics;
   seo?: PageSeo;
@@ -267,6 +275,8 @@ export type Override = {
   shader?: ShaderFill | false;
   /** The layer's video fill in this instance (another clip, poster, start or speed); false takes the main's off. */
   video?: VideoFill | false;
+  /** The layer's embed in this instance (another file, artboard or starting inputs); false takes the main's off. */
+  embed?: Embed | false;
   /** The layer's HTML in this instance: a heading level, a link's href, an image's alt (semantics.ts). */
   semantics?: Semantics;
   /** Transform fields this instance sets over the main's, one by one (a default value undoes the main's). */
@@ -297,6 +307,8 @@ export type InstanceData = {
   noShader?: boolean;
   /** The instance took its main's video fill off its root (stored as video false), like noShader. */
   noVideo?: boolean;
+  /** The instance took its main's embed off its root (stored as embed false), like noShader. */
+  noEmbed?: boolean;
 };
 
 /**

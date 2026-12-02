@@ -1,4 +1,5 @@
 import { bakeAnimations, freezeAnimations } from "@straye/doc";
+import { freezeEmbedLayers } from "./embeds/freeze";
 import { freezeShaderLayers } from "./shaders/scheduler";
 import type { EditorStore } from "./store";
 import { freezeVideoLayers } from "./video-fill/freeze";
@@ -44,6 +45,8 @@ async function renderNodeMounted(
     // A cloned canvas comes out blank: shader fills are drawn again, at this export's density and current frame.
     await freezeShaderLayers(element, copy, scale);
     await freezeVideoLayers(element, copy, scale);
+    // Embeds draw their poster frame (embeds/freeze.ts).
+    await freezeEmbedLayers(element, copy, scale);
     const blob = await domToBlob(copy, {
       width,
       height,

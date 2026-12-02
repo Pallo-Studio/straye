@@ -1,6 +1,7 @@
 "use node";
 
 import { ActionRetrier, type RunId } from "@convex-dev/action-retrier";
+import { RIVE_RUNTIME_PATH } from "@straye/doc";
 import { installDocEngines } from "@straye/doc/engines";
 import { v } from "convex/values";
 import { THUMBNAIL_FORMAT } from "../src/lib/page-thumbnail";
@@ -135,8 +136,14 @@ export async function makeRenderer(ctx: ActionCtx): Promise<Renderer | null> {
   const { chromiumRenderer } = await import("../src/lib/server/render/chromium");
   // The deployment's own origins may sit inside the renderer's network (a self-hosted stack); everything else a page
   // asks for must be on the public internet (render/network.ts).
-  return chromiumRenderer(config.url, [siteOrigin(), ...assetBases()].filter(Boolean));
+  // The app (SITE_URL) too, but only under the path it serves the Rive runtime's wasm at, which render pages with
+  // embeds load: nothing else the app answers is a page's business.
+  const runtime = appOrigin() ? `${appOrigin()}${RIVE_RUNTIME_PATH}` : "";
+  return chromiumRenderer(config.url, [siteOrigin(), runtime, ...assetBases()].filter(Boolean));
 }
+
+/** The app (SITE_URL), which serves the pinned Rive runtime (scripts/rive-runtime.ts). */
+export const appOrigin = () => (process.env.SITE_URL ?? "").replace(/\/+$/, "");
 
 /** The Convex site, where render pages resolve relative URLs (uploads are absolute already). */
 export const siteOrigin = () => (process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "");

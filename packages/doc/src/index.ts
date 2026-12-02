@@ -125,8 +125,11 @@ export {
   readNode,
   type YNode,
 } from "./doc";
+// Embeds: Rive files drawn on a node's layer (embed.ts).
+export * from "./embed";
 export {
   effectiveStyles,
+  embedsIn,
   iconElementJsx,
   iconsIn,
   shaderElementJsx,

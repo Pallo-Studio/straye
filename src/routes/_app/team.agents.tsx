@@ -72,8 +72,9 @@ function Agents() {
             <h2 className="text-[17px] leading-[22px] font-semibold tracking-title">Connect Claude Code</h2>
             <p className="text-sm leading-5 text-text-2">
               Run this once, then sign in with your Straye account when Claude asks (in Claude Code, open /mcp and pick
-              Authenticate). Claude gets 54 tools for editing nodes, pages and tokens, components, prototyping,
-              breakpoints, the icon library and SEO, and you see it work on the canvas as it goes.
+              Authenticate). Claude gets 60 tools for editing nodes, pages and tokens, components, prototyping,
+              breakpoints, the icon library, SEO, 3D, animation and Rive embeds, and you see it work on the canvas as it
+              goes.
             </p>
           </div>
           <CommandBlock command={signInCommand(url)} />

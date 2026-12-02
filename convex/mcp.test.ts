@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { sha256Hex } from "./lib/crypto";
@@ -179,7 +180,7 @@ describe("the /mcp HTTP action", () => {
     expect(preflight.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
   });
 
-  it("lists all 58 tools for an editor's key and only the read tools for a viewer's", async () => {
+  it("lists all 60 tools for an editor's key and only the read tools for a viewer's", async () => {
     const t = setup();
     const { users } = await team(t, people);
     const editor = await keyFor(t, users["soren@straye.dev"].as);
@@ -190,12 +191,12 @@ describe("the /mcp HTTP action", () => {
     });
     expect(init.body.result.serverInfo).toMatchObject({ name: "straye" });
     const listed = await mcp(t, editor.secret, { method: "tools/list" });
-    expect(listed.body.result.tools).toHaveLength(58);
+    expect(listed.body.result.tools).toHaveLength(60);
     const read = await mcp(t, viewer.secret, { method: "tools/list" });
     const names = (read.body.result.tools as { name: string; annotations: { readOnlyHint?: boolean } }[]).map(
       (tool) => tool.annotations.readOnlyHint,
     );
-    expect(names.length).toBeLessThan(58);
+    expect(names.length).toBeLessThan(60);
     expect(names.every(Boolean)).toBe(true);
     const refused = await call(t, viewer.secret, "create_file", { name: "Nope" });
     expect(refused).toMatchObject({ isError: true, texts: [expect.stringMatching(/belongs to a viewer/)] });
@@ -231,6 +232,29 @@ describe("the /mcp HTTP action", () => {
     // Every call was counted against the key.
     const [key] = await editor.as.query(api.accessKeys.list, {});
     expect(key?.callCount).toBe(3);
+  });
+
+  it("keeps no .riv from a place_rive call that fails", async () => {
+    vi.stubEnv("CONVEX_SITE_URL", "https://convex.test");
+    const t = setup();
+    const { users } = await team(t, people);
+    const { secret } = await keyFor(t, users["soren@straye.dev"].as);
+    const fileId = (await call(t, secret, "create_file", { name: "Embeds" })).parsed[0].fileId as string;
+    const riv = readFileSync(new URL("../src/editor/embeds/fixtures/digital_music_player.riv", import.meta.url));
+    const failed = await call(t, secret, "place_rive", {
+      fileId,
+      file: riv.toString("base64"),
+      parentId: "no-such-node",
+    });
+    expect(failed.isError).toBe(true);
+    expect(failed.texts.join(" ")).toContain("Node not found: no-such-node");
+    const kept = await t.run((ctx) => ctx.db.query("blobs").collect());
+    expect(kept.filter((row) => row.key.endsWith(".riv"))).toEqual([]);
+    // One that works keeps its file.
+    const placed = await call(t, secret, "place_rive", { fileId, file: riv.toString("base64") });
+    expect(placed.isError).toBe(false);
+    const after = await t.run((ctx) => ctx.db.query("blobs").collect());
+    expect(after.filter((row) => row.key.endsWith(".riv"))).toHaveLength(1);
   });
 
   it("answers tools that need a renderer with what to set up when the deployment has none", async () => {

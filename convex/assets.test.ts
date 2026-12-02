@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { NodeData } from "@straye/doc";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -148,7 +149,7 @@ describe("uploads", () => {
   it("refuse types Straye can't place, files over the limit, and clips that aren't the container they claim", async () => {
     const { t, editor } = await scene();
     await expect(t.mutation(api.assets.uploadUrl, { pass: editor, kind: "asset", type: "text/html" })).rejects.toThrow(
-      /isn't an image or video/,
+      /isn't an image, video or Rive file/,
     );
     // The target is asked for as a PNG; what counts is the type the bytes were sent with, checked on finishing.
     const refused = async (body: Uint8Array | string, type: string, message: RegExp, kind?: "thumbnail") => {
@@ -166,7 +167,7 @@ describe("uploads", () => {
       expect(await t.run((ctx) => ctx.db.system.get(storageId))).toBeNull();
     };
     // The type the bytes were sent with counts, not the one asked for.
-    await refused("<html><script>alert(1)</script>", "text/html", /isn't an image or video/);
+    await refused("<html><script>alert(1)</script>", "text/html", /isn't an image, video or Rive file/);
     await refused(new Uint8Array(25 * 1024 * 1024 + 1), "image/png", /up to 25 MB/);
     await refused(new Uint8Array(0), "image/png", /empty/);
     await refused(PNG, "video/mp4", /isn't a playable MP4 video/);
@@ -193,6 +194,99 @@ describe("uploads", () => {
       (row) => row._id === fileId,
     );
     expect(card?.thumbnailUrl).toBe(second.url);
+  });
+});
+
+/** Rive's example .riv (src/editor/embeds/fixtures): "RIVE", then format version 7. */
+const RIV = new Uint8Array(
+  readFileSync(new URL("../src/editor/embeds/fixtures/digital_music_player.riv", import.meta.url)),
+);
+
+describe("Rive files", () => {
+  const MB = 1024 ** 2;
+
+  it("upload as .riv assets, checked by their first bytes and served as application/x-rive", async () => {
+    const { t, editor, fileId } = await scene();
+    const { done } = await upload(t, editor, RIV, "application/x-rive");
+    const { key, url } = await done;
+    expect(key).toMatch(new RegExp(`^assets/${fileId}/[a-f0-9]{24}\\.riv$`));
+    const served = await t.fetch(pathOf(url));
+    expect(served.status).toBe(200);
+    expect(served.headers.get("Content-Type")).toBe("application/x-rive");
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(RIV);
+  });
+
+  it("refuse bytes that aren't a .riv the runtime reads, files over 20 MB and empty files", async () => {
+    const { t, editor } = await scene();
+    const refused = async (body: Uint8Array, message: RegExp) => {
+      const target = await t.mutation(api.assets.uploadUrl, {
+        pass: editor,
+        kind: "asset",
+        type: "application/x-rive",
+      });
+      const storageId = await uploaded(t, body, "application/x-rive");
+      await expect(
+        t.action(api.uploadsNode.finishAsset, { pass: editor, uploadId: target.uploadId, kind: "asset", storageId }),
+      ).rejects.toThrow(message);
+      expect(await t.run((ctx) => ctx.db.system.get(storageId))).toBeNull();
+    };
+    // A PNG sent as a Rive file: the fingerprint decides, not the type it came with.
+    await refused(PNG, /isn't a Rive file/);
+    // The right fingerprint, but a format version the pinned runtime can't read.
+    const old = RIV.slice();
+    old[4] = 6;
+    await refused(old, /format version 6; Straye plays version 7/);
+    const big = new Uint8Array(20 * MB + 1);
+    big.set(RIV.subarray(0, 16));
+    await refused(big, /Rive files can be up to 20 MB/);
+    await refused(new Uint8Array(0), /empty/);
+    expect(await blobKeys(t)).toEqual([]);
+  });
+
+  it("count against the workspace's storage, refused when it is full", async () => {
+    vi.stubEnv("CREEM_API_KEY", "creem_test_key");
+    vi.stubEnv("CREEM_WEBHOOK_SECRET", "whsec_test");
+    const { t, teamId, users, editor, fileId } = await scene();
+    await t.run((ctx) => ctx.db.patch(teamId, { plan: "free" }));
+    // The workspace fills up to just under the size of the .riv.
+    const status = await users["soren@straye.dev"].as.query(api.billing.status, {});
+    expect(status.storageLimit).toBeGreaterThan(0);
+    await t.mutation(internal.blobs.record, {
+      key: `assets/${fileId}/aaaaaaaaaaaaaaaaaaaaaaaa.png`,
+      size: (status.storageLimit ?? 0) - status.storageUsed - RIV.byteLength + 1,
+      contentType: "image/png",
+      meta: {},
+    });
+    const target = await t.mutation(api.assets.uploadUrl, { pass: editor, kind: "asset", type: "application/x-rive" });
+    const storageId = await uploaded(t, RIV, "application/x-rive");
+    await expect(
+      t.action(api.uploadsNode.finishAsset, { pass: editor, uploadId: target.uploadId, kind: "asset", storageId }),
+    ).rejects.toThrow(/storage/);
+    // And the same for files the MCP server stores (place_rive).
+    await expect(
+      t.action(internal.assets.storeAsset, {
+        fileId: fileId as Id<"files">,
+        agentKeyId: "k1",
+        bytes: RIV.slice().buffer,
+        type: "application/x-rive",
+      }),
+    ).rejects.toThrow(/storage/);
+  });
+
+  it("stored by the MCP server are checked the same way", async () => {
+    const { t, fileId } = await scene();
+    const store = (bytes: Uint8Array) =>
+      t.action(internal.assets.storeAsset, {
+        fileId: fileId as Id<"files">,
+        agentKeyId: "k1",
+        bytes: bytes.slice().buffer,
+        type: "application/x-rive",
+      });
+    expect(await store(RIV)).toMatch(/\/assets\/assets\/.+\.riv$/);
+    await expect(store(PNG)).rejects.toThrow(/isn't a Rive file/);
+    const big = new Uint8Array(20 * MB + 1);
+    big.set(RIV.subarray(0, 16));
+    await expect(store(big)).rejects.toThrow(/up to 20 MB/);
   });
 });
 

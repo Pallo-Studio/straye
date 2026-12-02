@@ -1,5 +1,7 @@
+import { type LookupAddress, lookup as lookupCallback } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 
 // What a render page may load. The page holds HTML an agent wrote, so the renderer is treated like any browser
 // opening untrusted content: no page scripts (a CSP on the document), and no requests into the network the
@@ -16,10 +18,13 @@ export const RENDER_URL = `${RENDER_ORIGIN}/`;
 
 /**
  * No page scripts: the renderer's own steps run through DevTools evaluation, which the page's policy doesn't
- * limit. Images, clips and fonts load from anywhere the network rules below allow.
+ * limit. Images, clips and fonts load from anywhere the network rules below allow. 'wasm-unsafe-eval' is the one
+ * thing script-src grants: compiling WebAssembly, which the Rive runtime the server puts in the page needs
+ * (mcp/embeds.ts) and the page's policy does gate, even for DevTools code. It runs no script: with no source
+ * allowed, the page's own markup still can't start one, so nothing of the page's can reach WebAssembly.
  */
 export const RENDER_CSP =
-  "default-src 'none'; script-src 'none'; img-src * data: blob:; media-src * data: blob:; " +
+  "default-src 'none'; script-src 'wasm-unsafe-eval'; img-src * data: blob:; media-src * data: blob:; " +
   "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src * data:; connect-src * data: blob:";
 
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
@@ -75,15 +80,28 @@ export function privateAddress(address: string): boolean {
   return isIP(address) === 6 ? privateV6(address) : privateV4(address);
 }
 
-/** Hosts the deployment serves pages' assets from (its asset origin and Convex site), always allowed. */
+/**
+ * Hosts the deployment serves pages' assets from (its asset origin and Convex site), always allowed. An origin given
+ * with a path is trusted only under it ("host/path/"): the app, for the Rive runtime it serves.
+ */
 export function trustedHosts(origins: string[]): Set<string> {
   const hosts = new Set<string>(FONT_HOSTS);
   for (const origin of origins) {
     try {
-      hosts.add(new URL(origin).host);
+      const url = new URL(origin);
+      const path = url.pathname.replace(/\/+$/, "");
+      hosts.add(path ? `${url.host}${path}/` : url.host);
     } catch {}
   }
   return hosts;
+}
+
+/** Whether a parsed URL is on a trusted host, or under a trusted host's path (its path as the URL parser left it). */
+function trustedUrl(url: URL, trusted: Set<string>): boolean {
+  if (trusted.has(url.host)) return true;
+  const at = `${url.host}${url.pathname}`;
+  for (const entry of trusted) if (entry.endsWith("/") && at.startsWith(entry)) return true;
+  return false;
 }
 
 /**
@@ -104,7 +122,7 @@ export async function mayLoad(
     return false;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
-  if (trusted.has(parsed.host)) return true;
+  if (trustedUrl(parsed, trusted)) return true;
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) return false;
   const addresses = isIP(host) ? [host] : await resolve(host).catch(() => []);
@@ -115,8 +133,35 @@ export async function mayLoad(
 export function onTrustedHost(url: string, trusted: Set<string>): boolean {
   try {
     const parsed = new URL(url);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && trusted.has(parsed.host);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && trustedUrl(parsed, trusted);
   } catch {
     return false;
   }
 }
+
+/** A DNS lookup for sockets that fails when the name resolves to any address `privateAddress` refuses. */
+export const publicLookup: LookupFunction = (hostname, options, callback) => {
+  lookupCallback(hostname, { ...options, all: true }, (error, addresses: LookupAddress[]) => {
+    if (error) return callback(error, "", 4);
+    if (!addresses.length || addresses.some((entry) => privateAddress(entry.address)))
+      return callback(Object.assign(new Error(`${hostname} isn't on the public internet`), { code: "EACCES" }), "", 4);
+    const first = addresses[0] as LookupAddress;
+    if (options.all) (callback as unknown as (error: null, all: LookupAddress[]) => void)(null, addresses);
+    else callback(null, first.address, first.family);
+  });
+};
+
+/** Connections whose every address is checked as it is dialled: a name can't answer one address to a check and another to the fetch. */
+const publicAgent = new Agent({ connect: { lookup: publicLookup } });
+
+/**
+ * fetch for URLs agents hand over (place_rive's url), Node only: it reaches the public internet and nothing else. A
+ * literal address is checked here, a name as its connection resolves it (publicLookup), so the address checked is
+ * the address dialled.
+ */
+export const publicFetch = ((input: string | URL, init?: RequestInit) => {
+  const url = new URL(String(input));
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && privateAddress(host)) return Promise.reject(new Error(`${host} isn't on the public internet`));
+  return undiciFetch(url, { ...(init as object), dispatcher: publicAgent });
+}) as unknown as typeof fetch;

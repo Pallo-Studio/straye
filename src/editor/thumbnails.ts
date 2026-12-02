@@ -1,6 +1,7 @@
 import { bakeAnimations, freezeAnimations } from "@straye/doc";
 import { useEffect, useRef } from "react";
 import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY, thumbnailNodes } from "~/lib/page-thumbnail";
+import { freezeEmbedLayers } from "./embeds/freeze";
 import { freezeShaderLayers } from "./shaders/scheduler";
 import type { EditorStore } from "./store";
 import { freezeVideoLayers } from "./video-fill/freeze";
@@ -97,6 +98,8 @@ export async function renderPageThumbnail(store: EditorStore): Promise<Blob | nu
           await freezeShaderLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
           // Video fills draw their poster (video-fill/freeze.ts).
           await freezeVideoLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
+          // Embeds draw their poster frame (embeds/freeze.ts).
+          await freezeEmbedLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
         }
       } finally {
         release();
