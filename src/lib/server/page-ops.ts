@@ -39,6 +39,9 @@ export const SHELL_TOOLS = new Set([
   "create_page",
   "rename_pages",
   "list_components",
+  // Shared keyframes live on the shell (@straye/doc keyframes.ts), and presets need no page.
+  "set_keyframes",
+  "list_animation_presets",
 ]);
 
 /** A tool on one page, as the agent, on the room's page doc (opened on its shell copy). */

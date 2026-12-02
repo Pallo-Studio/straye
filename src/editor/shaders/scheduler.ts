@@ -1,5 +1,6 @@
 import { SHADER_VERTEX, type ShaderDraw, shaderLibraryReady, shaderNoiseSrc, shaderTime } from "@straye/doc";
 import { createShaderRenderer, type ShaderRenderer } from "~/lib/shader-gl";
+import { motionClock } from "../motion/clock";
 
 // Plays every shader fill on the canvas from one requestAnimationFrame loop and one WebGL context (shader-gl.ts).
 //   - Only layers on screen draw (an IntersectionObserver per layer); the loop stops when nothing animates.
@@ -64,7 +65,6 @@ class ShaderPlayer {
   private looping = false;
   /** Where the moving layers' turn starts next frame, when they take turns. */
   private cursor = 0;
-  private intersection: IntersectionObserver | null = null;
   private resize: ResizeObserver | null = null;
   readonly stats: ShaderStats = {
     layers: 0,
@@ -114,13 +114,10 @@ class ShaderPlayer {
     };
     this.layers.add(layer);
     this.byCanvas.set(canvas, layer);
-    this.intersection ??= new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const found = this.byCanvas.get(entry.target as HTMLCanvasElement);
-        if (!found) continue;
-        found.visible = entry.isIntersecting;
-        if (found.visible) found.dirty = true;
-      }
+    // On screen or off, from the motion clock's one IntersectionObserver (motion/clock.ts).
+    const unwatch = motionClock.watch(canvas, (visible) => {
+      layer.visible = visible;
+      if (visible) layer.dirty = true;
       this.wake();
     });
     this.resize ??= new ResizeObserver((entries) => {
@@ -134,7 +131,6 @@ class ShaderPlayer {
       }
       this.wake();
     });
-    this.intersection.observe(canvas);
     this.resize.observe(canvas);
     return {
       update: (draw: ShaderDraw | null) => {
@@ -149,7 +145,7 @@ class ShaderPlayer {
       dispose: () => {
         this.layers.delete(layer);
         this.byCanvas.delete(canvas);
-        this.intersection?.unobserve(canvas);
+        unwatch();
         this.resize?.unobserve(canvas);
       },
     };
@@ -168,7 +164,7 @@ class ShaderPlayer {
     this.wake();
   }
 
-  /** The zoom menu's "Animate shaders" off: every fill holds its current frame. */
+  /** Motion paused (the zoom menu's Play motion off, reduced motion, motion/clock.ts): every fill holds its frame. */
   setPaused(paused: boolean) {
     this.paused = paused;
     this.stats.paused = paused;

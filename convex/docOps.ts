@@ -8,6 +8,7 @@ import {
   type PageMeta,
   type PageSnapshot,
   ShellDoc,
+  setKeyframeAssetBases,
 } from "@straye/doc";
 import { installDocEngines } from "@straye/doc/engines";
 import { ConvexError, v } from "convex/values";
@@ -42,6 +43,7 @@ import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "./_generated/server";
 import { openPage, publishLoaded, type SavedVersion, saveVersionNow } from "./docWork";
 import { publicFunction } from "./lib/access";
+import { assetBases } from "./lib/assets";
 import { blobStore } from "./lib/blobStore";
 import { type LoadedDoc, loadDoc, saveDocs } from "./lib/docLoad";
 import { HISTORY_MESSAGE } from "./lib/plans";
@@ -59,6 +61,14 @@ installDocEngines();
 // agent's key and the file; the editor calls the public actions below with its room pass.
 
 const ROOM_ID = /^[\w-]{1,64}$/;
+
+/**
+ * Lets keyframes' url() reach this deployment's assets (@straye/doc keyframes.ts): set_keyframes checks against them,
+ * and so does the render page's keyframes block. Read from env on each op, as env is read everywhere else here.
+ */
+function allowKeyframeAssets() {
+  setKeyframeAssetBases(assetBases());
+}
 
 function pageName(pageId: unknown): string {
   if (typeof pageId !== "string" || !ROOM_ID.test(pageId))
@@ -305,6 +315,7 @@ export type OpAnswer = { ok: true; result: unknown } | { ok: false; code: "tool"
 export async function runDocOp<T>(ctx: ActionCtx, fileId: Id<"files">, op: string, args: OpArgs): Promise<T> {
   const fn = OPS[op];
   if (!fn) throw new Error(`Unknown doc op: ${op}`);
+  allowKeyframeAssets();
   try {
     const result = await fn(ctx, fileId, JSON.parse(JSON.stringify(args)) as OpArgs);
     return JSON.parse(JSON.stringify(result ?? null)) as T;
@@ -324,6 +335,7 @@ export const run = internalAction({
   handler: async (ctx, { fileId, op, args }): Promise<string> => {
     const fn = OPS[op];
     if (!fn) return JSON.stringify({ ok: false, code: "internal", error: `Unknown doc op: ${op}` } as OpAnswer);
+    allowKeyframeAssets();
     try {
       const result = await fn(ctx, fileId, JSON.parse(args) as OpArgs);
       return JSON.stringify({ ok: true, result: result ?? null } as OpAnswer);

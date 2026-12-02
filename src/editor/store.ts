@@ -5,6 +5,7 @@ import {
   catchUpRenames,
   followRenames,
   isVirtualId,
+  keyframesStylesheet,
   type LibraryCopy,
   loadBooleanEngine,
   loadShaderLibrary,
@@ -15,6 +16,7 @@ import {
   type Page,
   parentKey,
   presented,
+  type RenameKind,
   readNode,
   recordRename,
   type ShellDoc,
@@ -57,8 +59,13 @@ export type Settings = {
   layoutGuides: boolean;
   cursors: boolean;
   comments: boolean;
-  /** Shader fills play on the canvas; off, each holds its current frame (the zoom menu's "Animate shaders"). */
-  animateShaders: boolean;
+  /**
+   * Everything that moves plays on the canvas: shader and video fills and CSS animations (the zoom menu's "Play
+   * motion", motion/clock.ts). Off, each holds its current frame.
+   */
+  playMotion: boolean;
+  /** Motion plays even when the system asks for reduced motion (offered in the zoom menu only then). */
+  motionDespiteReducedMotion: boolean;
   /** Arrow key steps (Nudge settings in the file menu); Shift uses the large one. */
   nudgeSmall: number;
   nudgeLarge: number;
@@ -83,7 +90,8 @@ export const DEFAULT_SETTINGS: Settings = {
   layoutGuides: true,
   cursors: true,
   comments: true,
-  animateShaders: true,
+  playMotion: true,
+  motionDespiteReducedMotion: false,
   nudgeSmall: 1,
   nudgeLarge: 8,
   leftWidth: 240,
@@ -197,7 +205,13 @@ const SETTINGS_KEY = "straye.editor-settings";
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) } : DEFAULT_SETTINGS;
+    if (!raw) return DEFAULT_SETTINGS;
+    const saved = JSON.parse(raw) as Partial<Settings> & { animateShaders?: boolean };
+    // "Animate shaders" became "Play motion": a choice made under the old name carries over.
+    if (saved.playMotion === undefined && typeof saved.animateShaders === "boolean")
+      saved.playMotion = saved.animateShaders;
+    delete saved.animateShaders;
+    return { ...DEFAULT_SETTINGS, ...saved };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -382,7 +396,7 @@ export class EditorStore {
       this.currentYdoc = ydoc ?? new Y.Doc();
       this.currentDoc = new CanvasDoc(this.currentYdoc, { origin: this.origin });
       const undo = new Y.UndoManager(
-        [this.doc.pagesArray, this.doc.nodesMap, this.doc.tokensMap, this.doc.librariesMap],
+        [this.doc.pagesArray, this.doc.nodesMap, this.doc.tokensMap, this.doc.librariesMap, this.doc.keyframesMap],
         { trackedOrigins: new Set([this.origin]), captureTimeout: CAPTURE_MS },
       );
       // Undo brings back the selection that went with the change.
@@ -403,7 +417,7 @@ export class EditorStore {
       });
       this.coordinator = coordinator;
       this.undo = coordinator;
-      this.shellUndo = new Y.UndoManager([shell.pagesArray, shell.tokensMap, shell.librariesMap], {
+      this.shellUndo = new Y.UndoManager([shell.pagesArray, shell.tokensMap, shell.librariesMap, shell.keyframesMap], {
         trackedOrigins: new Set([this.origin]),
         captureTimeout: CAPTURE_MS,
       });
@@ -480,6 +494,8 @@ export class EditorStore {
     this.followPage();
     this.doc.pagesArray.observeDeep(this.onPages);
     this.doc.tokensMap.observe(this.onTokens);
+    this.doc.keyframesMap.observe(this.onKeyframes);
+    this.onKeyframes();
     this.doc.librariesMap.observe(this.onLibraries);
     // A paged file: mains republished from other pages redraw instances here, and their meta feeds the panels.
     this.shell?.mainsMap.observe(this.onMains);
@@ -529,6 +545,7 @@ export class EditorStore {
     this.unfollowPage();
     this.doc.pagesArray.unobserveDeep(this.onPages);
     this.doc.tokensMap.unobserve(this.onTokens);
+    this.doc.keyframesMap.unobserve(this.onKeyframes);
     this.doc.librariesMap.unobserve(this.onLibraries);
     this.shell?.mainsMap.unobserve(this.onMains);
     this.shell?.pageMetaMap.unobserve(this.onMeta);
@@ -564,9 +581,9 @@ export class EditorStore {
     // they belong to (followRenameUndo).
     followRenames(doc);
     const logged = doc.onTokenRename;
-    doc.onTokenRename = (from, to) => {
-      logged?.(from, to);
-      this.stepRenames.push({ pageId, from, to });
+    doc.onTokenRename = (from, to, kind) => {
+      logged?.(from, to, kind);
+      this.stepRenames.push({ pageId, from, to, ...(kind ? { kind } : {}) });
     };
     const undo = new Y.UndoManager([doc.nodesMap], {
       trackedOrigins: new Set([this.origin]),
@@ -581,7 +598,7 @@ export class EditorStore {
   }
 
   /** Token renames made in the edit going on now, for the shell's undo step (followRenameUndo). */
-  private stepRenames: { pageId: string; from: string; to: string }[] = [];
+  private stepRenames: { pageId: string; from: string; to: string; kind?: RenameKind }[] = [];
 
   /**
    * A token rename undone puts its inverse on the shell's rename log, and redone puts it there again: the log only
@@ -590,7 +607,7 @@ export class EditorStore {
    * manager's stack item, and move to the item Yjs pushes for the way back.
    */
   private followRenameUndo(shell: ShellDoc, undo: Y.UndoManager) {
-    type Renamed = { pageId: string; from: string; to: string };
+    type Renamed = { pageId: string; from: string; to: string; kind?: RenameKind };
     const remember = (event: { stackItem: { meta: Map<string, unknown> }; type: "undo" | "redo" }) => {
       if (event.type !== "undo" || undo.undoing || undo.redoing || !this.stepRenames.length) return;
       const before = (event.stackItem.meta.get("renames") as Renamed[] | undefined) ?? [];
@@ -606,8 +623,8 @@ export class EditorStore {
       for (const rename of undoing ? [...renames].reverse() : renames) {
         const [from, to] = undoing ? [rename.to, rename.from] : [rename.from, rename.to];
         const writer = this.pageDocs.get(rename.pageId)?.writer;
-        if (writer) logAppliedRename(writer, from, to);
-        else recordRename(shell, from, to);
+        if (writer) logAppliedRename(writer, from, to, rename.kind);
+        else recordRename(shell, from, to, undefined, rename.kind);
       }
       const back = undoing ? undo.redoStack : undo.undoStack;
       back[back.length - 1]?.meta.set("renames", renames);
@@ -1071,6 +1088,26 @@ export class EditorStore {
     this.layout.invalidate(true);
     this.queueEmit();
   };
+
+  private keyframeList: { name: string; css: string }[] = [];
+  private keyframesText = "";
+
+  private onKeyframes = () => {
+    this.keyframeList = this.doc.keyframes();
+    // The canvas's <style data-straye-keyframes> (render.ts keyframesStylesheet).
+    this.keyframesText = keyframesStylesheet(this.doc);
+    this.queueEmit();
+  };
+
+  /** The file's shared keyframes, by name (@straye/doc keyframes.ts). */
+  keyframes(): { name: string; css: string }[] {
+    return this.keyframeList;
+  }
+
+  /** The canvas's motion stylesheet: trigger and pause rules, the file's keyframes and the presets. */
+  keyframesStylesheet(): string {
+    return this.keyframesText;
+  }
 
   private onLibraries = (event: Y.YMapEvent<LibraryCopy>) => {
     const touched = new Set(Array.from(event.changes.keys.keys(), (fileId) => `lib:${fileId}`));
@@ -1643,6 +1680,26 @@ export function usePages(): Page[] {
     store.subscribe,
     () => store.pages(),
     () => store.pages(),
+  );
+}
+
+/** The file's shared keyframes (@straye/doc keyframes.ts), following changes. */
+export function useKeyframes(): { name: string; css: string }[] {
+  const store = useEditor();
+  return useSyncExternalStore(
+    store.subscribe,
+    () => store.keyframes(),
+    () => store.keyframes(),
+  );
+}
+
+/** The canvas's motion stylesheet (store.keyframesStylesheet), following changes. */
+export function useKeyframesStylesheet(): string {
+  const store = useEditor();
+  return useSyncExternalStore(
+    store.subscribe,
+    () => store.keyframesStylesheet(),
+    () => store.keyframesStylesheet(),
   );
 }
 

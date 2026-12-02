@@ -225,6 +225,7 @@ async function runJob(context: Context, file: FileRef, job: RenderJob, located: 
         await renderHtml(context, file.id, [job.nodeId], located),
         job.nodeId,
         job.scale,
+        job.time,
       );
       const content: Content[] = [{ type: "image", data: shot.data, mimeType: "image/jpeg" }];
       if (shot.resized)
@@ -317,7 +318,7 @@ async function runJob(context: Context, file: FileRef, job: RenderJob, located: 
   const startBy = stopAt - EXPORT_LAST_START_MS;
   const outOfTime = (item: ExportItem) => errors.push({ nodeId: item.nodeId, error: OUT_OF_TIME });
   for (const item of job.items) {
-    const drawn = item.format === "pdf" || item.format === "mp4" || item.format === "webm";
+    const drawn = item.format === "pdf" || item.format === "mp4" || item.format === "webm" || item.format === "gif";
     if (drawn && Date.now() >= startBy) {
       outOfTime(item);
       continue;
@@ -348,7 +349,7 @@ async function runJob(context: Context, file: FileRef, job: RenderJob, located: 
         nodeId: item.nodeId,
         error: "AVIF export isn't available in Straye yet. Try png, jpg or webp.",
       });
-    } else if (item.format === "mp4" || item.format === "webm") {
+    } else if (item.format === "mp4" || item.format === "webm" || item.format === "gif") {
       try {
         const video = await renderVideo(
           env,

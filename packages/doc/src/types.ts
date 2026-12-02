@@ -1,3 +1,4 @@
+import type { Animation } from "./animation";
 import type { IconRef } from "./icon";
 import type { FlowStart, Interaction, Presentation, ScrollBehavior } from "./prototype-model";
 import type { TextRun } from "./rich-text";
@@ -86,6 +87,11 @@ export type NodeData = {
   transform?: Transform;
   /** Frames: the camera for the layers inside, and whether they share one 3D space (transform.ts). */
   scene3d?: Scene3d;
+  /**
+   * CSS animations the layer plays (animation.ts), by shared keyframes or preset name. On an instance's root, its own
+   * list replaces its main's, and an empty one takes the main's off.
+   */
+  animation?: Animation[];
 } & PrototypeFields;
 
 /** Prototyping (prototype-model.ts): what the layer does when presented, and how its frame is shown. */
@@ -187,6 +193,8 @@ export type NodeSpec = {
     /** The transform and camera it drew, for that plain frame (transform.ts). */
     resolvedTransform?: Transform;
     resolvedScene3d?: Scene3d;
+    /** The animations it played, for that plain frame (animation.ts). */
+    resolvedAnimation?: Animation[];
     /** The instance took its main's video off its root. */
     noVideo?: boolean;
     /** What the instance placed in its slots, by slot key. */
@@ -208,6 +216,7 @@ export type NodeSpec = {
   seo?: PageSeo;
   transform?: Transform;
   scene3d?: Scene3d;
+  animation?: Animation[];
   children?: NodeSpec[];
 } & PrototypeFields;
 
@@ -264,6 +273,8 @@ export type Override = {
   transform?: Transform;
   /** Camera fields this instance sets over the main's frame, one by one. */
   scene3d?: Scene3d;
+  /** The layer's animations in this instance, replacing the main's whole list; an empty list plays none. */
+  animation?: Animation[];
 };
 
 /**

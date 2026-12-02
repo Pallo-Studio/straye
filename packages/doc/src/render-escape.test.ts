@@ -12,8 +12,8 @@ describe("the render page's stylesheet", () => {
     ]);
     const html = renderDocumentHtml(doc, [board]);
     expect(html).not.toContain("</style><script>");
-    // One real closing tag, the stylesheet's own; the token's stays escaped inside it.
-    expect(html.match(/<\/style>/g)).toHaveLength(1);
+    // Two real closing tags, the base stylesheet's and the keyframes' (render.ts); the token's stays escaped.
+    expect(html.match(/<\/style>/g)).toHaveLength(2);
     expect(html).toContain("<\\/style><script>");
     expect(html.indexOf("<script")).toBeLessThan(html.indexOf("</style>"));
   });

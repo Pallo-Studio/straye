@@ -25,6 +25,7 @@ export default defineConfig({
       "src/editor/prototype/**/*.test.ts",
       "src/editor/inspect/**/*.test.ts",
       "src/editor/icon-library/**/*.test.ts",
+      "src/editor/motion/**/*.test.ts",
       "src/editor/*.test.ts",
       "packages/*/src/**/*.test.ts",
       "deploy/**/*.test.ts",

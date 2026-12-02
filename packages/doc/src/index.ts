@@ -1,6 +1,9 @@
 // The Straye document model: a Yjs doc plus pure operations on it, shared by the editor, the sync room and
 // (from milestone 4) the MCP server.
 
+export * from "./animation";
+export { ANIMATION_OUTPUTS, AnimationCode, type AnimationOutput } from "./animation-code";
+export * from "./animation-presets";
 // SEO, semantic HTML and accessibility (semantics.ts, seo.ts, audit.ts).
 export * from "./audit";
 export {
@@ -155,6 +158,7 @@ export {
   htmlToRuns,
   htmlToSpecs,
   parseHtml,
+  stylesheetsIn,
 } from "./html";
 export {
   copyIconRef,
@@ -171,7 +175,9 @@ export {
   markupHash,
   unmodifiedIcon,
 } from "./icon";
+export * from "./keyframes";
 export { constrain, DEFAULT_GUIDE, type GuideRect, guideRects } from "./layout";
+export { bakeAnimations, freezeAnimations } from "./motion-freeze";
 // Per-page rooms (shell.ts, paged.ts): a file split into a shell and one doc per page.
 export * from "./paged";
 export type { Anchor, Box, Hit, Segment, SubPath, Vec } from "./path";
@@ -201,6 +207,7 @@ export * from "./prototype-model";
 export {
   fillImageUrl,
   fontFamilies,
+  keyframesStylesheet,
   renderDocumentHtml,
   renderNodeMarkup,
   renderStyle,
@@ -275,7 +282,7 @@ export {
   type UniformSpec,
 } from "./shader";
 export { SHADER_VERTEX } from "./shader-vertex";
-export { type MainEntry, type PageFrame, type PageMeta, ShellDoc } from "./shell";
+export { type MainEntry, type PageFrame, type PageMeta, type RenameKind, ShellDoc } from "./shell";
 export {
   docFromNodes,
   docFromSnapshot,

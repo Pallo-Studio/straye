@@ -1,6 +1,7 @@
 import {
   ACTION_LABELS,
   type Action,
+  type AnimationOutput,
   breakpointFrames,
   breakpointKey,
   camelToKebab,
@@ -26,6 +27,7 @@ import {
 } from "@straye/doc";
 import { cn, useToast } from "@straye/ui";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { AnimationOutputRow, useAnimationOutput } from "../animation-output";
 import { download, renderNode } from "../export";
 import { describeError } from "../panels/export-section";
 import { variantName } from "../prototype/panel";
@@ -462,6 +464,7 @@ function codeFor(
   tab: CodeTab,
   name: string,
   tokens: Record<string, string>,
+  animation: AnimationOutput,
 ): string {
   if (tab === "css") {
     const node = store.node(ids[0] ?? "");
@@ -478,11 +481,14 @@ function codeFor(
   }
   // As copy does: a frame with breakpoints is one component with media queries.
   // Uploaded images already have absolute URLs (convex/lib/assets.ts), so the code works in any project.
+  const options = { animation };
   return tab === "tailwind"
-    ? (responsiveCode(store.doc, ids, "tailwind") ??
-        componentCode(store.doc, ids, "tailwind") ??
-        toTailwindJsx(store.doc, ids))
-    : (responsiveCode(store.doc, ids, "react") ?? componentCode(store.doc, ids, "inline") ?? toJsx(store.doc, ids));
+    ? (responsiveCode(store.doc, ids, "tailwind", options) ??
+        componentCode(store.doc, ids, "tailwind", options) ??
+        toTailwindJsx(store.doc, ids, options))
+    : (responsiveCode(store.doc, ids, "react", options) ??
+        componentCode(store.doc, ids, "inline", options) ??
+        toJsx(store.doc, ids, options));
 }
 
 function CodeSection({ store, ids, name }: { store: EditorStore; ids: string[]; name: string }) {
@@ -491,14 +497,15 @@ function CodeSection({ store, ids, name }: { store: EditorStore; ids: string[]; 
   const tick = useView((view) => view.layoutTick);
   const toast = useToast();
   const [copied, setCopied] = useState(false);
+  const animation = useAnimationOutput();
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick is the doc's change signal.
   const code = useMemo(() => {
     try {
-      return codeFor(store, ids, tab, name, tokens);
+      return codeFor(store, ids, tab, name, tokens, animation);
     } catch (error) {
       return `/* ${describeError(error)} */`;
     }
-  }, [store, ids, tab, name, tokens, tick]);
+  }, [store, ids, tab, name, tokens, animation, tick]);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 1200);
@@ -553,6 +560,7 @@ function CodeSection({ store, ids, name }: { store: EditorStore; ids: string[]; 
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
+      {tab !== "css" && <AnimationOutputRow store={store} ids={ids} />}
       <pre
         data-code={tab}
         className="max-h-[320px] overflow-auto rounded-[10px] bg-inset px-3 py-2.5 font-mono text-[11.5px] leading-[18px] text-body shadow-[inset_0_0_0_1px_var(--color-line-soft)]"

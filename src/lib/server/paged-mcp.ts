@@ -1,4 +1,11 @@
-import type { NodeData, NodeSpec, Page, PageMeta } from "@straye/doc";
+import {
+  keyframesInStylesheet,
+  type NodeData,
+  type NodeSpec,
+  type Page,
+  type PageMeta,
+  stylesheetsIn,
+} from "@straye/doc";
 import { data, ToolError, type ToolResult, text } from "./mcp/results";
 import type { McpRoomCall } from "./mcp/room-rpc";
 import type { RenderJob, RoomOutcome } from "./mcp/room-tools";
@@ -198,6 +205,7 @@ const SPLIT: Record<string, (args: Record<string, unknown>, keep: Keep) => Recor
     [
       "get_computed_styles",
       "set_transform_3d",
+      "set_animation",
       "delete_nodes",
       "detach_instance",
       "get_interactions",
@@ -352,6 +360,7 @@ export async function runPagedCall(host: PagedHost, call: McpRoomCall): Promise<
   if (call.tool === "duplicate_nodes") return done(await duplicateNodes(run, routing));
   if (call.tool === "boolean_nodes" && new Set(routing.pageOf.values()).size > 1)
     throw new ToolError("Boolean layers need to be on the same page.");
+  if (call.tool === "write_html") await shellKeyframes(run);
 
   const pages = pagesOf(routing, order);
   const split = SPLIT[call.tool];
@@ -369,6 +378,23 @@ export async function runPagedCall(host: PagedHost, call: McpRoomCall): Promise<
   // One PDF of every page's nodes, named after the file and listing them as asked (each page checked its own).
   if (merged.job?.kind === "pdf") merged.job = { kind: "pdf", nodeIds: strings(args.nodeIds), name: call.file.name };
   return done(merged);
+}
+
+/**
+ * write_html's <style> @keyframes go on the shell first, where every page reads shared keyframes: a page's room
+ * opens on a copy of the shell, so what the page's run writes there (it imports them too, to answer with them) may
+ * not reach the file. Both imports name them the same way (CanvasDoc.importKeyframes): a rule whose name the file
+ * uses for other keyframes comes in under the first free name, so the page's layers play the name the shell holds.
+ * Rules the sanitizer refuses are left for the page's run to report.
+ */
+async function shellKeyframes(run: Run): Promise<void> {
+  const css = stylesheetsIn(String(run.call.args.html ?? ""));
+  if (!keyframesInStylesheet(css).some((rule) => !rule.errors.length && rule.css)) return;
+  await run.host.shell.mcp({
+    ...run.call,
+    tool: "set_keyframes",
+    args: { fileId: run.call.args.fileId, stylesheet: css },
+  });
 }
 
 /** A tool run on each page in turn (with its pageId), merged: list_flows over the whole file. */

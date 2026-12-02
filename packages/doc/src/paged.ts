@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { ARTBOARD_GAP, CanvasDoc, newId } from "./doc";
 import { fontFamilies } from "./render";
 import { pagePathOf } from "./seo";
-import { type MainEntry, type PageFrame, type PageMeta, ShellDoc, type TokenRename } from "./shell";
+import { type MainEntry, type PageFrame, type PageMeta, type RenameKind, ShellDoc, type TokenRename } from "./shell";
 import { docFromNodes, nodeMap, type Snapshot } from "./snapshot";
 import type { LibraryCopy, NodeData, Page, Token } from "./types";
 
@@ -149,6 +149,8 @@ export type ShellSnapshot = {
   pages: Page[];
   tokens: Token[];
   libraries?: LibraryCopy[];
+  /** Shared keyframes (keyframes.ts). Absent when the file has none. */
+  keyframes?: { name: string; css: string }[];
   mains: Record<string, MainEntry>;
   pageMeta: Record<string, PageMeta>;
   /** The token rename log (shell.ts renamesArray). Absent when nothing was ever renamed. */
@@ -164,6 +166,7 @@ export type VersionManifest = {
   pages: Page[];
   tokens: Token[];
   libraries?: LibraryCopy[];
+  keyframes?: { name: string; css: string }[];
   mains: Record<string, MainEntry>;
   pageKeys: Record<string, string>;
 };
@@ -191,6 +194,7 @@ export function toManifest(shell: ShellSnapshot, pageKeys: Record<string, string
     pageKeys,
   };
   if (shell.libraries?.length) manifest.libraries = shell.libraries;
+  if (shell.keyframes?.length) manifest.keyframes = shell.keyframes;
   return manifest;
 }
 
@@ -228,6 +232,7 @@ export function shellFromSnapshot(
         description: token.description,
       });
     for (const copy of snapshot.libraries ?? []) shell.librariesMap.set(copy.fileId, structuredClone(copy));
+    for (const entry of snapshot.keyframes ?? []) shell.keyframesMap.set(entry.name, { css: entry.css });
     for (const [key, entry] of Object.entries(snapshot.mains)) shell.mainsMap.set(key, structuredClone(entry));
     for (const [pageId, meta] of Object.entries(snapshot.pageMeta ?? {}))
       shell.pageMetaMap.set(pageId, structuredClone(meta));
@@ -246,6 +251,8 @@ export function toShellSnapshot(shell: ShellDoc): ShellSnapshot {
   };
   const libraries = Array.from(shell.librariesMap.values());
   if (libraries.length) snapshot.libraries = structuredClone(libraries);
+  const keyframes = shell.keyframes();
+  if (keyframes.length) snapshot.keyframes = keyframes;
   if (shell.renamesArray.length) snapshot.renames = structuredClone(shell.renames());
   return snapshot;
 }
@@ -288,6 +295,10 @@ export function refreshShell(
       ),
     );
     syncMap(shell.librariesMap, Object.fromEntries((snapshot.libraries ?? []).map((copy) => [copy.fileId, copy])));
+    syncMap(
+      shell.keyframesMap,
+      Object.fromEntries((snapshot.keyframes ?? []).map((entry) => [entry.name, { css: entry.css }])),
+    );
     syncMap(shell.mainsMap, snapshot.mains);
     if (snapshot.pageMeta) syncMap(shell.pageMetaMap, snapshot.pageMeta);
     const renames = snapshot.renames ?? [];
@@ -328,6 +339,7 @@ export function splitSnapshot(snapshot: Snapshot): { shell: ShellSnapshot; pages
     pages: snapshot.pages,
     tokens: snapshot.tokens,
     ...(snapshot.libraries ? { libraries: snapshot.libraries } : {}),
+    ...(snapshot.keyframes ? { keyframes: snapshot.keyframes } : {}),
     mains: {},
   });
   for (const page of pages.values()) {
@@ -350,7 +362,7 @@ export function splitSnapshot(snapshot: Snapshot): { shell: ShellSnapshot; pages
  * doesn't list.
  */
 export function joinSnapshot(
-  shell: Pick<ShellSnapshot, "pages" | "tokens" | "libraries">,
+  shell: Pick<ShellSnapshot, "pages" | "tokens" | "libraries" | "keyframes">,
   pages: Map<string, PageSnapshot> | Iterable<PageSnapshot>,
 ): Snapshot {
   const byId = pages instanceof Map ? pages : new Map(Array.from(pages, (page) => [page.pageId, page]));
@@ -361,6 +373,7 @@ export function joinSnapshot(
   const nodes = order.flatMap((id) => byId.get(id)?.nodes ?? []);
   const snapshot: Snapshot = { format: 1, pages: shell.pages, nodes, tokens: shell.tokens };
   if (shell.libraries?.length) snapshot.libraries = shell.libraries;
+  if (shell.keyframes?.length) snapshot.keyframes = shell.keyframes;
   return snapshot;
 }
 
@@ -369,8 +382,8 @@ export function joinSnapshot(
 export type { TokenRename } from "./shell";
 
 /** The next entry for the log, after everything on it. */
-export function logRename(log: readonly TokenRename[], from: string, to: string): TokenRename {
-  return { seq: log.reduce((max, entry) => Math.max(max, entry.seq), 0) + 1, from, to };
+export function logRename(log: readonly TokenRename[], from: string, to: string, kind?: RenameKind): TokenRename {
+  return { seq: log.reduce((max, entry) => Math.max(max, entry.seq), 0) + 1, from, to, ...(kind ? { kind } : {}) };
 }
 
 /** The renames a page that applied up to `applied` hasn't, in order. */
@@ -386,7 +399,7 @@ export function applyRenames(doc: CanvasDoc, log: readonly TokenRename[], applie
   const pending = pendingRenames(log, applied);
   if (!pending.length) return applied;
   doc.transact(() => {
-    for (const rename of pending) doc.applyTokenRename(rename.from, rename.to);
+    for (const rename of pending) doc.applyTokenRename(rename.from, rename.to, rename.kind);
   });
   return pending[pending.length - 1]?.seq ?? applied;
 }
@@ -452,7 +465,7 @@ export function catchUpRenames(doc: CanvasDoc): number {
   const owed = owedRenames(log, mark);
   if (!owed.length) return 0;
   doc.transact(() => {
-    for (const rename of owed) doc.applyTokenRename(rename.from, rename.to);
+    for (const rename of owed) doc.applyTokenRename(rename.from, rename.to, rename.kind);
     writeMark(doc, advanceMark(mark, owed));
   });
   return owed.length;
@@ -465,8 +478,14 @@ export function markRenamesCaughtUp(doc: CanvasDoc): void {
   doc.transact(() => writeMark(doc, headMark(shell.renames())));
 }
 /** Appends a rename to the shell's log, after everything on it. */
-export function recordRename(shell: ShellDoc, from: string, to: string, id: string = newId()): TokenRename {
-  const entry = { ...logRename(shell.renames(), from, to), id };
+export function recordRename(
+  shell: ShellDoc,
+  from: string,
+  to: string,
+  id: string = newId(),
+  kind?: RenameKind,
+): TokenRename {
+  const entry = { ...logRename(shell.renames(), from, to, kind), id };
   shell.renamesArray.push([entry]);
   return entry;
 }
@@ -478,8 +497,8 @@ export function recordRename(shell: ShellDoc, from: string, to: string, id: stri
 export function followRenames(doc: CanvasDoc): void {
   const shell = doc.shell;
   if (!shell) throw new Error("followRenames needs a page doc opened on a shell.");
-  doc.onTokenRename = (from, to) => {
-    logAppliedRename(doc, from, to);
+  doc.onTokenRename = (from, to, kind) => {
+    logAppliedRename(doc, from, to, kind);
   };
 }
 // ---- Deleting mains other pages use ----
@@ -665,10 +684,10 @@ export function releaseNodes(source: CanvasDoc, ids: string[]): string[] {
  * followRenames does for setTokens, and what undoing or redoing a rename does with the inverse (or the rename again),
  * so the other pages follow the undo too.
  */
-export function logAppliedRename(doc: CanvasDoc, from: string, to: string): TokenRename {
+export function logAppliedRename(doc: CanvasDoc, from: string, to: string, kind?: RenameKind): TokenRename {
   const shell = doc.shell;
   if (!shell) throw new Error("logAppliedRename needs a page doc opened on a shell.");
-  const entry = recordRename(shell, from, to);
+  const entry = recordRename(shell, from, to, undefined, kind);
   writeMark(doc, advanceMark(renameMarkOf(doc), [entry]));
   return entry;
 }

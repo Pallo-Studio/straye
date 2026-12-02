@@ -16,7 +16,7 @@ const VALID: [string, Record<string, unknown>][] = [
   ["get_selection", {}],
   ["get_node_info", { fileId: F, nodeId: "uqgirl0iv8ke" }],
   ["get_children", { fileId: F, nodeId: "7usz065c8qm2" }],
-  ["get_screenshot", { fileId: F, nodeId: "7usz065c8qm2", scale: 2 }],
+  ["get_screenshot", { fileId: F, nodeId: "7usz065c8qm2", scale: 2, time: 400 }],
   ["get_jsx", { fileId: F, nodeId: "7usz065c8qm2", format: "inline-styles" }],
   ["get_tree_summary", { fileId: F, nodeId: "7usz065c8qm2", depth: 3 }],
   ["get_computed_styles", { fileId: F, nodeIds: ["uqgirl0iv8ke", "7usz065c8qm2"] }],
@@ -168,6 +168,20 @@ const VALID: [string, Record<string, unknown>][] = [
     },
   ],
   ["audit_page", { fileId: F, nodeId: "7usz065c8qm2", minSeverity: "warning" }],
+  ["list_animation_presets", { fileId: F }],
+  ["set_keyframes", { fileId: F, name: "rise", css: "from { opacity: 0; translate: 0 20px }", rename: "lift" }],
+  [
+    "set_animation",
+    {
+      fileId: F,
+      nodeIds: ["uqgirl0iv8ke"],
+      animations: [
+        { name: "rise", duration: 600, delay: 100, easing: "easeOut", iterations: 2, fillMode: "both" },
+        { name: "pulse", iterations: "infinite", trigger: "hover", posterTime: null, direction: "alternate" },
+      ],
+    },
+  ],
+  ["set_animation", { fileId: F, nodeIds: ["uqgirl0iv8ke"], preset: "flip3d", duration: 900, trigger: "inView" }],
 ];
 
 describe("tool argument validation", () => {

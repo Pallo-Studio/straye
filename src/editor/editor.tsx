@@ -13,6 +13,7 @@ import { Collab, CollabContext } from "./collab";
 import { CommentsPanel } from "./comments/panel";
 import { ThreadPopover } from "./comments/thread";
 import { ensureFonts, primaryFamily } from "./fonts";
+import "./keyframe-assets";
 import { PhoneHeader, PhoneSheet, useIsPhone, useTouchGestures } from "./mobile";
 import { FileMenu } from "./panels/file-menu";
 import { HistoryPanel, NameVersionDialog } from "./panels/history";

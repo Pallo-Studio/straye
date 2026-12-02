@@ -1,6 +1,15 @@
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import * as Y from "yjs";
 import {
+  type Animation,
+  copyAnimations,
+  isAnimationStyle,
+  keyframesCss,
+  liftAnimationStyles,
+  readAnimations,
+  resetAnimationLonghands,
+} from "./animation";
+import {
   type BooleanOp,
   type BooleanOptions,
   booleanNodes,
@@ -39,6 +48,13 @@ import {
 import { longhandsOf, mergeStyles, px } from "./css";
 import { htmlToSpecs } from "./html";
 import { copyIconRef, isIconRef } from "./icon";
+import {
+  type KeyframesEntry,
+  keyframesInStylesheet,
+  keyframesNameProblem,
+  readKeyframesEntry,
+  sanitizeKeyframes,
+} from "./keyframes";
 import { parsePath, pathBounds, serializePath, translatePaths } from "./path";
 import { PROTOTYPE_KEYS } from "./prototype-model";
 import { remapInteractionTargets } from "./prototype-remap";
@@ -69,7 +85,7 @@ import {
 import type { Semantics } from "./semantics";
 import type { PageSeo } from "./seo";
 import type { ShaderFill, ShaderParamValue } from "./shader";
-import type { ShellDoc } from "./shell";
+import type { RenameKind, ShellDoc } from "./shell";
 import {
   type PathStyle,
   padBox,
@@ -127,6 +143,7 @@ import { copyVideoFill, type VideoFill } from "./video";
 //   nodes:  Y.Map of node id to Y.Map { type, parentId, pageId, index, name, styles: Y.Map, text, svg, locked, hidden }
 //   tokens: Y.Map of token name to { type, light, dark, description }
 //   libraries: Y.Map of library file id to its LibraryCopy (components.ts)
+//   keyframes: Y.Map of keyframes name to { css }, sanitized @keyframes bodies layers' animations play (keyframes.ts)
 // Every write goes through CanvasDoc, inside one transaction tagged with `origin`, so an undo manager scoped to that
 // origin undoes exactly what this client did. The methods match the MCP server's tools one to one, so it reuses them.
 // Components (components.ts): node reads expand instances into their main's layers under virtual ids, and writes to
@@ -191,6 +208,8 @@ export class CanvasDoc {
   readonly nodesMap: Y.Map<YNode>;
   readonly tokensMap: Y.Map<TokenValue>;
   readonly librariesMap: Y.Map<LibraryCopy>;
+  /** Shared keyframes by name (keyframes.ts). On the shell with per-page rooms, so every page plays the same ones. */
+  readonly keyframesMap: Y.Map<KeyframesEntry>;
   /** Tags every transaction this instance makes. The editor's undo manager tracks this origin. */
   origin: unknown;
 
@@ -221,7 +240,7 @@ export class CanvasDoc {
 
   private shellListeners: (() => void) | null = null;
   /** See the constructor's `onTokenRename`. */
-  onTokenRename: ((from: string, to: string) => void) | null;
+  onTokenRename: ((from: string, to: string, kind?: RenameKind) => void) | null;
 
   constructor(
     ydoc: Y.Doc = new Y.Doc(),
@@ -229,8 +248,11 @@ export class CanvasDoc {
       origin?: unknown;
       shell?: ShellDoc;
       pageId?: string;
-      /** Called for each token renamed through setTokens, inside its transaction. */
-      onTokenRename?: (from: string, to: string) => void;
+      /**
+       * Called for each token renamed through setTokens, and with kind "keyframes" for each keyframes renamed through
+       * setKeyframes, inside its transaction.
+       */
+      onTokenRename?: (from: string, to: string, kind?: RenameKind) => void;
     } = {},
   ) {
     this.ydoc = ydoc;
@@ -241,6 +263,7 @@ export class CanvasDoc {
     this.nodesMap = ydoc.getMap("nodes");
     this.tokensMap = shared.getMap("tokens");
     this.librariesMap = shared.getMap("libraries");
+    this.keyframesMap = shared.getMap("keyframes");
     this.origin = options.origin ?? null;
     this.onTokenRename = options.onTokenRename ?? null;
     const bump = () => {
@@ -741,7 +764,9 @@ export class CanvasDoc {
         : spec.breakpoint && !breakpoint
           ? (spec.breakpoint.resolvedStyles ?? spec.styles)
           : spec.styles;
-    const plainStyles = mergeStyles({}, ownStyles ?? {});
+    // Animation CSS in the styles becomes the animation field (animation.ts), the field the spec names winning.
+    const liftedAnimation = liftAnimationStyles(mergeStyles({}, ownStyles ?? {}));
+    const plainStyles = liftedAnimation.styles;
     for (const [prop, value] of Object.entries(plainStyles)) styles.set(prop, value);
     // A style an instance removes from its main is stored as "", which mergeStyles drops.
     if (instance || breakpoint)
@@ -834,6 +859,11 @@ export class CanvasDoc {
         ? normalizeScene3d({ ...patchScene(undefined, lifted?.scene ?? {}), ...ownScene }, linked)
         : undefined;
     if (scene3d) map.set("scene3d", scene3d);
+    const animation =
+      (spec.instance && !instance ? (spec.instance.resolvedAnimation ?? spec.animation) : spec.animation) ??
+      (liftedAnimation.animations.length ? liftedAnimation.animations : undefined);
+    // An instance's empty list is kept: it takes its main's animations off.
+    if (animation && (animation.length || instance || breakpoint)) map.set("animation", copyAnimations(animation));
     this.nodesMap.set(id, map);
     if (linked) {
       this.liftLegacy(id);
@@ -1121,10 +1151,46 @@ export class CanvasDoc {
 
   /**
    * The MCP's `update_styles`: sets each property, removing it when the value is null or "". Inside an instance it
-   * overrides the main's value; removing one the main sets stores "" so it stays removed.
+   * overrides the main's value; removing one the main sets stores "" so it stays removed. Returns the properties it
+   * left alone: animation longhands without a name, on a layer that plays no animation.
    */
-  updateStyles(ids: string | string[], input: StyleInput): void {
+  updateStyles(ids: string | string[], input: StyleInput): string[] {
     const list = Array.isArray(ids) ? ids : [ids];
+    // Animation CSS goes into the animation field (animation.ts): with a shorthand or names, the list it reads
+    // replaces the layers', and `animation: none` (or null) takes them off. Longhands alone (animationDuration) tune
+    // each entry a layer already plays; on a layer that plays none they mean nothing, and are reported back.
+    const animationKeys = Object.keys(input).filter(isAnimationStyle);
+    if (animationKeys.length) {
+      const rest: StyleInput = {};
+      const css: Record<string, string> = {};
+      for (const [prop, value] of Object.entries(input)) {
+        if (!isAnimationStyle(prop)) rest[prop] = value;
+        else if (value !== null && value !== undefined && value !== "") css[prop] = String(value);
+      }
+      const named = "animation" in input || "animationName" in input;
+      const ignored = new Set<string>();
+      this.transact(() => {
+        if (Object.keys(rest).length) this.updateStyles(list, rest);
+        if (named) {
+          this.setAnimation(list, liftAnimationStyles(css).animations);
+          return;
+        }
+        // A longhand set to null or "" goes back to its default on each entry; it never takes the animations off.
+        const cleared = animationKeys.filter((key) => !(key in css));
+        const tuned = Object.keys(css).length > 0;
+        for (const id of list) {
+          const playing = this.node(id)?.animation;
+          if (!playing?.length) {
+            for (const key of animationKeys) ignored.add(key);
+            continue;
+          }
+          const reset = resetAnimationLonghands(playing, cleared);
+          const next = tuned ? liftAnimationStyles(css, reset).animations : reset;
+          if (next.length) this.setAnimation([id], next);
+        }
+      });
+      return [...ignored];
+    }
     // Transform CSS goes into the fields (transform.ts): a rotate() written as a string sets the turn and keeps a
     // flip, rather than replacing everything the layer's transform says.
     if (TRANSFORM_CSS.some((key) => key in input)) {
@@ -1137,9 +1203,10 @@ export class CanvasDoc {
           if (lifted.scene) this.writeScene(id, lifted.scene);
         }
       });
-      return;
+      return [];
     }
     this.writeStyles(list, input);
+    return [];
   }
 
   /**
@@ -1701,6 +1768,179 @@ export class CanvasDoc {
   }
 
   /**
+   * The layers' animations, replaced as a list (null or an empty list removes them). Inside an instance the list
+   * overrides the main's; removing animations the main plays stores an empty list, so they stay off, on the
+   * instance's root as on its layers (components.ts).
+   */
+  setAnimation(ids: string[], animations: Animation[] | null): void {
+    const list = animations?.length ? copyAnimations(animations) : null;
+    this.transact(() => {
+      for (const id of ids) {
+        if (isVirtualId(id)) {
+          const node = this.node(id);
+          if (!node) continue;
+          // Removing what it plays (its main's or its own) stores an empty list, which plays none either way.
+          this.setOverride(id, "animation", list ?? (node.animation?.length ? [] : null));
+          continue;
+        }
+        const map = this.nodeY(id);
+        const raw = this.rawNode(id);
+        const linked = raw?.instance
+          ? this.instanceMain(id)
+          : raw?.breakpoint
+            ? this.rawNode(raw.breakpoint.baseId)
+            : null;
+        if (list) map.set("animation", list);
+        else if (linked?.animation?.length) map.set("animation", []);
+        else map.delete("animation");
+      }
+    });
+  }
+
+  // ---- Keyframes (keyframes.ts) ----
+
+  /** The shared keyframes, by name, sanitized as they are read. */
+  keyframes(): { name: string; css: string }[] {
+    const out: { name: string; css: string }[] = [];
+    for (const [name, value] of this.keyframesMap.entries()) {
+      const entry = readKeyframesEntry(value);
+      if (entry && !keyframesNameProblem(name)) out.push({ name, css: entry.css });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The @keyframes rules for the canvas and the render page: every shared keyframes, then the presets. */
+  keyframesCss(names?: Iterable<string>): string {
+    return keyframesCss(
+      this.keyframes().map(({ name, css }) => [name, { css }] as [string, KeyframesEntry]),
+      names,
+    );
+  }
+
+  /**
+   * The MCP's `set_keyframes`: creates or replaces shared keyframes (css), renames them (rename, moving every
+   * animation that plays them along) or deletes them (css null). Keyframes the sanitizer would cut anything from are
+   * refused, with every reason, so nothing is ever stored other than as written.
+   */
+  setKeyframes(
+    name: string,
+    css: string | null,
+    options: { rename?: string } = {},
+  ): { name: string; css: string | null } {
+    const problem = keyframesNameProblem(name);
+    if (problem) throw new Refusal(problem);
+    const to = options.rename?.trim();
+    if (to !== undefined) {
+      const toProblem = keyframesNameProblem(to);
+      if (toProblem) throw new Refusal(toProblem);
+      if (to !== name && this.keyframesMap.has(to)) throw new Refusal(`There are already keyframes named "${to}".`);
+    }
+    let clean: string | null = null;
+    if (css !== null) {
+      const sanitized = sanitizeKeyframes(css);
+      if (sanitized.errors.length) throw new Refusal(`Those keyframes can't be used: ${sanitized.errors.join(" ")}`);
+      if (!sanitized.steps.length) throw new Refusal("Keyframes need at least one step, like from { opacity: 0 }.");
+      clean = sanitized.css;
+    }
+    this.transact(() => {
+      const target = to ?? name;
+      if (to !== undefined && to !== name) {
+        const existing = this.keyframesMap.get(name);
+        if (!existing && clean === null) throw new Refusal(`There are no keyframes named "${name}".`);
+        this.keyframesMap.delete(name);
+        this.renameAnimations({ [name]: to });
+        // Other pages play them too: with a shell, the rename goes on its log (paged.ts), as a token rename does.
+        this.onTokenRename?.(name, to, "keyframes");
+        if (clean === null && existing) this.keyframesMap.set(to, { css: existing.css });
+      }
+      if (clean !== null) this.keyframesMap.set(target, { css: clean });
+      else if (to === undefined) this.keyframesMap.delete(name);
+    });
+    return { name: to ?? name, css: clean ?? (to !== undefined ? (this.keyframesMap.get(to)?.css ?? null) : null) };
+  }
+
+  /**
+   * The @keyframes rules in a stylesheet (a pasted <style>, write_html's) as shared keyframes. A rule whose name the
+   * file already uses for other keyframes comes in under the first free name (rise-2), listed in `renamed`, so the
+   * file's own keep playing; pass the layers the paste made to renameImportedAnimations. The same rule imported again
+   * lands on the same name. Rules the sanitizer would cut anything from are left out, with why.
+   */
+  importKeyframes(css: string): {
+    imported: string[];
+    renamed: Record<string, string>;
+    skipped: { name: string; errors: string[] }[];
+  } {
+    const imported: string[] = [];
+    const renamed: Record<string, string> = {};
+    const skipped: { name: string; errors: string[] }[] = [];
+    const found = keyframesInStylesheet(css);
+    if (!found.length) return { imported, renamed, skipped };
+    this.transact(() => {
+      for (const entry of found) {
+        if (entry.errors.length || !entry.css) {
+          skipped.push({ name: entry.name, errors: entry.errors.length ? entry.errors : ["It has no steps."] });
+          continue;
+        }
+        const name = this.keyframesNameFor(entry.name, entry.css);
+        if (!name) {
+          skipped.push({ name: entry.name, errors: ["The file has too many keyframes of that name."] });
+          continue;
+        }
+        if (!this.keyframesMap.has(name)) this.keyframesMap.set(name, { css: entry.css });
+        imported.push(name);
+        if (name !== entry.name) renamed[entry.name] = name;
+      }
+    });
+    return { imported, renamed, skipped };
+  }
+
+  /** Where keyframes named `name` with body `css` go: that name, or name-2, name-3, the first free or same. */
+  private keyframesNameFor(name: string, css: string): string | null {
+    for (let n = 1; n <= 100; n++) {
+      const suffix = n === 1 ? "" : `-${n}`;
+      const candidate = `${name.slice(0, 64 - suffix.length)}${suffix}`;
+      const existing = readKeyframesEntry(this.keyframesMap.get(candidate));
+      if (!existing || existing.css === css) return candidate;
+    }
+    return null;
+  }
+
+  /** Points the animations of the layers under `roots` at the names importKeyframes gave their keyframes. */
+  renameImportedAnimations(roots: string[], renamed: Record<string, string>): void {
+    if (!Object.keys(renamed).length) return;
+    const maps = roots
+      .filter((id) => !isVirtualId(id))
+      .flatMap((id) => this.rawSubtreeIds(id))
+      .map((id) => this.nodesMap.get(id))
+      .filter((map): map is YNode => !!map);
+    this.transact(() => this.renameAnimations(renamed, maps));
+  }
+
+  /** Points every animation stored in this doc (or in `maps`) that plays a key of `renamed` at its value instead. */
+  private renameAnimations(renamed: Record<string, string>, maps: Iterable<YNode> = this.nodesMap.values()) {
+    const target = (name: string) => (Object.hasOwn(renamed, name) ? renamed[name] : undefined);
+    const rename = (list: Animation[]) =>
+      list.some((entry) => target(entry.name))
+        ? list.map((entry) => {
+            const to = target(entry.name);
+            return to ? { ...entry, name: to } : entry;
+          })
+        : null;
+    for (const map of maps) {
+      const own = readAnimations(map.get("animation"));
+      const renamed = own && rename(own);
+      if (renamed) map.set("animation", renamed);
+      const overrides = map.get("overrides");
+      if (!(overrides instanceof Y.Map)) continue;
+      for (const [key, value] of Array.from(overrides.entries())) {
+        if (!key.endsWith("|animation") || !Array.isArray(value)) continue;
+        const next = rename(readAnimations(value) ?? []);
+        if (next) overrides.set(key, next);
+      }
+    }
+  }
+
+  /**
    * A shader fill drawn behind the nodes' content (null removes it). Text nodes take none. Inside an instance it
    * overrides the main's; removing one the main draws stores false so it stays removed, on the instance's root as on
    * its layers.
@@ -1949,6 +2189,9 @@ export class CanvasDoc {
     if (own?.scene3d) spec.scene3d = { ...own.scene3d };
     if (spec.instance && node.transform) spec.instance.resolvedTransform = { ...node.transform };
     if (spec.instance && node.scene3d) spec.instance.resolvedScene3d = { ...node.scene3d };
+    // And its animations: the list it set itself (an empty one keeps its main's off), and what it played.
+    if (own?.animation) spec.animation = copyAnimations(own.animation);
+    if (spec.instance && node.animation) spec.instance.resolvedAnimation = copyAnimations(node.animation);
     if (node.seo) spec.seo = structuredClone(node.seo);
     const children = this.childIds(id);
     if (children.length) spec.children = children.map((child) => this.toSpec(child, options));
@@ -2182,10 +2425,11 @@ export class CanvasDoc {
   /**
    * Makes this doc's styles, shaders, formatted text, overrides and token values that use token `from` use `to`:
    * a rename made elsewhere (another page, through the shell's log) reaching this page's nodes. The token itself
-   * isn't touched.
+   * isn't touched. With kind "keyframes", the animations that play keyframes `from` play `to` instead.
    */
-  applyTokenRename(from: string, to: string): void {
-    this.transact(() => this.replaceTokenRefs(cleanTokenName(from), cleanTokenName(to)));
+  applyTokenRename(from: string, to: string, kind?: RenameKind): void {
+    if (kind === "keyframes") this.transact(() => this.renameAnimations({ [from]: to }));
+    else this.transact(() => this.replaceTokenRefs(cleanTokenName(from), cleanTokenName(to)));
   }
 
   private replaceTokenRefs(from: string, to: string) {
@@ -2435,6 +2679,9 @@ export function readNode(id: string, map: YNode): NodeData {
   if (transform) node.transform = transform;
   const scene3d = normalizeScene3d(map.get("scene3d"), true);
   if (scene3d) node.scene3d = scene3d;
+  // An instance keeps an empty list (it takes its main's animations off); anything else drops it.
+  const animation = readAnimations(map.get("animation"));
+  if (animation && (animation.length || node.instance || node.breakpoint)) node.animation = animation;
   return node;
 }
 

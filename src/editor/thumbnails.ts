@@ -1,3 +1,4 @@
+import { bakeAnimations, freezeAnimations } from "@straye/doc";
 import { useEffect, useRef } from "react";
 import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY, thumbnailNodes } from "~/lib/page-thumbnail";
 import { freezeShaderLayers } from "./shaders/scheduler";
@@ -89,6 +90,9 @@ export async function renderPageThumbnail(store: EditorStore): Promise<Blob | nu
           // Clipping artboards skip drawing off screen (content-visibility); this copy is off screen and must draw.
           copy.style.contentVisibility = "visible";
           world.appendChild(copy);
+          // Animations show their poster frame, held in the copy's styles (@straye/doc motion-freeze.ts).
+          freezeAnimations(copy);
+          bakeAnimations(copy);
           // A cloned canvas comes out blank: shader fills are drawn again, at the size they take in the picture.
           await freezeShaderLayers(original, copy, fit.scale * THUMBNAIL_DENSITY);
           // Video fills draw their poster (video-fill/freeze.ts).

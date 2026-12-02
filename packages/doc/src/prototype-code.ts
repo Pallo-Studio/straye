@@ -1,3 +1,4 @@
+import { AnimationCode, type AnimationOutput } from "./animation-code";
 import { findMain, isVirtualId, parseRef } from "./components";
 import { camelToKebab } from "./css";
 import type { CanvasDoc } from "./doc";
@@ -33,6 +34,8 @@ export type PrototypeCodeOptions = {
   pathOf?: (frame: NodeData) => string | null;
   /** The page loads the site runtime (site-code.ts): clicks that need a script are data-straye-* attributes. */
   runtime?: boolean;
+  /** How layers' animations come out (animation-code.ts): CSS, the default, or Motion for JSX. */
+  animation?: AnimationOutput;
 };
 
 /**
@@ -69,6 +72,8 @@ export class PrototypeCode {
 
   /** Each layer's HTML element (semantics.ts): links and their tags have to agree. */
   readonly semantic: SemanticCode;
+  /** The layers' animations in this code (animation-code.ts). */
+  readonly animation: AnimationCode;
 
   constructor(
     private readonly doc: CanvasDoc,
@@ -77,6 +82,7 @@ export class PrototypeCode {
     private readonly options: PrototypeCodeOptions = {},
   ) {
     this.semantic = new SemanticCode(doc, format === "html" ? "html" : "jsx");
+    this.animation = new AnimationCode(doc, format, options.animation ?? "css");
     for (const root of doc.roots(ids))
       for (const id of doc.subtreeIds(root))
         for (const interaction of doc.node(id)?.interactions ?? [])
@@ -93,7 +99,7 @@ export class PrototypeCode {
    * a caller that works it out itself (component-code.ts, per library).
    */
   styles(node: NodeData, input: Styles, options: { semantic?: boolean } = {}): Styles {
-    const styles = options.semantic === false ? input : this.semantic.styles(node, input);
+    const styles = this.animation.styles(node, options.semantic === false ? input : this.semantic.styles(node, input));
     const position = node.scroll?.position;
     if (position !== "fixed" && position !== "sticky") return styles;
     return { ...styles, position: "sticky", top: styles.top ?? "0px", zIndex: styles.zIndex ?? "10" };
@@ -114,6 +120,15 @@ export class PrototypeCode {
     element: string,
     node: NodeData,
     options: { usage?: boolean; semantic?: boolean; doc?: CanvasDoc; linked?: boolean } = {},
+  ): string {
+    // Its animations last, on the element as it finally reads (a link, a button): a class, or a motion element.
+    return this.animation.decorate(this.interactions(element, node, options), node, options);
+  }
+
+  private interactions(
+    element: string,
+    node: NodeData,
+    options: { usage?: boolean; semantic?: boolean; doc?: CanvasDoc; linked?: boolean },
   ): string {
     let out = options.semantic === false || options.usage ? element : this.semantic.decorate(element, node);
     const anchor = this.anchors.get(node.id);
@@ -396,6 +411,16 @@ export class PrototypeCode {
     return this.rules.join("\n");
   }
 
+  /** The keyframes and trigger rules the layers' animations need, for a page's stylesheet ("html"). */
+  animationCss(): string {
+    return this.animation.css();
+  }
+
+  /** The in-view snippet the layers' animations need, for a page's script ("html"). */
+  animationScript(): string {
+    return this.animation.script();
+  }
+
   /** What was left out, one line per layer and trigger, for a page's comment ("html"). */
   leftOut(): string[] {
     return [...new Set(this.notes)];
@@ -404,6 +429,8 @@ export class PrototypeCode {
   /** The comment and stylesheet that go above the code, or "" when nothing needs saying. */
   header(): string {
     const parts: string[] = [];
+    const animation = this.animation.header();
+    if (animation) parts.push(animation);
     if (this.rules.length) {
       parts.push(
         `// Hover states from the prototype. Render <style>{prototypeStyles}</style> once on the page.\nconst prototypeStyles = \`\n${this.rules.map((rule) => `  ${rule}`).join("\n")}\n\`;`,

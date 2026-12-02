@@ -34,6 +34,7 @@ import {
   setInstanceProperty,
   setSlot,
   setVariant,
+  stylesheetsIn,
   swapInstance,
   type TextRun,
   type Token,
@@ -43,6 +44,7 @@ import {
   variantInfo,
   withFrameMetadata,
 } from "@straye/doc";
+import { animationTools } from "./animation-tools";
 import { breakpointTools } from "./breakpoint-tools";
 import { resolveIcon } from "./icon-tools";
 import { absoluteAssetUrls, computedStyles, jsxFor } from "./jsx";
@@ -68,7 +70,7 @@ export type RoomCall = {
 
 /** What the MCP tool call still has to do after the docs answer: draw nodes, or read an image fill. */
 export type RenderJob =
-  | { kind: "screenshot"; nodeId: string; scale: 1 | 2 }
+  | { kind: "screenshot"; nodeId: string; scale: 1 | 2; time?: number }
   | { kind: "export"; items: ExportItem[]; errors: { nodeId: string; error: string }[] }
   | { kind: "pdf"; nodeIds: string[]; name: string }
   | { kind: "fill"; nodeId: string; url: string }
@@ -81,7 +83,7 @@ export type ExportItem = {
   format: string;
   scale: string;
   svg?: string;
-  /** Video exports (mp4, webm): seconds, 1 to 300 (10 by default). */
+  /** Video exports (mp4, webm, gif): seconds, 1 to 300 (10 by default). */
   durationSeconds?: number;
   /** MP4 frames are drawn over the page's colour (the canvas grey when the page has none). */
   background?: string;
@@ -405,6 +407,8 @@ function nodeInfo(doc: CanvasDoc, id: string) {
     // 3D (@straye/doc transform.ts): the layer's transform fields and a frame's camera.
     ...(node.transform && Object.keys(node.transform).length ? { transform: node.transform } : {}),
     ...(node.scene3d && Object.keys(node.scene3d).length ? { scene3d: node.scene3d } : {}),
+    // The animations it plays (@straye/doc animation.ts), as set_animation takes them.
+    ...(node.animation?.length ? { animation: node.animation } : {}),
     ...(listed.truncated ? { truncated: true, truncatedMessage: listed.truncatedMessage } : {}),
   };
 }
@@ -840,17 +844,20 @@ const handlers: Record<string, Handler> = {
     const id = String(call.args.nodeId ?? "");
     if (!doc.has(id)) throw new ToolError(short(id));
     const format = call.args.format === "inline-styles" ? "inline-styles" : "tailwind";
+    const animation = call.args.animationOutput === "motion" ? "motion" : "css";
     let out: string;
     try {
       // A frame with breakpoints, asked for responsive code, is one component with media queries (Tailwind's
       // responsive variants, or a stylesheet for inline styles). A design with components comes out as React
       // function components, one per main, used by its instances.
       const responsive =
-        call.args.responsive === true ? responsiveCode(doc, [id], format === "tailwind" ? "tailwind" : "react") : null;
+        call.args.responsive === true
+          ? responsiveCode(doc, [id], format === "tailwind" ? "tailwind" : "react", { animation })
+          : null;
       out =
         responsive ??
-        componentCode(doc, [id], format === "tailwind" ? "tailwind" : "inline") ??
-        jsxFor(doc, id, format);
+        componentCode(doc, [id], format === "tailwind" ? "tailwind" : "inline", { animation }) ??
+        jsxFor(doc, id, format, animation);
       // With metadata, the code is a page module carrying its page's head (@straye/doc seo.ts).
       const metadata = call.args.metadata;
       if (metadata === "next" || metadata === "tanstack")
@@ -1143,10 +1150,20 @@ const handlers: Record<string, Handler> = {
     }
     if (!specs.length) throw new ToolError("HTML produced no design nodes");
     const before = mode === "replace" ? indicators(doc, [target]) : [];
+    // @keyframes in a <style> become the file's shared keyframes (@straye/doc keyframes.ts), for the animations the
+    // markup's inline `animation` styles play (those lift into each layer's animation field as it is created).
+    const keyframes = doc.importKeyframes(stylesheetsIn(html));
     const roots = page ? doc.writeHtml(specs, { pageId: page }) : doc.writeHtml(specs, { parentId: target }, mode);
+    // Keyframes whose name the file already used for others came in under a free one, which these layers play.
+    doc.renameImportedAnimations(roots, keyframes.renamed);
     const created = roots.flatMap((id) => doc.subtreeIds(id));
     return ok(
-      { createdNodes: created.map((id) => createdEntry(doc, id)) },
+      {
+        createdNodes: created.map((id) => createdEntry(doc, id)),
+        ...(keyframes.imported.length ? { keyframes: keyframes.imported } : {}),
+        ...(Object.keys(keyframes.renamed).length ? { keyframesRenamed: keyframes.renamed } : {}),
+        ...(keyframes.skipped.length ? { keyframesSkipped: keyframes.skipped } : {}),
+      },
       { touched: [...new Set([...before, ...indicators(doc, roots)])], wrote: true },
     );
   },
@@ -1219,7 +1236,7 @@ const handlers: Record<string, Handler> = {
           errors.push({ nodeId, error: "Only frames take scene3d: put the camera on the frame holding the layers." });
           continue;
         }
-        doc.updateStyles(nodeId, styles);
+        const unplayed = doc.updateStyles(nodeId, styles);
         if (transformPatch) doc.setTransform([nodeId], transformPatch);
         if (scenePatch) doc.setScene3d([nodeId], scenePatch);
         if (shader !== undefined) {
@@ -1240,7 +1257,7 @@ const handlers: Record<string, Handler> = {
         const inert = inertStyles(after.styles, parentDisplay(doc, after), after.type === "text");
         // Inert styles are dropped, the stored ones included; only those the caller just set are reported.
         if (inert.length) doc.updateStyles(nodeId, Object.fromEntries(inert.map((prop) => [prop, null])));
-        const ignored = inert.filter((prop) => prop in styles);
+        const ignored = [...inert.filter((prop) => prop in styles), ...unplayed];
         updates.push({ nodeId, ...(ignored.length ? { ignoredStyles: ignored } : {}) });
         done.push(nodeId);
       }
@@ -1564,7 +1581,13 @@ const handlers: Record<string, Handler> = {
       );
     requireNode(doc, id);
     const scale = typeof call.args.scale === "number" && call.args.scale >= 2 ? 2 : 1;
-    return { job: { kind: "screenshot", nodeId: id, scale }, touched: indicators(doc, [id]) };
+    // A moment of the animations (ms): every one seeks there, rather than to its poster time.
+    const time =
+      typeof call.args.time === "number" && Number.isFinite(call.args.time) ? Math.max(0, call.args.time) : undefined;
+    return {
+      job: { kind: "screenshot", nodeId: id, scale, ...(time !== undefined ? { time } : {}) },
+      touched: indicators(doc, [id]),
+    };
   },
 
   async get_fill_image(doc, call) {
@@ -1633,11 +1656,11 @@ const handlers: Record<string, Handler> = {
         }
       }
     } else throw new ToolError('Pass nodes: a record of node IDs to export, or "nodes-with-exports-only".');
-    // Video exports take mp4 or webm; an image format asked for as a video (or the reverse) is a mistake to report.
-    const isVideo = (format: string) => format === "mp4" || format === "webm";
+    // Video exports take mp4, webm or gif; an image format asked for as a video (or the reverse) is a mistake to report.
+    const isVideo = (format: string) => format === "mp4" || format === "webm" || format === "gif";
     for (const item of items.splice(0)) {
       if (call.args.type === "video" && !isVideo(item.format))
-        errors.push({ nodeId: item.nodeId, error: `Video exports are mp4 or webm, not ${item.format}.` });
+        errors.push({ nodeId: item.nodeId, error: `Video exports are mp4, webm or gif, not ${item.format}.` });
       else if (call.args.type !== "video" && isVideo(item.format))
         errors.push({ nodeId: item.nodeId, error: `Export ${item.format} with type "video".` });
       else if (isVideo(item.format)) {
@@ -2055,6 +2078,9 @@ Object.assign(handlers, iconTools);
 
 // SEO, semantic HTML and accessibility (seo-tools.ts), also beyond the 35 core tools.
 Object.assign(handlers, seoTools);
+
+// Shared keyframes and layers' animations (animation-tools.ts).
+Object.assign(handlers, animationTools);
 
 /**
  * The most layers one page's doc may hold before tools that add layers are refused. A doc costs about 5 KB a layer

@@ -6,10 +6,12 @@ import { useCollab } from "../collab";
 import { CommentsButton } from "../comments/panel";
 import { CheckIcon, ChevronDown, EyeIcon } from "../icons";
 import { InspectPanel } from "../inspect/panel";
+import { useReducedMotion } from "../motion/clock";
 import { usePresence } from "../presence";
 import { PresentTopButton } from "../prototype/inspector-tabs";
 import { PrototypePanel } from "../prototype/panel";
 import { type ToggleSetting, useEditor, usePages, useView } from "../store";
+import { AnimationSection } from "./animation-section";
 import { BooleanSection } from "./boolean-section";
 import { BreakpointOverridesSection, BreakpointsSection } from "./breakpoint-sections";
 import { ColorField } from "./color-picker";
@@ -107,6 +109,7 @@ function NodeSections() {
       <LayoutSection />
       <TransformSection />
       <SceneSection />
+      <AnimationSection />
       <GridItemSection />
       {!inInstance && <ConstraintsSection />}
       {!inInstance && <BooleanSection />}
@@ -248,7 +251,8 @@ function TopBar() {
 const shareClass =
   "flex h-7 items-center rounded-[8px] bg-primary px-[11px] text-[12.5px] leading-4 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_0_0_1px_var(--color-accent)]";
 
-const TOGGLES: { key: ToggleSetting; label: string; shortcut?: string }[][] = [
+/** reducedMotionOnly: shown only while the system asks for reduced motion (motion/clock.ts). */
+const TOGGLES: { key: ToggleSetting; label: string; shortcut?: string; reducedMotionOnly?: boolean }[][] = [
   [
     { key: "zoomCentersSelection", label: "Zoom centers selection" },
     { key: "numberKeysZoom", label: "Zoom using number keys" },
@@ -265,7 +269,8 @@ const TOGGLES: { key: ToggleSetting; label: string; shortcut?: string }[][] = [
   ],
   [
     { key: "comments", label: "Show comments", shortcut: "Shift C" },
-    { key: "animateShaders", label: "Animate shaders" },
+    { key: "playMotion", label: "Play motion" },
+    { key: "motionDespiteReducedMotion", label: "Play despite reduced motion", reducedMotionOnly: true },
   ],
 ];
 
@@ -313,6 +318,7 @@ function ZoomMenu() {
   const store = useEditor();
   const zoom = useView((view) => view.camera.zoom);
   const settings = useView((view) => view.settings);
+  const reducedMotion = useReducedMotion();
   return (
     <Menu.Root>
       <Menu.Trigger
@@ -349,16 +355,18 @@ function ZoomMenu() {
                 <div className="px-2 py-1">
                   <div className="h-px bg-border" />
                 </div>
-                {group.map((toggle) => (
-                  <MenuRow
-                    key={toggle.key}
-                    shortcut={toggle.shortcut}
-                    checked={settings[toggle.key]}
-                    onClick={() => store.setSettings({ [toggle.key]: !store.view.settings[toggle.key] })}
-                  >
-                    {toggle.label}
-                  </MenuRow>
-                ))}
+                {group.map((toggle) =>
+                  toggle.reducedMotionOnly && !reducedMotion ? null : (
+                    <MenuRow
+                      key={toggle.key}
+                      shortcut={toggle.shortcut}
+                      checked={settings[toggle.key]}
+                      onClick={() => store.setSettings({ [toggle.key]: !store.view.settings[toggle.key] })}
+                    >
+                      {toggle.label}
+                    </MenuRow>
+                  ),
+                )}
               </div>
             ))}
             <div className="px-2 py-1">

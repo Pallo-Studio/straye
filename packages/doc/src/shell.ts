@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { nodesScope, type Scope } from "./components";
+import { type KeyframesEntry, keyframesNameProblem, readKeyframesEntry } from "./keyframes";
 import { type LibraryCopy, type NodeData, type Page, TOKEN_TYPES, type Token } from "./types";
 
 // Per-page rooms: a big file is one shell doc plus one doc per page, each in its own room, so no room ever holds the
@@ -47,8 +48,12 @@ export type PageMeta = {
  * One token rename on the shell's log (`renames`, a synced Y.Array). A page's styles follow renames made on other
  * pages by applying the log past the mark it stored (paged.ts catchUpRenames), in order, so a rename of a rename
  * lands where it should. `id` tells apart two renames given the same seq by people renaming at the same moment.
+ * `kind` "keyframes" marks a rename of shared keyframes, which the animations on every page follow the same way.
  */
-export type TokenRename = { seq: number; from: string; to: string; id?: string };
+export type TokenRename = { seq: number; from: string; to: string; id?: string; kind?: RenameKind };
+
+/** What a rename on the log renames: a token (absent) or shared keyframes. */
+export type RenameKind = "keyframes";
 
 type TokenValue = Omit<Token, "name">;
 
@@ -57,6 +62,8 @@ export class ShellDoc {
   readonly pagesArray: Y.Array<Y.Map<string>>;
   readonly tokensMap: Y.Map<TokenValue>;
   readonly librariesMap: Y.Map<LibraryCopy>;
+  /** Shared keyframes by name (keyframes.ts), which every page's animations play. */
+  readonly keyframesMap: Y.Map<KeyframesEntry>;
   readonly mainsMap: Y.Map<MainEntry>;
   readonly pageMetaMap: Y.Map<PageMeta>;
   /**
@@ -74,6 +81,7 @@ export class ShellDoc {
     this.pagesArray = ydoc.getArray("pages");
     this.tokensMap = ydoc.getMap("tokens");
     this.librariesMap = ydoc.getMap("libraries");
+    this.keyframesMap = ydoc.getMap("keyframes");
     this.mainsMap = ydoc.getMap("mains");
     this.pageMetaMap = ydoc.getMap("pageMeta");
     this.renamesArray = ydoc.getArray("renames");
@@ -91,6 +99,16 @@ export class ShellDoc {
       name: page.get("name") ?? "",
       background: page.get("background") ?? "",
     }));
+  }
+
+  /** The shared keyframes, sanitized, in the order CanvasDoc.keyframes() gives them. */
+  keyframes(): { name: string; css: string }[] {
+    const out: { name: string; css: string }[] = [];
+    for (const [name, value] of this.keyframesMap.entries()) {
+      const entry = readKeyframesEntry(value);
+      if (entry && !keyframesNameProblem(name)) out.push({ name, css: entry.css });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** The tokens, in the order CanvasDoc.tokens() gives them. */

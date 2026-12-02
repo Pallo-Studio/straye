@@ -129,6 +129,7 @@ export function toHtmlDocument(doc: CanvasDoc, frameId: string, options: { shade
       : "",
     ...(responsive ? screenFitRules(screenFit(doc, responsive.frameId)).map((line) => `      ${line}`) : []),
     proto.css() ? `      /* Hover states from the prototype */\n${indentLines(proto.css(), "      ")}` : "",
+    proto.animationCss() ? `      /* Animations */\n${indentLines(proto.animationCss(), "      ")}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -158,6 +159,8 @@ export function toHtmlDocument(doc: CanvasDoc, frameId: string, options: { shade
     "  <body>",
     body,
     scripts,
+    // In-view animations start from a small observer, standing in for the canvas (animation-code.ts).
+    proto.animationScript() ? `    <script>\n${indentLines(proto.animationScript(), "      ")}\n    </script>` : "",
     "  </body>",
     "</html>",
     "",

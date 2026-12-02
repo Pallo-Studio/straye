@@ -63,6 +63,15 @@ export type Seed = {
   dashboard: { fileId: string; name: string }[];
   artboards: { fileId: string; pageId: string; artboardIds: string[] };
   layers: { fileId: string; pageId: string; nodeCount: number; artboardId: string; dragId: string };
+  /** The same page with layers of the drag artboard animated (convex/perfSeed.ts). */
+  animated: {
+    fileId: string;
+    pageId: string;
+    nodeCount: number;
+    artboardId: string;
+    dragId: string;
+    animatedCount: number;
+  };
 };
 
 export function readSeed(): Seed {

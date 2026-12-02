@@ -66,12 +66,3 @@ export function ShaderLayer({ node, overlay = null }: { node: NodeData; overlay?
     </>
   );
 }
-
-/** Hands the canvas zoom and the zoom menu's animate setting to the player. Rendered once per canvas. */
-export function ShaderClock() {
-  const zoom = useView((view) => view.camera.zoom);
-  const animate = useView((view) => view.settings.animateShaders);
-  useEffect(() => shaderPlayer.setZoom(zoom), [zoom]);
-  useEffect(() => shaderPlayer.setPaused(!animate), [animate]);
-  return null;
-}

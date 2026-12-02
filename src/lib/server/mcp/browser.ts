@@ -1,5 +1,6 @@
 import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY } from "../../page-thumbnail";
 import { NO_RENDERER, type Renderer, type RenderPage } from "../render/page";
+import { freezePageAnimations } from "./animations";
 import { OUT_OF_TIME, runBatch } from "./batch";
 import { imagePdf, layOutPrintSheets, type PdfPage, printSheets } from "./pdf";
 import { ToolError } from "./results";
@@ -44,13 +45,17 @@ async function waitForAssets(): Promise<void> {
   ]);
 }
 
-/** Puts a render page in the tab, waits for its fonts and images, and draws its shader fills (at 2x). */
-export async function load(page: RenderPage, html: string): Promise<void> {
+/**
+ * Puts a render page in the tab, waits for its fonts and images, draws its shader fills (at 2x) and holds its CSS
+ * animations still: each at its poster time, or every one at `time` (ms) when given (get_screenshot's time).
+ */
+export async function load(page: RenderPage, html: string, options: { time?: number } = {}): Promise<void> {
   await page.setViewport({ width: 1600, height: 1200, deviceScaleFactor: 1 });
   await page.setContent(html);
   await page.run(waitForAssets);
   // Shader fills draw once the page is in (at 2x, enough for screenshots and most exports).
   await drawPageShaders(page, 2);
+  await freezePageAnimations(page, options.time);
 }
 
 /** Runs in the render page: a node's box in page coordinates, and whether any image is still loading. */
@@ -94,10 +99,19 @@ function base64(bytes: Uint8Array): string {
 
 export type Shot = { data: string; width: number; height: number; resized: boolean; imagesPending: boolean };
 
-/** get_screenshot: a JPEG of one node at 1x or 2x, capped at MAX_SIDE and MAX_BASE64. */
-export async function screenshot(env: BrowserEnv, html: string, nodeId: string, scale: 1 | 2): Promise<Shot> {
+/**
+ * get_screenshot: a JPEG of one node at 1x or 2x, capped at MAX_SIDE and MAX_BASE64. `time` (ms) shows every CSS
+ * animation at that moment instead of its poster time.
+ */
+export async function screenshot(
+  env: BrowserEnv,
+  html: string,
+  nodeId: string,
+  scale: 1 | 2,
+  time?: number,
+): Promise<Shot> {
   return withPage(env, async (page) => {
-    await load(page, html);
+    await load(page, html, time !== undefined ? { time } : {});
     const { rect, imagesPending } = await placeOf(page, nodeId);
     let ratio = scale;
     let resized = false;

@@ -1,3 +1,4 @@
+import { bakeAnimations, freezeAnimations } from "@straye/doc";
 import { domToCanvas, domToPng } from "modern-screenshot";
 import { ownMatrix } from "../canvas/geometry";
 import { freezeShaderLayers } from "../shaders/scheduler";
@@ -1077,6 +1078,10 @@ async function extractSceneMounted(store: EditorStore, id: string, options: Extr
   const node = store.node(id);
   const { copy, dispose } = isolate(store, id);
   try {
+    // Animations at their poster frame, held in the copy's styles and folded into its transforms, so the boxes and
+    // matrices read below are that frame's (@straye/doc motion-freeze.ts).
+    freezeAnimations(copy);
+    bakeAnimations(copy);
     // Shader fills as pictures of their current frame (a cloned canvas is blank), at the effects' density.
     const original = store.elements.get(id);
     if (original) await freezeShaderLayers(original, copy, options.rasterScale ?? 2);

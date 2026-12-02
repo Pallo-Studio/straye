@@ -18,14 +18,17 @@ import {
   Fragment,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
 } from "react";
+import { MotionClock } from "../motion/motion-clock";
+import { MotionPrototype, useAnimationTriggers } from "../motion/triggers";
 import { type Peer, usePresenceValue } from "../presence";
-import { ShaderClock, ShaderLayer } from "../shaders/layer";
+import { ShaderLayer } from "../shaders/layer";
 import { contains, type EditorStore, useChildIds, useEditor, useNode, useViewField } from "../store";
 import { VideoLayer } from "../video-fill/layer";
 import { BoardPictures } from "./bitmaps";
@@ -75,6 +78,9 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
     },
     [store, id],
   );
+
+  // Its animations' triggers and off-screen pause (motion/triggers.ts).
+  useAnimationTriggers(ref, node?.animation, useContext(MotionPrototype));
 
   if (!node) return null;
   const style = renderStyle(node);
@@ -224,7 +230,7 @@ export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string })
   const plan = useBoardPlan(ids);
   return (
     <>
-      <ShaderClock />
+      <MotionClock />
       {ids.map((id) => {
         if (plan.live.has(id)) return <NodeView key={id} id={id} />;
         const picture = plan.pictures.get(id);
@@ -428,14 +434,14 @@ function useBoardPlan(ids: string[]): BoardPlan {
 }
 
 /**
- * Whether an artboard holds a shader or video fill, which moves, or a layer drawn in 3D (or through transform CSS the
- * fields can't say), which a picture flattens: never drawn as a picture.
+ * Whether an artboard holds a shader or video fill or an animated layer, which move, or a layer drawn in 3D (or
+ * through transform CSS the fields can't say), which a picture flattens: never drawn as a picture.
  */
 function hasMedia(store: EditorStore, id: string): boolean {
   const stack = [id];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const node = store.node(next);
-    if (node?.shader || node?.video || needsProjection(node)) return true;
+    if (node?.shader || node?.video || node?.animation?.length || needsProjection(node)) return true;
     for (const child of store.childIds(next)) stack.push(child);
   }
   return false;

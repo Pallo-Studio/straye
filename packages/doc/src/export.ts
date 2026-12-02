@@ -1,3 +1,5 @@
+import { withAnimationStyles } from "./animation";
+import { AnimationCode, type AnimationOutput } from "./animation-code";
 import { camelToKebab, parseStyleAttribute, serializeStyles } from "./css";
 import type { CanvasDoc } from "./doc";
 import { mediaStack, splitsFills } from "./fills";
@@ -30,7 +32,12 @@ export function effectiveStyles(
   // In code the fill stack splits like on the canvas: fills above a shader or video go on its overlay element
   // (shaderElementJsx). HTML keeps the whole stack, with each one's place in data-shader and data-video.
   // The transform and camera fields compile in (transform.ts), as on the canvas.
-  const own = withTransformCss(node, options.code && splitsFills(node) ? mediaStack(node).below : node.styles);
+  // Its animations as the animation longhands (animation.ts); the code's AnimationCode moves them where they play.
+  const own = withAnimationStyles(
+    withTransformCss(node, options.code && splitsFills(node) ? mediaStack(node).below : node.styles),
+    node.animation,
+    false,
+  );
   const styles: Styles = { ...own };
   if (node.parentId === null) {
     if (options.topLevel === "export") {
@@ -173,11 +180,23 @@ const indent = (depth: number) => "  ".repeat(depth);
 
 export function toHtml(doc: CanvasDoc, ids: string[], code: ElementCode = new SemanticCode(doc, "html")): string {
   // Each layer's tag and attributes (semantics.ts): the HTML says what the boxes are, and paste reads it back. A
-  // whole page passes its PrototypeCode, for links between pages (seo-code.ts).
-  return doc
+  // whole page passes its PrototypeCode, for links between pages (seo-code.ts), which also carries its animations
+  // into the page's stylesheet. Layers alone come with a <style> of the keyframes they play (animation-code.ts).
+  const animation = code instanceof PrototypeCode ? null : new AnimationCode(doc, "html");
+  const writer: ElementCode = animation
+    ? {
+        styles: (node, styles) => animation.styles(node, code.styles(node, styles)),
+        decorate: (element, node) => animation.decorate(code.decorate(element, node), node),
+        allowsInlineLinks: (id) => code.allowsInlineLinks(id),
+        ...(code.pathOf ? { pathOf: code.pathOf } : {}),
+      }
+    : code;
+  const markup = doc
     .roots(ids)
-    .map((id) => code.decorate(nodeHtml(doc, id, 0, true, code), doc.requireNode(id)))
+    .map((id) => writer.decorate(nodeHtml(doc, id, 0, true, writer), doc.requireNode(id)))
     .join("\n");
+  const block = animation?.htmlBlock();
+  return block ? `${block}\n${markup}` : markup;
 }
 
 function nodeHtml(doc: CanvasDoc, id: string, depth: number, top: boolean, code: ElementCode): string {
@@ -243,9 +262,14 @@ export function styleObject(styles: Styles): string {
   return `{ ${entries.map(([prop, value]) => `${/^[a-zA-Z_$][\w$]*$/.test(prop) ? prop : JSON.stringify(prop)}: ${JSON.stringify(value)}`).join(", ")} }`;
 }
 
-export function toJsx(doc: CanvasDoc, ids: string[], options: { header?: boolean } = {}): string {
-  // The prototype's links and hover variants, where they map onto plain code (prototype-code.ts).
-  const proto = new PrototypeCode(doc, "inline", ids);
+export function toJsx(
+  doc: CanvasDoc,
+  ids: string[],
+  options: { header?: boolean; animation?: AnimationOutput } = {},
+): string {
+  // The prototype's links and hover variants, where they map onto plain code (prototype-code.ts), and the layers'
+  // animations as CSS or Motion (animation-code.ts).
+  const proto = new PrototypeCode(doc, "inline", ids, { animation: options.animation });
   const body = doc
     .roots(ids)
     .map((id) => nodeJsx(doc, id, 0, true, proto))

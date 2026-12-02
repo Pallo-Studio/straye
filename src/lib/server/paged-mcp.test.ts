@@ -206,6 +206,34 @@ describe("running a call on a paged file", () => {
     expect(mergeOutcomes([a, failed]).result).toEqual(failed.result);
   });
 
+  it("renames keyframes on every page, and imports write_html's under a free name when the file has its own", async () => {
+    const { file, home, about, hero, team } = fixture();
+    const own = "from { opacity: 0 }";
+    await runPagedCall(file.host(), call("set_keyframes", { name: "rise", css: own }));
+    await runPagedCall(file.host(), call("set_animation", { nodeIds: [hero, team], animations: [{ name: "rise" }] }));
+    // write_html on About brings a different "rise": it comes in as rise-2, which only the new layer plays.
+    const html = `<style>@keyframes rise { to { scale: 2 } }</style><div style="width: 10px; animation: rise 1s"></div>`;
+    const wrote = json<{ createdNodes: { id: string }[]; keyframesRenamed: Record<string, string> }>(
+      await runPagedCall(file.host(), call("write_html", { targetNodeId: team, mode: "insert-children", html })),
+    );
+    expect(wrote.keyframesRenamed).toEqual({ rise: "rise-2" });
+    const made = wrote.createdNodes[0]?.id as string;
+    const names = () => new CanvasDoc(new Y.Doc(), { shell: file.shell }).keyframes();
+    expect(names()).toEqual([
+      { name: "rise", css: "0% { opacity: 0; }" },
+      { name: "rise-2", css: "100% { scale: 2; }" },
+    ]);
+    expect(file.read(about).node(made)?.animation?.[0]?.name).toBe("rise-2");
+    expect(file.read(about).node(team)?.animation?.[0]?.name).toBe("rise");
+    // A rename runs on the shell; each page's animations follow when the page next opens.
+    await runPagedCall(file.host(), call("set_keyframes", { name: "rise", rename: "lift" }));
+    for (const nodeId of [hero, team]) await runPagedCall(file.host(), call("get_node_info", { nodeId }));
+    expect(file.shell.renames()).toMatchObject([{ from: "rise", to: "lift", kind: "keyframes" }]);
+    expect(file.read(home).node(hero)?.animation?.[0]?.name).toBe("lift");
+    expect(file.read(about).node(team)?.animation?.[0]?.name).toBe("lift");
+    expect(file.read(about).node(made)?.animation?.[0]?.name).toBe("rise-2");
+  });
+
   it("runs a shell tool on the shell without opening a page", async () => {
     const { file } = fixture();
     const outcome = await runPagedCall(file.host(), call("get_tokens", {}));

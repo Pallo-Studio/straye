@@ -1,3 +1,4 @@
+import { bakeAnimations, freezeAnimations } from "@straye/doc";
 import { freezeShaderLayers } from "./shaders/scheduler";
 import type { EditorStore } from "./store";
 import { freezeVideoLayers } from "./video-fill/freeze";
@@ -36,6 +37,10 @@ async function renderNodeMounted(
   const scale = options.maxWidth ? Math.min(options.scale, options.maxWidth / Math.max(1, width)) : options.scale;
   const { copy, dispose } = isolateForExport(element);
   try {
+    // Animations show their poster frame (their end state unless set), written into the copy's styles so the
+    // picture, which runs no animations, holds it (@straye/doc motion-freeze.ts).
+    freezeAnimations(copy);
+    bakeAnimations(copy);
     // A cloned canvas comes out blank: shader fills are drawn again, at this export's density and current frame.
     await freezeShaderLayers(element, copy, scale);
     await freezeVideoLayers(element, copy, scale);

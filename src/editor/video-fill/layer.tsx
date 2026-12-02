@@ -1,5 +1,6 @@
 import { type NodeData, type VideoFill, videoLayerStyle } from "@straye/doc";
 import { type CSSProperties, createContext, useContext, useEffect, useRef } from "react";
+import { motionClock } from "../motion/clock";
 
 // A node's video fill on the canvas: a <video> at the back of the node (z-index -1 in its isolated stacking
 // context, like a shader layer), playing from the fill's start time at its speed, looping back to the start. Clips
@@ -33,7 +34,8 @@ export function VideoLayer({ node }: { node: NodeData }) {
     const sync = () => {
       video.playbackRate = fill.speed;
       video.defaultPlaybackRate = fill.speed;
-      if (fill.autoplay && visible.current) void play();
+      // Motion paused (the zoom menu's Play motion, reduced motion, a hidden tab) holds the clip's frame too.
+      if (fill.autoplay && visible.current && motionClock.playing) void play();
       else video.pause();
     };
     const onMetadata = () => {
@@ -53,13 +55,14 @@ export function VideoLayer({ node }: { node: NodeData }) {
     video.addEventListener("timeupdate", onTime);
     video.addEventListener("ended", onEnded);
     if (video.readyState >= 1) onMetadata();
-    const observer = new IntersectionObserver((entries) => {
-      visible.current = entries.some((entry) => entry.isIntersecting);
+    const unwatch = motionClock.watch(video, (on) => {
+      visible.current = on;
       sync();
     });
-    observer.observe(video);
+    const unsubscribe = motionClock.subscribe(sync);
     return () => {
-      observer.disconnect();
+      unwatch();
+      unsubscribe();
       video.removeEventListener("loadedmetadata", onMetadata);
       video.removeEventListener("timeupdate", onTime);
       video.removeEventListener("ended", onEnded);

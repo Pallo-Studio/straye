@@ -1,4 +1,6 @@
 import {
+  type AnimationOutput,
+  animationLonghands,
   type CanvasDoc,
   mediaStack,
   type NodeData,
@@ -73,6 +75,12 @@ export function computedStyles(doc: CanvasDoc, node: NodeData): Styles {
   // Not CSS: the structured fields, as update_styles and set_transform_3d take them.
   if (node.transform && Object.keys(node.transform).length) out.transform3d = JSON.stringify(node.transform);
   if (node.scene3d && Object.keys(node.scene3d).length) out.scene3d = JSON.stringify(node.scene3d);
+  // Animations render as the animation longhands (@straye/doc animation.ts); the list itself, as set_animation
+  // takes it, comes along as JSON.
+  if (node.animation?.length) {
+    Object.assign(out, animationLonghands(node.animation));
+    out.animations = JSON.stringify(node.animation);
+  }
   // Not CSS: formatted text (@straye/doc rich-text.ts), the runs with what each sets over these styles and their
   // links, tokens resolved, in the form set_text_content takes them.
   if (node.runs)
@@ -161,6 +169,8 @@ function element(doc: CanvasDoc, id: string, depth: number, root: boolean, proto
   delete styles.runs;
   delete styles.transform3d;
   delete styles.scene3d;
+  // The animation list as JSON is for get_computed_styles; the code plays its longhands (or Motion, animation-code.ts).
+  delete styles.animations;
   if (root) {
     const placesChildren = doc.childIds(id).some((child) => doc.node(child)?.styles.position === "absolute");
     for (const prop of ["top", "left", "right", "bottom", "inset"]) delete styles[prop];
@@ -218,7 +228,12 @@ function wrap(parts: string[]): string {
   return only.includes("\n") ? `(\n${only}\n  )` : only.trim();
 }
 
-export function jsxFor(doc: CanvasDoc, id: string, format: "tailwind" | "inline-styles"): string {
+export function jsxFor(
+  doc: CanvasDoc,
+  id: string,
+  format: "tailwind" | "inline-styles",
+  animation: AnimationOutput = "css",
+): string {
   const node = doc.requireNode(id);
   if (node.hidden) return "";
   // Shader fills are @paper-design/shaders-react components: their import goes above the markup.
@@ -226,10 +241,18 @@ export function jsxFor(doc: CanvasDoc, id: string, format: "tailwind" | "inline-
   const head = imports ? `${imports}\n\n` : "";
   if (format === "tailwind") {
     // Prototype links and hover classes stay in; its notes don't (get_interactions reads those), so one root stays one.
-    const full = toTailwindJsx(doc, [id], { header: false });
+    let animationHeader = "";
+    const full = toTailwindJsx(doc, [id], {
+      header: false,
+      animation,
+      animationHeader: (header) => {
+        animationHeader = header;
+      },
+    });
     const out = head && full.startsWith(head) ? full.slice(head.length) : full;
     return (
       head +
+      (animationHeader ? `${animationHeader}\n\n` : "") +
       wrap([
         out
           .split("\n")
@@ -238,6 +261,9 @@ export function jsxFor(doc: CanvasDoc, id: string, format: "tailwind" | "inline-
       ])
     );
   }
-  const proto = new PrototypeCode(doc, "inline", [id]);
-  return head + wrap([element(doc, id, 2, true, proto)]);
+  const proto = new PrototypeCode(doc, "inline", [id], { animation });
+  // The markup first: writing it is what tells the animation code which keyframes it plays.
+  const markup = wrap([element(doc, id, 2, true, proto)]);
+  const animationHeader = proto.animation.header();
+  return head + (animationHeader ? `${animationHeader}\n\n` : "") + markup;
 }

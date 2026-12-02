@@ -8,7 +8,9 @@ import {
   WebMOutputFormat,
 } from "mediabunny";
 import { nameShim, type RenderPage } from "../render/page";
+import { animationPageScript } from "./animations";
 import { type BrowserEnv, base64, load, type Rect, ratioFor, rectOf, withPage } from "./browser";
+import { createGifEncoder } from "./gif";
 import { ToolError } from "./results";
 import { installPageShaders } from "./shaders";
 
@@ -20,9 +22,18 @@ import { installPageShaders } from "./shaders";
 // budget: after the first frames the whole clip's time is projected, and a clip that would run past the budget is
 // refused with the numbers, rather than left to time out. Video fills play too: the render page marks each with a clip
 // Chromium can decode (the WebM copy an MP4 gets on upload, packages/doc video.ts), which becomes a <video> stepped
-// to each frame's moment, from the fill's start at its speed, looping, before the screenshot.
+// to each frame's moment, from the fill's start at its speed, looping, before the screenshot. CSS animations step
+// with them: every animation on the page is paused and seeked to the frame's moment (animations.ts), so a frame
+// shows exactly that time however long the screenshot took. GIF frames are encoded in the page too (gif.ts), each
+// drawn over the page background, and come back as the finished file.
 
-export type VideoJob = { nodeId: string; format: "mp4" | "webm"; scale: string; durationSeconds: number; fps: number };
+export type VideoJob = {
+  nodeId: string;
+  format: "mp4" | "webm" | "gif";
+  scale: string;
+  durationSeconds: number;
+  fps: number;
+};
 export type Recorded = {
   codec: VideoCodec;
   width: number;
@@ -304,6 +315,40 @@ async function finishEncoding(): Promise<Omit<Recorded, "width" | "height"> & { 
   return { codec: state.codec as VideoCodec, config: state.decoder, packets: state.packets };
 }
 
+/** Sets up the GIF encoder (gif.ts, its source handed in) on window.__strayeGif, with a canvas to draw frames on. */
+function gifSetup(width: number, height: number, fps: number, background: string): string {
+  const source = createGifEncoder.toString();
+  return `(() => { ${nameShim(source)} const canvas = document.createElement("canvas"); canvas.width = ${width}; canvas.height = ${height}; window.__strayeGif = { encoder: (${source})(${width}, ${height}, ${fps}), canvas, background: ${JSON.stringify(background)} }; return true; })()`;
+}
+
+/** Adds one frame (a base64 screenshot) to the GIF, drawn over the background. */
+async function gifFrame(picture: string, mime: string): Promise<void> {
+  const state = (window as unknown as { __strayeGif: Record<string, unknown> }).__strayeGif as unknown as {
+    encoder: { addFrame(rgba: Uint8ClampedArray): void };
+    canvas: HTMLCanvasElement;
+    background: string;
+  };
+  const { canvas } = state;
+  const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("the page couldn't make a drawing surface");
+  context.fillStyle = state.background;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  state.encoder.addFrame(context.getImageData(0, 0, canvas.width, canvas.height).data);
+}
+
+/** The finished GIF, as base64. */
+function gifFinish(): string {
+  const state = (window as unknown as { __strayeGif: { encoder: { finish(): Uint8Array } } }).__strayeGif;
+  const bytes = state.encoder.finish();
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
 /** A page function as an expression to evaluate (a no-op __name for bundlers that keep function names). */
 function call(fn: (...args: never[]) => unknown, ...args: unknown[]): string {
   return `(() => { ${nameShim(fn.toString())} return (${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(", ")}); })()`;
@@ -354,6 +399,44 @@ export async function muxVideo(format: "mp4" | "webm", recorded: Recorded, fps: 
   return new Uint8Array(buffer);
 }
 
+/** Records one node as a GIF: the same frames as a video, encoded in the page. */
+async function recordGif(
+  page: RenderPage,
+  job: VideoJob,
+  background: string,
+  frames: number,
+): Promise<{ bytes: Uint8Array; width: number; height: number }> {
+  const rect: Rect = await rectOf(page, job.nodeId);
+  const size = videoFrameSize(job.scale, rect);
+  await page.setViewport({
+    width: Math.max(1, Math.ceil(rect.x + rect.width)),
+    height: Math.max(1, Math.ceil(rect.y + rect.height)),
+    deviceScaleFactor: size.ratio,
+  });
+  await installPageShaders(page);
+  const clips = (await page.evaluate(call(installVideos as never))) as number;
+  await page.evaluate(gifSetup(size.width, size.height, job.fps, background));
+  const started = Date.now();
+  for (let i = 0; i < frames; i++) {
+    await stepFrame(page, size.ratio, i / job.fps, clips);
+    const picture = base64(await page.screenshot({ clip: rect, type: "png", omitBackground: true }));
+    await page.evaluate(call(gifFrame as never, picture, "image/png"));
+    if (i === SAMPLE_FRAMES - 1 && frames > SAMPLE_FRAMES) {
+      const refusal = budgetCheck(frames, (Date.now() - started) / SAMPLE_FRAMES);
+      if (refusal) throw new ToolError(refusal);
+    }
+  }
+  const encoded = (await page.evaluate(call(gifFinish as never))) as string;
+  return { bytes: fromBase64(encoded), width: size.width, height: size.height };
+}
+
+/** Puts the page at one moment: shaders drawn, video fills and CSS animations seeked to `seconds` in. */
+async function stepFrame(page: RenderPage, ratio: number, seconds: number, clips: number): Promise<void> {
+  await page.evaluate(`window.__strayeDrawShaders(${ratio}, ${seconds})`);
+  if (clips) await page.evaluate(call(seekVideos as never, seconds));
+  await page.evaluate(animationPageScript(seconds * 1000));
+}
+
 async function record(page: RenderPage, job: VideoJob, background: string, frames: number): Promise<Recorded> {
   const rect: Rect = await rectOf(page, job.nodeId);
   const size = videoFrameSize(job.scale, rect);
@@ -371,14 +454,13 @@ async function record(page: RenderPage, job: VideoJob, background: string, frame
       width: size.width,
       height: size.height,
       fps: job.fps,
-      format: job.format,
+      format: job.format === "gif" ? "mp4" : job.format,
       background,
     }),
   );
   const started = Date.now();
   for (let i = 0; i < frames; i++) {
-    await page.evaluate(`window.__strayeDrawShaders(${size.ratio}, ${i / job.fps})`);
-    if (clips) await page.evaluate(call(seekVideos as never, i / job.fps));
+    await stepFrame(page, size.ratio, i / job.fps, clips);
     const picture = base64(
       await page.screenshot({
         clip: rect,
@@ -408,6 +490,19 @@ export async function renderVideo(
     throw new ToolError(
       "Video export needs a live browser: set CHROMIUM_URL to a self-hosted Chromium. Cloudflare Browser Rendering's REST API draws one picture per call. Or record it from the editor's Video section.",
     );
+  if (job.format === "gif") {
+    const gif = await withPage(env, async (page) => {
+      await load(page, html);
+      try {
+        return await recordGif(page, job, background, frames);
+      } catch (error) {
+        if (error instanceof ToolError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new ToolError(`GIF export failed in the browser: ${message.replace(/^Error:\s*/, "")}`);
+      }
+    });
+    return { bytes: gif.bytes, contentType: "image/gif", width: gif.width, height: gif.height, frames };
+  }
   const recorded = await withPage(env, async (page) => {
     await load(page, html);
     try {

@@ -6,7 +6,7 @@ infinite canvas, with live multiplayer, and has an MCP server so coding agents c
 - **Canvas:** flex and grid layout, components and team libraries, breakpoints, prototyping, tokens with light and
   dark values, the pen tool and booleans, shader and video fills, and Figma paste.
 - **Export:** PNG, JPG, WebP, SVG and PDF, plus code (JSX with Tailwind, or HTML with SEO semantics).
-- **Agents:** 55 MCP tools over Streamable HTTP, signed in with a Straye account or an access key. `straye mcp`
+- **Agents:** 58 MCP tools over Streamable HTTP, signed in with a Straye account or an access key. `straye mcp`
   (packages/cli) runs them on the agent's own machine.
 - **Teams:** workspaces with admin, editor, viewer and guest roles. Agencies get client workspaces.
 

@@ -17,12 +17,16 @@ export type Snapshot = {
   tokens: Token[];
   /** The libraries the file has (components.ts). Absent in snapshots from before components. */
   libraries?: LibraryCopy[];
+  /** The shared keyframes (keyframes.ts). Absent when the file has none, and in snapshots from before animation. */
+  keyframes?: { name: string; css: string }[];
 };
 
 export function toSnapshot(doc: CanvasDoc): Snapshot {
   const snapshot: Snapshot = { format: 1, pages: doc.pages(), nodes: doc.allNodes(), tokens: doc.tokens() };
   const libraries = Array.from(doc.librariesMap.values());
   if (libraries.length) snapshot.libraries = structuredClone(libraries);
+  const keyframes = doc.keyframes();
+  if (keyframes.length) snapshot.keyframes = keyframes;
   return snapshot;
 }
 
@@ -58,6 +62,8 @@ export function snapshotBytes(doc: CanvasDoc): Uint8Array {
   }
   write(`],"tokens":${JSON.stringify(doc.tokens())}`);
   if (doc.librariesMap.size) write(`,"libraries":${JSON.stringify(Array.from(doc.librariesMap.values()))}`);
+  const keyframes = doc.keyframes();
+  if (keyframes.length) write(`,"keyframes":${JSON.stringify(keyframes)}`);
   write("}");
   flush();
   const out = new Uint8Array(total);
@@ -157,6 +163,8 @@ const OBJECT_KEYS = [
   // A layer's transform and a frame's camera (transform.ts).
   "transform",
   "scene3d",
+  // A layer's animations (animation.ts); an instance's empty list takes its main's off.
+  "animation",
 ] as const;
 
 const tokenValue = (token: Token) => ({
@@ -177,6 +185,8 @@ export function docFromSnapshot(snapshot: Snapshot): Y.Doc {
     for (const token of snapshot.tokens) tokens.set(token.name, tokenValue(token));
     const libraries = ydoc.getMap("libraries");
     for (const copy of snapshot.libraries ?? []) libraries.set(copy.fileId, structuredClone(copy));
+    const keyframes = ydoc.getMap("keyframes");
+    for (const entry of snapshot.keyframes ?? []) keyframes.set(entry.name, { css: entry.css });
   });
   return ydoc;
 }
@@ -311,5 +321,10 @@ export function restoreSnapshot(doc: CanvasDoc, snapshot: Snapshot): void {
       if (current?.version !== copy.version || !same(current, copy))
         doc.librariesMap.set(copy.fileId, structuredClone(copy));
     }
+
+    const keyframes = new Map((snapshot.keyframes ?? []).map((entry) => [entry.name, entry.css]));
+    for (const name of Array.from(doc.keyframesMap.keys())) if (!keyframes.has(name)) doc.keyframesMap.delete(name);
+    for (const [name, css] of keyframes)
+      if (doc.keyframesMap.get(name)?.css !== css) doc.keyframesMap.set(name, { css });
   });
 }

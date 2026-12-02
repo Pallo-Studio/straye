@@ -5,6 +5,7 @@
 // is remote and cannot read local files, and there is no image generation. Tools annotated readOnlyHint are the only
 // ones a viewer's access key may call.
 
+import { ANIMATION_TOOL_DEFINITIONS } from "./animation-tool-definitions";
 import { BREAKPOINT_TOOL_DEFINITIONS } from "./breakpoint-tool-definitions";
 import { COMPONENT_TOOL_DEFINITIONS } from "./component-tool-definitions";
 import { ICON_TOOL_DEFINITIONS } from "./icon-tools";
@@ -246,7 +247,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "get_screenshot",
     description:
-      "Render one node to an image and return it as base64 data, shrunk as needed (to about 2000px on the longest side) so it fits within API limits. Scale 1, the default, is enough to judge layout, spacing and colour; use 2 only to read small type or check fine detail. For a sharper look at one area, screenshot a child node rather than the whole artboard. Page roots cannot be captured; capture an artboard.",
+      "Render one node to an image and return it as base64 data, shrunk as needed (to about 2000px on the longest side) so it fits within API limits. Scale 1, the default, is enough to judge layout, spacing and colour; use 2 only to read small type or check fine detail. For a sharper look at one area, screenshot a child node rather than the whole artboard. Page roots cannot be captured; capture an artboard. CSS animations show at their poster time (their end state unless set_animation gave one), or every one at `time` when you pass it.",
     inputSchema: {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
@@ -259,6 +260,12 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           description:
             "Optional. 1 (default) for general checks of layout and look; 2 to read small text or see fine detail.",
           type: "number",
+        },
+        time: {
+          description:
+            "Optional. Milliseconds into the layers' CSS animations to capture: every animation seeks to that moment instead of its poster time.",
+          type: "number",
+          minimum: 0,
         },
         fileId: {
           type: "string",
@@ -300,6 +307,12 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
             'Optional. Wrap the markup as a page component together with the head from the page\'s SEO settings (set_page_seo). "next": a Next.js page module exporting metadata and viewport. "tanstack": a TanStack Start route with a head option.',
           type: "string",
           enum: ["next", "tanstack"],
+        },
+        animationOutput: {
+          description:
+            'Optional. How layers\' animations (set_animation) come out. "css" (default): the animation longhands (Tailwind animate-[...] classes) plus the keyframes they play, as a stylesheet constant (Tailwind: an animations.css block), with :hover rules and an in-view snippet for those triggers. "motion": motion elements from Motion ("motion/react") with keyframe arrays and transitions; a layer Motion cannot express stays CSS, with a comment saying why.',
+          type: "string",
+          enum: ["css", "motion"],
         },
         fileId: {
           type: "string",
@@ -663,7 +676,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "export",
     description:
-      "Save nodes as image or video files. Keep the default export settings unless the user asks for something else.",
+      'Save nodes as image or video files. Keep the default export settings unless the user asks for something else.\n- type "video" records the node playing: shader and video fills, and CSS animations (set_animation) stepped frame by frame from their start, 30 frames a second. mp4 is opaque on the page background, webm keeps transparency, gif loops forever on the page background (best kept short and small).',
     inputSchema: {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
@@ -698,9 +711,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
                   properties: {
                     format: {
                       type: "string",
-                      enum: ["avif", "jpg", "mp4", "pdf", "png", "svg", "webm", "webp"],
+                      enum: ["avif", "gif", "jpg", "mp4", "pdf", "png", "svg", "webm", "webp"],
                       description:
-                        'File format. "svg" works only for SVG nodes. Video comes as "mp4" (opaque, on the page background) or "webm" (with transparency).',
+                        'File format. "svg" works only for SVG nodes. Video comes as "mp4" (opaque, on the page background), "webm" (with transparency) or "gif" (looping, on the page background).',
                     },
                     scale: {
                       type: "string",
@@ -1521,6 +1534,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   ...BREAKPOINT_TOOL_DEFINITIONS,
   ...ICON_TOOL_DEFINITIONS,
   ...SEO_TOOL_DEFINITIONS,
+  ...ANIMATION_TOOL_DEFINITIONS,
 ];
 
 /** A tool that only reads: the ones a viewer's agent may see and call. */

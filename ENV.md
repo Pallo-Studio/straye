@@ -183,7 +183,7 @@ Everything people upload and every email goes through Convex.
 
 ## MCP server
 
-`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below), and set_transform_3d (3D transforms below): 55 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
+`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below), set_transform_3d (3D transforms below), and set_keyframes, set_animation and list_animation_presets (Animation below): 58 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
 
 ```sh
 # Sign in with your Straye account (then /mcp, Authenticate, in Claude Code)
@@ -611,3 +611,23 @@ Layers turn, tilt and stack in 3D, and frames hold a camera, as in Figma's 3D tr
   than spins.
 - MCP: `set_transform_3d` (fields, relative or absolute, and scene3d), `update_styles` with `transform` (CSS or JSON
   fields) and `scene3d` (JSON), and `get_node_info` and `get_computed_styles` report the fields.
+
+## Animation
+
+Layers play CSS animations on the canvas (`packages/doc` `animation.ts`, `keyframes.ts`, `animation-presets.ts`).
+
+- Model: shared keyframes live on the shell (`keyframes`, name to `{ css }`), so every page plays the same ones. A
+  layer's `animation` is a list of entries: a keyframes name or a preset id, duration, delay, easing, iterations,
+  direction, fill mode, trigger (load, hover, inView, prototype) and poster time. Inside an instance the list is one
+  override (`<key>|animation`); an empty list takes the main's off.
+- Keyframes are sanitized wherever they are written or drawn: from, to or percentage steps, allowlisted functions,
+  url() only to this deployment's assets (`ASSET_ORIGIN`, `VITE_ASSET_ORIGIN` and `<CONVEX_SITE_URL>/assets`, set
+  from env in `convex/docOps.ts`) or inline raster pictures, no `@import`, other rules, escapes, comments or anything
+  that could end the block or the `<style>`.
+- Stills (get_screenshot, export, server thumbnails) pause every animation at its poster time, its end state unless
+  set, through the DevTools protocol (`src/lib/server/mcp/animations.ts`); get_screenshot's `time` seeks them all to
+  one moment instead. Video export (mp4, webm, gif) seeks every animation to each frame's moment; GIFs are encoded in
+  the render page (`gif.ts`) and loop forever.
+- MCP: `set_keyframes` (create, replace, rename, delete), `set_animation` (a list, or a preset with timing),
+  `list_animation_presets`; `write_html` imports `<style>` `@keyframes` (onto the shell) and lifts inline `animation`
+  styles into the field, as `update_styles` does; `get_node_info` and `get_computed_styles` report the list.

@@ -1088,6 +1088,29 @@ export function htmlToRuns(html: string): TextRun[] {
  * HTML to node specs, as pasted HTML and `write_html` read it: inline styles only, flex and grid layout. With `clone`,
  * `<x-straye-clone node-id="..." style="...">` copies an existing node's subtree (write_html's clone shortcut).
  */
+/** The text of every <style> element in some HTML, joined: where pasted and written @keyframes come from. */
+export function stylesheetsIn(html: string): string {
+  if (!/<style/i.test(html)) return "";
+  // Read from the source as the tokenizer reads raw text (parseHtml keeps no <style> content): everything up to the
+  // first closing tag, or the end.
+  // Scanned by hand, not with one regex: `<style\b[^>]*>` backtracks over every later character for each "<style " that
+  // never closes its tag, which is quadratic in input a server reads from write_html.
+  const out: string[] = [];
+  const open = /<style\b/gi;
+  const close = /<\/style\s*>/gi;
+  for (let match = open.exec(html); match; match = open.exec(html)) {
+    const tagEnd = html.indexOf(">", open.lastIndex);
+    // No ">" after this tag means none after any later one either.
+    if (tagEnd === -1) break;
+    close.lastIndex = tagEnd + 1;
+    const end = close.exec(html);
+    out.push(html.slice(tagEnd + 1, end ? end.index : html.length));
+    if (!end) break;
+    open.lastIndex = close.lastIndex;
+  }
+  return out.join("\n");
+}
+
 export function htmlToSpecs(html: string, options: { clone?: (nodeId: string) => NodeSpec | null } = {}): NodeSpec[] {
   resolveClone = options.clone ?? null;
   try {
