@@ -101,11 +101,16 @@ function textBound(node: NodeData, parent: Rect): Rect | null {
 /**
  * Where a top-level node paints, for culling (board-plan.ts). A clipping artboard paints inside its box. One that
  * doesn't takes in every layer whose box is known and lies outside it. Null when its box isn't known, or when a layer
- * that may land outside has no box yet (never drawn, sized by the DOM): it stays live, so it gets measured.
+ * that may land outside has no box yet (never drawn, sized by the DOM): it stays live, so it gets measured. Boxes are
+ * read with `rectOf`: the store's, which measures the DOM, or one that only takes boxes the store already holds.
  */
-export function paintedExtent(store: EditorStore, id: string): PaintedExtent | null {
+export function paintedExtent(
+  store: EditorStore,
+  id: string,
+  rectOf: (id: string) => Rect | null = (node) => store.rect(node),
+): PaintedExtent | null {
   const root = store.node(id);
-  const own = store.rect(id);
+  const own = rectOf(id);
   if (!root || !own) return null;
   const overflow = root.styles.overflow;
   // A frame keeping its layers 3D can't clip (transform.ts): its stored overflow doesn't draw.
@@ -115,11 +120,11 @@ export function paintedExtent(store: EditorStore, id: string): PaintedExtent | n
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const node = store.node(next);
     if (!node || node.hidden) continue;
-    const rect = store.rect(next);
+    const rect = rectOf(next);
     if (rect) {
       box = union(box, rect);
     } else {
-      const parent = node.parentId ? store.rect(node.parentId) : null;
+      const parent = node.parentId ? rectOf(node.parentId) : null;
       if (node.transform || mayEscape(node.styles as Record<string, unknown>, parent, own)) return null;
       // Placed text that sizes itself starts inside but may run far past the edge: take in the most it can cover.
       if (node.type === "text" && node.styles.position === "absolute" && parent) {
@@ -132,4 +137,19 @@ export function paintedExtent(store: EditorStore, id: string): PaintedExtent | n
   }
   const spills = box.x < own.x || box.y < own.y || box.width > own.width || box.height > own.height;
   return { box, spills };
+}
+
+/**
+ * Where an artboard paints, for the board plan to decide on. Until the next frame after a camera move or an edit, a
+ * box read from the DOM isn't kept (layout-cache.ts), and React renders again within the same task when the plan
+ * changes. An artboard unmounted on the say of such a box would lose it: the next read finds no box and mounts it to
+ * be measured, the read after that measures it and unmounts it, and so on until React gives up. So until the DOM has
+ * caught up only boxes the store already holds count, whether or not the artboard is mounted: one that only the DOM
+ * can place stays unknown (live), and `wake` is called once the DOM is current, to read the plan again.
+ */
+export function planExtent(store: EditorStore, id: string, wake: () => void): PaintedExtent | null {
+  if (store.layout.fresh(id)) return paintedExtent(store, id);
+  const known = paintedExtent(store, id, (node) => store.knownRect(node));
+  if (!known) store.layout.whenSettled(wake);
+  return known;
 }

@@ -112,6 +112,8 @@ export class LayoutCache {
   /** The whole canvas is waiting for a frame (the camera, tokens, fonts or the preview moved). */
   private staleAll = false;
   private settleFrame = 0;
+  /** Called once, when the DOM next shows the doc and the camera (whenSettled). */
+  private readonly settled = new Set<() => void>();
   /** Each artboard's content version: bumped whenever a layer in it changes (cached bitmaps follow it). */
   private readonly versions = new Map<string, number>();
   /** Bumped when everything on the canvas may draw differently (token values, a page switch). */
@@ -208,11 +210,21 @@ export class LayoutCache {
     this.geometry++;
   }
 
+  /**
+   * Calls `callback` once boxes read from the DOM are kept again: after the frame the DOM catches up in. For work that
+   * held back on a box it couldn't keep. A callback already waiting is called once.
+   */
+  whenSettled(callback: () => void) {
+    this.settled.add(callback);
+    this.scheduleSettle();
+  }
+
   private scheduleSettle() {
     if (typeof requestAnimationFrame !== "function") {
       // No frames (tests): the DOM is as current as it gets.
       this.staleRoots.clear();
       this.staleAll = false;
+      if (this.settled.size) queueMicrotask(() => this.runSettled());
       return;
     }
     if (this.settleFrame) return;
@@ -221,6 +233,13 @@ export class LayoutCache {
       // What edits dropped and was read meanwhile was not kept; from here the DOM shows the doc.
       this.staleRoots.clear();
       this.staleAll = false;
+      this.runSettled();
     });
+  }
+
+  private runSettled() {
+    const callbacks = Array.from(this.settled);
+    this.settled.clear();
+    for (const callback of callbacks) callback();
   }
 }

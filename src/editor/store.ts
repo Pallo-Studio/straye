@@ -1298,15 +1298,20 @@ export class EditorStore {
     return this.resolveBox(id)?.box ?? null;
   }
 
+  /** A node's box when it is kept or the model gives it, without reading the DOM: null when only the DOM can tell. */
+  knownRect(id: string): Rect | null {
+    return this.resolveBox(id, false)?.box ?? null;
+  }
+
   /** A box, and whether it came from the model alone (so it can be kept before the DOM has caught up). */
-  private resolveBox(id: string): { box: Rect; pure: boolean } | null {
+  private resolveBox(id: string, measure = true): { box: Rect; pure: boolean } | null {
     const kept = this.layout.get(id);
     if (kept) return { box: kept, pure: true };
     const node = this.nodes.get(id);
     if (node && !this.view.widthPreview && this.view.editingText !== id) {
       let pure = true;
       const box = modelBox(node, this.layoutLookup, (parentId) => {
-        const parent = this.resolveBox(parentId);
+        const parent = this.resolveBox(parentId, measure);
         if (parent && !parent.pure) pure = false;
         return parent?.box ?? null;
       });
@@ -1315,6 +1320,7 @@ export class EditorStore {
         return { box, pure };
       }
     }
+    if (!measure) return null;
     const measured = this.measure(id);
     if (!measured) return null;
     // Text being typed into changes size with every key, before the doc hears of it.
