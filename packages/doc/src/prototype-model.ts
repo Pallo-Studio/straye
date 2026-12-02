@@ -6,19 +6,21 @@
 //   presentation  on a top-level frame: the device it is shown in and the backdrop around it
 // This module is pure: it checks and cleans values. prototype.ts writes them through CanvasDoc.
 
-export const TRIGGER_TYPES = ["click", "hover", "press", "afterDelay", "key"] as const;
+export const TRIGGER_TYPES = ["click", "hover", "press", "afterDelay", "key", "embedEvent"] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 
 /**
  * What starts an interaction. hover and press are Figma's "while hovering" and "while pressing": what they did is
  * undone when the pointer leaves or lifts. delay is in milliseconds; key is a KeyboardEvent key ("ArrowRight", "k").
+ * embedEvent is an event the layer's embed reports by name (a Rive event, embed.ts), on the layer holding the embed.
  */
 export type Trigger =
   | { type: "click" }
   | { type: "hover" }
   | { type: "press" }
   | { type: "afterDelay"; delay: number }
-  | { type: "key"; key: string };
+  | { type: "key"; key: string }
+  | { type: "embedEvent"; name: string };
 
 export const TRANSITION_TYPES = [
   "instant",
@@ -83,13 +85,15 @@ export const ACTION_TYPES = [
   "scrollTo",
   "openUrl",
   "changeTo",
+  "setEmbedInput",
 ] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
 
 /**
  * What an interaction does. navigate, openOverlay and swapOverlay go to a top-level frame on the same page;
  * scrollTo goes to a layer in the same top-level frame; changeTo shows another variant of the instance's component
- * set (variantId is a component ref, see components.ts).
+ * set (variantId is a component ref, see components.ts). setEmbedInput sets one input of a layer's embed (embed.ts)
+ * on screen: a number or boolean `value`, or, with no value, fires a trigger input.
  */
 export type Action =
   | { type: "navigate"; destinationId: string; transition: Transition; preserveScroll?: boolean }
@@ -99,7 +103,8 @@ export type Action =
   | { type: "closeOverlay" }
   | { type: "scrollTo"; destinationId: string; transition: Transition }
   | { type: "openUrl"; url: string; newTab: boolean }
-  | { type: "changeTo"; variantId: string; transition: Transition };
+  | { type: "changeTo"; variantId: string; transition: Transition }
+  | { type: "setEmbedInput"; targetId: string; input: string; value?: number | boolean };
 
 export type Interaction = { id: string; trigger: Trigger; actions: Action[] };
 
@@ -171,13 +176,22 @@ const MAX_DURATION = 10_000;
 const MAX_DELAY = 600_000;
 
 export function cleanTrigger(input: unknown): Trigger {
-  if (!isObject(input)) throw new PrototypeError("A trigger needs a type: click, hover, press, afterDelay or key.");
+  if (!isObject(input))
+    throw new PrototypeError("A trigger needs a type: click, hover, press, afterDelay, key or embedEvent.");
   const type = oneOf(input.type, TRIGGER_TYPES, "The trigger type");
   if (type === "afterDelay") return { type, delay: finite(input.delay ?? 800, "The delay", 0, MAX_DELAY) };
   if (type === "key") {
     const key = typeof input.key === "string" ? input.key : "";
     if (!key || key.length > 20) throw new PrototypeError('A key trigger needs a key, like "ArrowRight" or "k".');
     return { type, key };
+  }
+  if (type === "embedEvent") {
+    const name = typeof input.name === "string" ? input.name : "";
+    if (!name || name.length > 200)
+      throw new PrototypeError(
+        'An embedEvent trigger needs the event\'s name, as the Rive file reports it ("playbackEvent").',
+      );
+    return { type, name };
   }
   return { type };
 }
@@ -259,6 +273,23 @@ export function cleanAction(input: unknown): Action {
       if (typeof variantId !== "string" || !variantId) throw new PrototypeError("A changeTo action needs a variantId.");
       return { type, variantId, transition: cleanTransition(input.transition) };
     }
+    case "setEmbedInput": {
+      const targetId = input.targetId;
+      if (typeof targetId !== "string" || !targetId)
+        throw new PrototypeError("A setEmbedInput action needs a targetId: the layer holding the embed.");
+      const name = input.input;
+      if (typeof name !== "string" || !name || name.length > 200)
+        throw new PrototypeError("A setEmbedInput action needs the input's name, as the Rive file names it.");
+      const action: Action = { type, targetId, input: name };
+      const value = input.value;
+      if (value === undefined || value === null) return action;
+      if (typeof value === "boolean" || value === "true" || value === "false")
+        return { ...action, value: value === true || value === "true" };
+      const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+      if (typeof number !== "number" || !Number.isFinite(number))
+        throw new PrototypeError("A setEmbedInput value is a number or true or false; leave it out to fire a trigger.");
+      return { ...action, value: number };
+    }
   }
 }
 
@@ -302,7 +333,9 @@ export function cleanPresentation(input: unknown): Presentation | null {
 
 /** The trigger's identity, for an instance's own interactions replacing those of its main with the same trigger. */
 export function triggerKey(trigger: Trigger): string {
-  return trigger.type === "key" ? `key:${trigger.key}` : trigger.type;
+  if (trigger.type === "key") return `key:${trigger.key}`;
+  if (trigger.type === "embedEvent") return `embedEvent:${trigger.name}`;
+  return trigger.type;
 }
 
 /**
@@ -346,6 +379,7 @@ export function interactionTargets(interactions: Interaction[]): string[] {
     for (const action of interaction.actions) {
       if ("destinationId" in action) out.push(action.destinationId);
       if (action.type === "changeTo") out.push(action.variantId);
+      if (action.type === "setEmbedInput") out.push(action.targetId);
     }
   return out;
 }
@@ -357,6 +391,7 @@ export function renameTargets(interactions: Interaction[], rename: (id: string) 
     actions: interaction.actions.map((action) => {
       if ("destinationId" in action) return { ...action, destinationId: rename(action.destinationId) };
       if (action.type === "changeTo") return { ...action, variantId: rename(action.variantId) };
+      if (action.type === "setEmbedInput") return { ...action, targetId: rename(action.targetId) };
       return action;
     }),
   }));
@@ -368,11 +403,13 @@ const TRIGGER_LABELS: Record<TriggerType, string> = {
   press: "While pressing",
   afterDelay: "After delay",
   key: "Key",
+  embedEvent: "On embed event",
 };
 
 export function triggerLabel(trigger: Trigger): string {
   if (trigger.type === "afterDelay") return `After ${trigger.delay} ms`;
   if (trigger.type === "key") return `Key ${keyLabel(trigger.key)}`;
+  if (trigger.type === "embedEvent") return `On ${trigger.name}`;
   return TRIGGER_LABELS[trigger.type];
 }
 
@@ -397,6 +434,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   scrollTo: "Scroll to",
   openUrl: "Open link",
   changeTo: "Change to",
+  setEmbedInput: "Set embed input",
 };
 
 export const TRANSITION_LABELS: Record<TransitionType, string> = {

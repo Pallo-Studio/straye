@@ -101,6 +101,13 @@ export const ArrowIcon = ({
   );
 };
 
+/** An embed's event: a spark. */
+export const EmbedEventIcon = ({ size = 13 }: { size?: number }) => (
+  <Glyph size={size}>
+    <path d="M13 3 6 13h5l-1 8 7-10h-5z" />
+  </Glyph>
+);
+
 export function TriggerIcon({ trigger, size }: { trigger: Trigger; size?: number }) {
   switch (trigger.type) {
     case "click":
@@ -113,5 +120,7 @@ export function TriggerIcon({ trigger, size }: { trigger: Trigger; size?: number
       return <DelayIcon size={size} />;
     case "key":
       return <KeyIcon size={size} />;
+    case "embedEvent":
+      return <EmbedEventIcon size={size} />;
   }
 }

@@ -37,7 +37,9 @@ import {
   variantInfo,
 } from "@straye/doc";
 import { cn } from "@straye/ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { rivePlayer } from "../embeds/rive-player";
+import { cachedRiveContents, useRiveContents } from "../embeds/rive-runtime";
 import { CloseIcon, MinusIcon, PlusIcon } from "../icons";
 import { ColorField } from "../panels/color-picker";
 import { IconAction, NumberField, Row, Section, Seg, SelectField, TextField, Toggle } from "../panels/controls";
@@ -154,6 +156,10 @@ export function actionSummary(store: EditorStore, action: Action): string {
       return `Open ${action.url.replace(/^https?:\/\//, "")}`;
     case "changeTo":
       return `Change to ${variantName(store, action.variantId) ?? "a variant"}`;
+    case "setEmbedInput":
+      return action.value === undefined
+        ? `Fire ${action.input} on ${name(action.targetId)}`
+        : `Set ${action.input} to ${String(action.value)} on ${name(action.targetId)}`;
     default:
       return ACTION_LABELS[action.type];
   }
@@ -233,17 +239,82 @@ function InteractionRow({
   );
 }
 
-const TRIGGER_OPTIONS = TRIGGER_TYPES.map((type) => ({
-  value: type,
-  label: { click: "On click", hover: "While hovering", press: "While pressing", afterDelay: "After delay", key: "Key" }[
-    type
-  ],
-}));
+const TRIGGER_LABELS: Record<TriggerType, string> = {
+  click: "On click",
+  hover: "While hovering",
+  press: "While pressing",
+  afterDelay: "After delay",
+  key: "Key",
+  embedEvent: "On embed event",
+};
 
-function defaultTrigger(type: TriggerType): Trigger {
+/** The triggers a layer can take: an embed's events only on the layer holding the embed. */
+function triggerOptions(node: NodeData) {
+  return TRIGGER_TYPES.filter((type) => type !== "embedEvent" || node.embed).map((type) => ({
+    value: type,
+    label: TRIGGER_LABELS[type],
+  }));
+}
+
+function defaultTrigger(node: NodeData, type: TriggerType): Trigger {
   if (type === "afterDelay") return { type, delay: 800 };
   if (type === "key") return { type, key: "ArrowRight" };
+  if (type === "embedEvent")
+    return { type, name: (node.embed && rivePlayer.eventsSeen(node.embed.asset)[0]) || "Event" };
   return { type };
+}
+
+/** Event names the layer's embed has reported on the canvas so far: Rive files don't list their events. */
+function useEventsSeen(asset: string | undefined): string[] {
+  const seen = useSyncExternalStore(
+    (listener) => rivePlayer.subscribeEvents(listener),
+    () => (asset ? rivePlayer.eventsSeen(asset).join("\n") : ""),
+  );
+  return seen ? seen.split("\n") : [];
+}
+
+function EmbedEventField({
+  node,
+  name,
+  readOnly,
+  onChange,
+}: {
+  node: NodeData;
+  name: string;
+  readOnly: boolean;
+  onChange: (name: string) => void;
+}) {
+  const seen = useEventsSeen(node.embed?.asset);
+  return (
+    <>
+      <TextField
+        label="Event"
+        value={name}
+        mono={false}
+        placeholder="The event's name in the Rive file"
+        disabled={readOnly}
+        onCommit={(next) => next.trim() && onChange(next.trim())}
+      />
+      {seen.length > 0 && (
+        <div className="flex flex-wrap gap-1 px-0.5">
+          {seen.map((event) => (
+            <button
+              key={event}
+              type="button"
+              disabled={readOnly}
+              className={cn(
+                "h-6 rounded-[6px] px-2 text-xs leading-4",
+                event === name ? "bg-selected text-text" : "bg-tray text-text-2 hover:text-text dark:bg-[#222226]",
+              )}
+              onClick={() => onChange(event)}
+            >
+              {event}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** The editor in the popover: trigger, then each action with its destination and animation. */
@@ -281,10 +352,18 @@ export function InteractionEditor({
       <SelectField
         label="Trigger"
         value={interaction.trigger.type}
-        options={TRIGGER_OPTIONS}
+        options={triggerOptions(node)}
         disabled={readOnly}
-        onChange={(type) => update({ trigger: defaultTrigger(type) })}
+        onChange={(type) => update({ trigger: defaultTrigger(node, type) })}
       />
+      {interaction.trigger.type === "embedEvent" && (
+        <EmbedEventField
+          node={node}
+          name={interaction.trigger.name}
+          readOnly={readOnly}
+          onChange={(name) => update({ trigger: { type: "embedEvent", name } })}
+        />
+      )}
       {interaction.trigger.type === "afterDelay" && (
         <NumberField
           label="Delay"
@@ -391,6 +470,11 @@ function retype(store: EditorStore, node: NodeData, action: Action, type: Action
       const info = ref ? variantInfo(store.doc, ref) : null;
       const other = info?.variants.find((variant) => variant.ref !== ref) ?? info?.variants[0];
       return { type, variantId: other?.ref ?? "", transition: { ...transition, type: "smartAnimate" } };
+    }
+    case "setEmbedInput": {
+      const target = node.embed ? node : embedLayers(store, node)[0];
+      const input = target?.embed ? firstInput(target.embed) : null;
+      return { type, targetId: target?.id ?? "", input: input?.name ?? "Input", ...(input ? defaultValue(input) : {}) };
     }
     default:
       return { type };
@@ -513,6 +597,8 @@ function ActionTarget({
       </>
     );
   }
+  if (action.type === "setEmbedInput")
+    return <EmbedInputTarget node={node} action={action} readOnly={readOnly} onChange={onChange} />;
   if (action.type === "changeTo") {
     const ref = node.instance?.componentId ?? (node.component ? node.id : null);
     const info = ref ? variantInfo(store.doc, ref) : null;
@@ -528,6 +614,124 @@ function ActionTarget({
     );
   }
   return null;
+}
+
+type EmbedInput = { name: string; type: "number" | "boolean" | "trigger"; value: number | boolean | null };
+
+/** Layers with an embed in the same top-level frame as `node`: what setEmbedInput can reach. */
+function embedLayers(store: EditorStore, node: NodeData): NodeData[] {
+  const screen = store.path(node.id)[0];
+  const out: NodeData[] = [];
+  const walk = (id: string) => {
+    const layer = store.node(id);
+    if (!layer) return;
+    if (layer.embed) out.push(layer);
+    for (const child of store.childIds(id)) walk(child);
+  };
+  if (screen) walk(screen);
+  return out;
+}
+
+/** The inputs of an embed's state machine (its own, else the artboard's first), from its file once read. */
+function embedInputs(embed: NonNullable<NodeData["embed"]>, contents: ReturnType<typeof cachedRiveContents>) {
+  const artboard = embed.artboard
+    ? contents?.artboards.find((entry) => entry.name === embed.artboard)
+    : contents?.artboards[0];
+  const machine = embed.stateMachine
+    ? artboard?.stateMachines.find((entry) => entry.name === embed.stateMachine)
+    : embed.animation
+      ? undefined
+      : artboard?.stateMachines[0];
+  return (machine?.inputs ?? []) as EmbedInput[];
+}
+
+function firstInput(embed: NonNullable<NodeData["embed"]>): EmbedInput | null {
+  return embedInputs(embed, cachedRiveContents(embed.asset))[0] ?? null;
+}
+
+/** A new setEmbedInput's value: a trigger fires (none), a boolean turns on, a number keeps its starting value. */
+function defaultValue(input: EmbedInput): { value?: number | boolean } {
+  if (input.type === "trigger") return {};
+  if (input.type === "boolean") return { value: true };
+  return { value: typeof input.value === "number" ? input.value : 0 };
+}
+
+function EmbedInputTarget({
+  node,
+  action,
+  readOnly,
+  onChange,
+}: {
+  node: NodeData;
+  action: Extract<Action, { type: "setEmbedInput" }>;
+  readOnly: boolean;
+  onChange: (action: Action) => void;
+}) {
+  const store = useEditor();
+  const layers = embedLayers(store, node);
+  const target = store.node(action.targetId);
+  const { contents, error } = useRiveContents(target?.embed?.asset);
+  if (!layers.length)
+    return <p className="px-0.5 text-xs leading-4 text-text-2">No layer in this frame has a Rive embed.</p>;
+  const inputs = target?.embed ? embedInputs(target.embed, contents) : [];
+  const input = inputs.find((entry) => entry.name === action.input);
+  const options = inputs.map((entry) => ({ value: entry.name, label: `${entry.name} (${entry.type})` }));
+  if (!input && action.input) options.push({ value: action.input, label: action.input });
+  return (
+    <>
+      <SelectField
+        label="Embed"
+        value={action.targetId}
+        options={layers.map((layer) => ({ value: layer.id, label: layer.name }))}
+        placeholder="Pick a layer"
+        disabled={readOnly}
+        onChange={(targetId) => {
+          const embed = store.node(targetId)?.embed;
+          const first = embed ? embedInputs(embed, cachedRiveContents(embed.asset))[0] : undefined;
+          onChange({
+            type: "setEmbedInput",
+            targetId,
+            input: first?.name ?? action.input,
+            ...(first ? defaultValue(first) : {}),
+          });
+        }}
+      />
+      <SelectField
+        label="Input"
+        value={action.input}
+        options={options}
+        placeholder={error ? "The file didn't load" : contents ? "No inputs" : "Loading"}
+        disabled={readOnly}
+        onChange={(name) => {
+          const next = inputs.find((entry) => entry.name === name);
+          onChange({
+            type: "setEmbedInput",
+            targetId: action.targetId,
+            input: name,
+            ...(next ? defaultValue(next) : {}),
+          });
+        }}
+      />
+      {input?.type === "number" && (
+        <NumberField
+          label="Value"
+          value={typeof action.value === "number" ? action.value : 0}
+          step={1}
+          disabled={readOnly}
+          onChange={(value) => onChange({ ...action, value })}
+        />
+      )}
+      {input?.type === "boolean" && (
+        <Toggle
+          label="On"
+          checked={action.value === true}
+          disabled={readOnly}
+          onChange={(value) => onChange({ ...action, value })}
+        />
+      )}
+      {input?.type === "trigger" && <p className="px-0.5 text-xs leading-4 text-text-2">Fires the trigger.</p>}
+    </>
+  );
 }
 
 const POSITION_LABELS: Record<OverlayPosition, string> = {

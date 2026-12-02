@@ -22,11 +22,12 @@ const SCHEMA = "https://json-schema.org/draft/2020-12/schema";
 const TRIGGER = {
   type: "object",
   description:
-    'What starts the interaction. click; hover and press are "while hovering" and "while pressing" (undone when the pointer leaves or lifts); afterDelay needs delay (ms, on top-level frames and overlays); key needs key (a KeyboardEvent key: "ArrowRight", "k", "Escape").',
+    'What starts the interaction. click; hover and press are "while hovering" and "while pressing" (undone when the pointer leaves or lifts); afterDelay needs delay (ms, on top-level frames and overlays); key needs key (a KeyboardEvent key: "ArrowRight", "k", "Escape"); embedEvent needs name: an event the layer\'s own Rive embed reports (place_rive), by its name in the Rive file.',
   properties: {
     type: { type: "string", enum: [...TRIGGER_TYPES] },
     delay: { type: "number", minimum: 0, maximum: 600000 },
     key: { type: "string", minLength: 1, maxLength: 20 },
+    name: { type: "string", minLength: 1, maxLength: 200 },
   },
   required: ["type"],
   additionalProperties: false,
@@ -65,11 +66,14 @@ const OVERLAY = {
 const ACTION = {
   type: "object",
   description:
-    "What happens. navigate, openOverlay and swapOverlay take destinationId: a top-level frame on the same page. scrollTo takes destinationId: a layer in the same top-level frame. back returns to the previous screen (or closes the top overlay); closeOverlay closes the top overlay. openUrl takes url (https, http, mailto or tel) and newTab. changeTo takes variantId: another variant of the instance's component set (see list_components); it works on instances and on the variants themselves.",
+    "What happens. navigate, openOverlay and swapOverlay take destinationId: a top-level frame on the same page. scrollTo takes destinationId: a layer in the same top-level frame. back returns to the previous screen (or closes the top overlay); closeOverlay closes the top overlay. openUrl takes url (https, http, mailto or tel) and newTab. changeTo takes variantId: another variant of the instance's component set (see list_components); it works on instances and on the variants themselves. setEmbedInput takes targetId (a layer with a Rive embed, in the same top-level frame), input (the state machine input's name) and value (a number or boolean); leave value out to fire a trigger input.",
   properties: {
     type: { type: "string", enum: [...ACTION_TYPES] },
     destinationId: { type: "string" },
     variantId: { type: "string" },
+    targetId: { type: "string" },
+    input: { type: "string", minLength: 1, maxLength: 200 },
+    value: { type: ["number", "boolean"] },
     url: { type: "string", maxLength: 2000 },
     newTab: { type: "boolean" },
     preserveScroll: { type: "boolean" },
