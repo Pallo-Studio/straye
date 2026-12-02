@@ -11,7 +11,6 @@ import {
   isAnimationEasing,
   normalizeAnimation,
 } from "@straye/doc";
-import { cn } from "@straye/ui";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, MinusIcon, PlusIcon } from "../icons";
 import { type EditorStore, useKeyframes } from "../store";
@@ -51,15 +50,24 @@ const EASINGS = [
   { value: CUSTOM, label: "Custom" },
 ];
 
+/** How long a field has to stay put before its layers' animations start again: one scrub restarts them once. */
+const RESTART_AFTER_MS = 160;
+const restarting = new WeakMap<EditorStore, { timer: ReturnType<typeof setTimeout>; ids: Set<string> }>();
+
 /**
- * Starts the layers' CSS animations again on the canvas once it has drawn the change: their animation-name goes to
- * none and back, which the browser reads as new animations. Leaves play state to the canvas (paused motion, triggers).
+ * Starts the layers' CSS animations again on the canvas once the change has settled: their animation-name goes to
+ * none and back, which the browser reads as new animations. While a field is scrubbed or typed into they keep playing
+ * with each new value, and start over once, when it stops. Leaves play state to the canvas (paused motion, triggers).
  */
 export function restartPreview(store: EditorStore, ids: string[]) {
   if (typeof requestAnimationFrame !== "function") return;
-  requestAnimationFrame(() =>
+  const pending = restarting.get(store);
+  if (pending) clearTimeout(pending.timer);
+  const all = new Set([...(pending?.ids ?? []), ...ids]);
+  const timer = setTimeout(() => {
+    restarting.delete(store);
     requestAnimationFrame(() => {
-      for (const id of ids) {
+      for (const id of all) {
         const element = store.elements.get(id);
         const name = element?.style.animationName;
         if (!element || !name) continue;
@@ -67,8 +75,9 @@ export function restartPreview(store: EditorStore, ids: string[]) {
         void element.offsetWidth;
         element.style.animationName = name;
       }
-    }),
-  );
+    });
+  }, RESTART_AFTER_MS);
+  restarting.set(store, { timer, ids: all });
 }
 
 /**
@@ -211,7 +220,7 @@ export function AnimationSection() {
               </IconAction>
             </Row>
             {expanded && (
-              <div className={cn("flex flex-col gap-1.5 pl-[26px]")}>
+              <div className="flex flex-col gap-1.5">
                 <Row>
                   <NumberField
                     label="T"
@@ -258,7 +267,7 @@ export function AnimationSection() {
                     placeholder="∞"
                     min={0.1}
                     step={1}
-                    disabled={readOnly || infinite}
+                    disabled={readOnly}
                     onChange={(iterations) => update(index, { iterations })}
                   />
                   <Toggle
@@ -354,9 +363,10 @@ function PosterField({
   onChange: (posterTime: number | undefined) => void;
 }) {
   return (
-    <div className="flex w-[104px] shrink-0 items-center gap-1">
+    <div className="flex w-[124px] shrink-0 items-center gap-0.5">
       <NumberField
         label="P"
+        className="min-w-0 flex-1"
         title="Poster: the moment exports and thumbnails show (empty is the end state)"
         value={entry.posterTime ?? null}
         placeholder={`End ${Math.round(animationEnd(entry))}`}
@@ -366,16 +376,10 @@ function PosterField({
         disabled={disabled}
         onChange={(value) => onChange(value)}
       />
-      {entry.posterTime !== undefined && !disabled && (
-        <button
-          type="button"
-          aria-label="Show the end state in stills"
-          title="Show the end state in stills"
-          className="shrink-0 text-xs text-text-2 hover:text-text"
-          onClick={() => onChange(undefined)}
-        >
-          ×
-        </button>
+      {entry.posterTime !== undefined && (
+        <IconAction label="Show the end state in stills" onClick={() => onChange(undefined)} disabled={disabled}>
+          <MinusIcon size={13} />
+        </IconAction>
       )}
     </div>
   );
