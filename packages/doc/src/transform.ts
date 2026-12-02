@@ -639,3 +639,13 @@ export function hasLiftableStyles(styles: Styles, frame: boolean): boolean {
   }
   return false;
 }
+
+/**
+ * Every function of the fixed order, even at rest: two of these interpolate function by function in CSS (and the
+ * Web Animations API), so a turn goes the way its numbers say and a flip passes through zero width, never through
+ * a matrix decomposition that would spin it.
+ */
+export function tweenFunctions(transform: Transform | undefined): string {
+  const t = { ...TRANSFORM_DEFAULTS, ...transform };
+  return `translateZ(${num(t.depth)}px) rotateX(${num(t.rotateX)}deg) rotateY(${num(t.rotateY)}deg) rotate(${num(t.rotate)}deg) scale(${t.flipX ? -1 : 1}, ${t.flipY ? -1 : 1})`;
+}
