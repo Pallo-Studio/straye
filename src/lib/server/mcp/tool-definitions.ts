@@ -656,7 +656,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "get_guide",
     description:
-      'Fetch one of the built-in guides. Read "straye-guide" before anything else in a session: it covers how to work well with these tools. The other topics are "mobile-status-bar" and "figma-import".',
+      'Fetch one of the built-in guides. Read "straye-guide" before anything else in a session: it covers how to work well with these tools. The other topics are "mobile-status-bar", "figma-import" and "rive-spline".',
     inputSchema: {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
@@ -664,7 +664,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         topic: {
           type: "string",
           description:
-            'Which guide to fetch:\n"straye-guide": how to use the Straye tools well, from first look to review and hand-off\n"mobile-status-bar": ready-made status bar markup for mobile artboards\n"figma-import": how to carry a Figma design over into Straye',
+            'Which guide to fetch:\n"straye-guide": how to use the Straye tools well, from first look to review and hand-off\n"mobile-status-bar": ready-made status bar markup for mobile artboards\n"figma-import": how to carry a Figma design over into Straye\n"rive-spline": how to build Rive and Spline content with their own MCP servers and place it here',
         },
       },
       required: ["topic"],

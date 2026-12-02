@@ -203,6 +203,13 @@ export function Editor({
           throw readable(error, "Publishing didn't go through. Try again.");
         }
       },
+      keepSplineScene: async (url) => {
+        try {
+          return await convex.action(api.uploadsNode.fetchSplineScene, { pass: await token(), url });
+        } catch (error) {
+          throw readable(error, "The Spline scene didn't load. Try again.");
+        }
+      },
       latestLibrary: async (libraryFileId) => {
         try {
           const copy = await convex.action(api.libraries.latest, {

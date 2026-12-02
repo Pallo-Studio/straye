@@ -83,8 +83,12 @@ describe("the setEmbedInput action", () => {
     });
     expect(() => cleanAction({ type: "setEmbedInput", input: "volume" })).toThrow(/needs a targetId/);
     expect(() => cleanAction({ type: "setEmbedInput", targetId: "p" })).toThrow(/needs the input's name/);
-    expect(() => cleanAction({ type: "setEmbedInput", targetId: "p", input: "x", value: "loud" })).toThrow(
-      /number or true or false/,
+    // Text is a Spline variable's value; a Rive target refuses it (setInteractions, below).
+    expect(cleanAction({ type: "setEmbedInput", targetId: "p", input: "x", value: "loud" })).toMatchObject({
+      value: "loud",
+    });
+    expect(() => cleanAction({ type: "setEmbedInput", targetId: "p", input: "x", value: { a: 1 } })).toThrow(
+      /number, true or false, or text/,
     );
   });
 

@@ -12,6 +12,12 @@
   Cache-Control: public, max-age=31536000, immutable
   Access-Control-Allow-Origin: *
 
+# The Spline runtime's files (scripts/spline-runtime.ts), versioned the same way. The render page loads them from
+# another origin, by URL, with an SRI hash.
+/vendor/spline/*
+  Cache-Control: public, max-age=31536000, immutable
+  Access-Control-Allow-Origin: *
+
 # The service worker (scripts/service-worker.ts): a new deploy must reach the browser on its next check.
 /sw.js
   Cache-Control: no-cache

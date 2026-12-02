@@ -6,11 +6,14 @@ import {
   type NodeSpec,
   px,
   type StyleInput,
+  splineLink,
+  splineLinkProblem,
   stylesheetsIn,
   toHtml,
 } from "@straye/doc";
 import { zoomToSelection } from "./actions";
 import { contentOrigin, flexDrop, frameAt } from "./canvas/layout";
+import { splineSpec } from "./embeds/spline-place";
 import { FigmaPasteError, hasFigmaPayload } from "./figma/marker";
 import { fitWithin } from "./image-fit";
 import {
@@ -195,6 +198,17 @@ async function readSpecs(store: EditorStore, content: ClipboardContent): Promise
       if (!(error instanceof FigmaPasteError)) throw error;
       store.notify?.(error.message);
     }
+  }
+  // A Spline link: a code export becomes a frame playing the scene, kept with the file; any other Spline link says
+  // what to copy instead (embeds/place.ts).
+  const link = content.files.length ? null : splineLink(content.text);
+  if (link) {
+    const problem = splineLinkProblem(link);
+    if (problem) {
+      store.notify?.(problem);
+      return [];
+    }
+    return [await splineSpec(store, link.url)];
   }
   const images = content.files.filter((file) => file.type.startsWith("image/"));
   if (images.length) {

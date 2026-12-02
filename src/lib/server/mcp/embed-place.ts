@@ -1,6 +1,7 @@
 import { MAX_RIVE_BYTES, RIVE_RUNTIME_PATH, RIVE_TYPE, riveFileProblem } from "@straye/doc";
 import { assetKeyFromUrl, assetUrl } from "../../../../convex/lib/assets";
 import { type RiveContents, riveContents } from "../../rive-scene";
+import { fetchCapped } from "../fetch-capped";
 import { nameShim } from "../render/page";
 import { type BrowserEnv, withPage } from "./browser";
 import { riveRuntimeSource, runtimeInstallScript, runtimeOrigin } from "./embeds";
@@ -38,57 +39,20 @@ export function riveBytesProblem(bytes: Uint8Array): string | null {
  * Fetches a .riv from a public https URL, following up to three redirects, each checked by `mayFetch` (no hosts
  * inside the deployment's network: render/network.ts mayLoad, in the Node action), and no more than 20 MB read.
  */
-export async function fetchRive(
+export function fetchRive(
   url: string,
   mayFetch: (url: string) => Promise<boolean>,
   fetcher: typeof fetch = fetch,
 ): Promise<Uint8Array> {
-  let current = url;
-  for (let hop = 0; hop < 4; hop++) {
-    if (!/^https:\/\//i.test(current)) throw new ToolError("url must be an https URL.");
-    if (!(await mayFetch(current))) throw new ToolError(`Straye can't fetch ${current}.`);
-    // A connection the fetcher refuses (publicFetch: an address inside) reads as the refusal above, whatever the
-    // reason, so failures say nothing about what answers inside.
-    const response = await fetcher(current, { redirect: "manual" }).catch(() => {
-      throw new ToolError(`Straye can't fetch ${current}.`);
-    });
-    const location = response.headers.get("location");
-    if (response.status >= 300 && response.status < 400 && location) {
-      await response.body?.cancel();
-      current = new URL(location, current).href;
-      continue;
-    }
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new ToolError(`Fetching ${current} answered ${response.status}.`);
-    }
-    if (Number(response.headers.get("content-length") ?? 0) > MAX_RIVE_BYTES) {
-      await response.body?.cancel();
-      throw new ToolError("Rive files can be up to 20 MB.");
-    }
-    const reader = response.body?.getReader();
-    if (!reader) return new Uint8Array(await response.arrayBuffer());
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_RIVE_BYTES) {
-        await reader.cancel();
-        throw new ToolError("Rive files can be up to 20 MB.");
-      }
-      parts.push(value);
-    }
-    const bytes = new Uint8Array(size);
-    let at = 0;
-    for (const part of parts) {
-      bytes.set(part, at);
-      at += part.byteLength;
-    }
-    return bytes;
-  }
-  throw new ToolError("The url redirected too many times.");
+  return fetchCapped(url, {
+    mayFetch,
+    fetcher,
+    maxBytes: MAX_RIVE_BYTES,
+    tooLarge: "Rive files can be up to 20 MB.",
+    fail: (message) => {
+      throw new ToolError(message);
+    },
+  });
 }
 
 export type RiveHost = {

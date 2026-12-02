@@ -1,7 +1,8 @@
 import type * as rc from "@rive-app/canvas/rive_advanced.mjs";
-import { type Embed, embedPosterTime } from "@straye/doc";
+import { embedPosterTime, type RiveEmbed } from "@straye/doc";
 import { type RiveScene, riveScene, riveStill, type SceneEvent } from "~/lib/rive-scene";
 import { motionClock } from "../motion/clock";
+import { EMBED_EVENT, type EmbedEventDetail } from "./embed-events";
 import { loadRiveRuntime, riveFile } from "./rive-runtime";
 
 // Plays every Rive embed on the canvas from one requestAnimationFrame loop, on the one motion clock (motion/clock.ts)
@@ -16,14 +17,13 @@ import { loadRiveRuntime, riveFile } from "./rive-runtime";
 /** Most pixels one layer draws with. */
 const MAX_PIXELS = 3_000_000;
 
-/** The DOM event a layer sends for each event its state machine reports. */
-export const EMBED_EVENT = "straye:embed-event";
-export type EmbedEventDetail = { nodeId: string; name: string; properties: Record<string, unknown> };
+/** The DOM event a layer sends for each event its state machine reports (embed-events.ts). */
+export { EMBED_EVENT, type EmbedEventDetail };
 
 type Layer = {
   canvas: HTMLCanvasElement;
   nodeId: string;
-  embed: Embed | null;
+  embed: RiveEmbed | null;
   /** The file this layer holds, and the scene playing it. */
   handle: { asset: string; file: Promise<rc.File>; release: () => void } | null;
   scene: RiveScene | null;
@@ -40,7 +40,7 @@ type Layer = {
 export type RiveStats = { layers: number; playing: number; frames: number; paused: boolean };
 
 /** The parts of an embed that need a new scene when they change; anything else applies to the one playing. */
-const sceneKey = (embed: Embed) =>
+const sceneKey = (embed: RiveEmbed) =>
   JSON.stringify([embed.asset, embed.artboard ?? null, embed.stateMachine ?? null, embed.animation ?? null]);
 
 class RivePlayer {
@@ -94,7 +94,7 @@ class RivePlayer {
     });
     this.resize.observe(canvas);
     return {
-      update: (embed: Embed | null) => this.update(layer, embed),
+      update: (embed: RiveEmbed | null) => this.update(layer, embed),
       dispose: () => {
         this.layers.delete(layer);
         this.byCanvas.delete(canvas);
@@ -116,7 +116,7 @@ class RivePlayer {
     layer.handle = null;
   }
 
-  private update(layer: Layer, embed: Embed | null) {
+  private update(layer: Layer, embed: RiveEmbed | null) {
     const before = layer.embed;
     layer.embed = embed;
     layer.dirty = true;

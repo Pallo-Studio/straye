@@ -11,6 +11,7 @@ import {
   WebMOutputFormat,
 } from "mediabunny";
 import { createContext, destroyContext, domToCanvas } from "modern-screenshot";
+import { freezeEmbedLayers } from "./embeds/freeze";
 import { rivePlayer } from "./embeds/rive-player";
 import { isolateForExport } from "./export";
 import { videoFrames, videoSize } from "./export-sizes";
@@ -123,6 +124,8 @@ async function recordVideoMounted(store: EditorStore, id: string, options: Video
       }),
     )
   ).flat();
+  // Spline scenes run on the runtime's own clock, which can't be stepped: each shows its poster for the whole clip.
+  await freezeEmbedLayers(element, copy, ratio, "div[data-embed-layer]");
   const animated = layers.some((layer) => layer.draw.speed !== 0) || clips.length > 0 || embeds.length > 0;
 
   const frame = document.createElement("canvas");

@@ -1,6 +1,14 @@
-import { MAX_RIVE_BYTES, RIVE_TYPE, riveFileProblem } from "../../packages/doc/src/embed";
+import {
+  MAX_RIVE_BYTES,
+  MAX_SPLINE_BYTES,
+  RIVE_TYPE,
+  riveFileProblem,
+  SPLINE_TYPE,
+  splineFileProblem,
+} from "../../packages/doc/src/embed";
 
-// Stored files people and agents see by URL: uploaded images, clips and Rive files (assets/<fileId>/), dashboard thumbnails
+// Stored files people and agents see by URL: uploaded images, clips, Rive files and kept Spline scenes
+// (assets/<fileId>/), dashboard thumbnails
 // (thumbnails/<fileId>/), team fonts (fonts/<teamId>/) and MCP exports (exports/<fileId>/). Pure, with no Convex
 // imports, so Convex, the browser and the Worker build and recognise their URLs the same way.
 //
@@ -42,11 +50,21 @@ export function sniffRive(head: Uint8Array): string | null {
   return riveFileProblem(head);
 }
 
+/** Spline embeds (packages/doc embed.ts): a scene's .splinecode, fetched from its code export, up to 25 MB. */
+export const SPLINE_TYPES: Record<string, string> = { [SPLINE_TYPE]: "splinecode" };
+export { MAX_SPLINE_BYTES };
+
+/** Why bytes kept as a .splinecode aren't a Spline scene (packages/doc splineFileProblem), or null when they are. */
+export function sniffSpline(head: Uint8Array): string | null {
+  return splineFileProblem(head);
+}
+
 /**
- * The most bytes an asset of `type` may have, and what to say past it: Rive files 20 MB, clips 50 MB, images 25 MB.
- * Null for a type assets don't take.
+ * The most bytes an asset of `type` may have, and what to say past it: Rive files 20 MB, Spline scenes 25 MB, clips
+ * 50 MB, images 25 MB. Null for a type assets don't take.
  */
 export function assetLimit(type: string): { bytes: number; message: string } | null {
+  if (SPLINE_TYPES[type]) return { bytes: MAX_SPLINE_BYTES, message: "Spline scenes can be up to 25 MB." };
   if (RIVE_TYPES[type]) return { bytes: MAX_RIVE_BYTES, message: "Rive files can be up to 20 MB." };
   if (VIDEO_TYPES[type]) return { bytes: MAX_VIDEO_BYTES, message: "Videos can be up to 50 MB." };
   if (IMAGE_TYPES[type]) return { bytes: MAX_ASSET_BYTES, message: "Images can be up to 25 MB." };
@@ -70,6 +88,7 @@ export const CONTENT_TYPES: Record<string, string> = {
   mp4: "video/mp4",
   webm: "video/webm",
   riv: RIVE_TYPE,
+  splinecode: SPLINE_TYPE,
   woff2: "font/woff2",
   woff: "font/woff",
   ttf: "font/ttf",

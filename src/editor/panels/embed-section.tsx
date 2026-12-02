@@ -6,20 +6,28 @@ import {
   RIVE_FITS,
   RIVE_POSTER_MS,
   type RiveAlignment,
+  type RiveEmbed,
   type RiveFit,
+  SPLINE_POSTER_MS,
+  type SplineEmbed,
+  type SplineVariableValue,
 } from "@straye/doc";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { uploadRive } from "../embeds/place";
 import { rivePlayer } from "../embeds/rive-player";
 import { useRiveContents } from "../embeds/rive-runtime";
+import { splinePlayer, useSplineContents } from "../embeds/spline-player";
 import { MinusIcon } from "../icons";
 import type { EditorStore } from "../store";
-import { IconAction, NumberField, Row, Section, SelectField, Toggle } from "./controls";
+import { IconAction, NumberField, Row, Section, SelectField, TextField, Toggle } from "./controls";
 import { useSelection } from "./use-selection";
 
-// Embed (@straye/doc embed.ts): a layer's Rive file. The artboard and state machine it plays, how it fits and
-// aligns in the layer, the state machine's inputs as the file has them (number and boolean inputs take a starting
-// value; triggers can be fired to try them), and the moment stills show. The canvas plays every change live.
+// Embed (@straye/doc embed.ts): a layer's Rive file or Spline scene. The canvas plays every change live.
+//   - Rive: the artboard and state machine it plays, how it fits and aligns in the layer, the state machine's inputs
+//     as the file has them (number and boolean inputs take a starting value; triggers can be fired to try them).
+//   - Spline: where the scene came from (and a refresh from Spline), its variables as the scene has them, each
+//     taking a starting value, the events it defines (each can be emitted to try it), and the camera zoom.
+// Both take the moment stills show.
 
 const FIT_LABELS: Record<RiveFit, string> = {
   contain: "Contain",
@@ -52,15 +60,11 @@ function fire(store: EditorStore, id: string, input: string) {
   if (canvas) rivePlayer.setInput(canvas, input);
 }
 
-export function EmbedSection() {
-  const { store, ids, nodes, readOnly } = useSelection();
-  const node = nodes.length === 1 ? nodes[0] : undefined;
-  const embed = node?.embed;
-  const { contents, error } = useRiveContents(embed?.asset);
-  const picker = useRef<HTMLInputElement | null>(null);
-  if (!node || !embed) return null;
+type SectionProps = { store: EditorStore; ids: string[]; readOnly: boolean };
 
-  const write = (patch: Partial<Embed>) => {
+/** Writes a change to the embed on every selected layer, checked first (a bad value says why, not throws). */
+function writer<T extends Embed>(store: EditorStore, ids: string[], embed: T) {
+  return (patch: Partial<T>) => {
     try {
       const next = normalizeEmbed({ ...embed, ...patch });
       store.edit((doc) => doc.setEmbed(ids, next));
@@ -68,6 +72,30 @@ export function EmbedSection() {
       store.notify?.((problem as Error).message);
     }
   };
+}
+
+function RemoveEmbed({ store, ids, readOnly }: SectionProps) {
+  if (readOnly) return null;
+  return (
+    <IconAction label="Remove embed" onClick={() => store.edit((doc) => doc.setEmbed(ids, null))}>
+      <MinusIcon size={13} />
+    </IconAction>
+  );
+}
+
+export function EmbedSection() {
+  const { store, ids, nodes, readOnly } = useSelection();
+  const node = nodes.length === 1 ? nodes[0] : undefined;
+  const embed = node?.embed;
+  if (!node || !embed) return null;
+  if (embed.kind === "spline") return <SplineSection store={store} ids={ids} readOnly={readOnly} embed={embed} />;
+  return <RiveSection store={store} ids={ids} readOnly={readOnly} embed={embed} />;
+}
+
+function RiveSection({ store, ids, readOnly, embed }: SectionProps & { embed: RiveEmbed }) {
+  const { contents, error } = useRiveContents(embed.asset);
+  const picker = useRef<HTMLInputElement | null>(null);
+  const write = writer(store, ids, embed);
   const artboard = embed.artboard
     ? contents?.artboards.find((entry) => entry.name === embed.artboard)
     : contents?.artboards[0];
@@ -90,16 +118,7 @@ export function EmbedSection() {
   };
 
   return (
-    <Section
-      title="Embed"
-      action={
-        !readOnly && (
-          <IconAction label="Remove embed" onClick={() => store.edit((doc) => doc.setEmbed(ids, null))}>
-            <MinusIcon size={13} />
-          </IconAction>
-        )
-      }
-    >
+    <Section title="Embed" action={<RemoveEmbed store={store} ids={ids} readOnly={readOnly} />}>
       <Row>
         <span className="min-w-0 flex-1 truncate text-xs leading-4 text-text" title={embed.asset}>
           {embed.name ?? "Rive file"}
@@ -236,6 +255,153 @@ export function EmbedSection() {
         disabled={readOnly}
         onChange={(posterTime) => write({ posterTime })}
       />
+    </Section>
+  );
+}
+
+/** The layer box the selected layer's Spline scene draws in, for trying its events. */
+function splineBox(store: EditorStore, id: string): HTMLElement | null {
+  return store.elements.get(id)?.querySelector<HTMLElement>(":scope > div[data-embed-layer]") ?? null;
+}
+
+function SplineSection({ store, ids, readOnly, embed }: SectionProps & { embed: SplineEmbed }) {
+  const { contents, error } = useSplineContents(embed.scene);
+  const [refreshing, setRefreshing] = useState(false);
+  const write = writer(store, ids, embed);
+  const setVariable = (name: string, value: SplineVariableValue | undefined) => {
+    const variables = { ...embed.variables };
+    if (value === undefined) delete variables[name];
+    else variables[name] = value;
+    write({ variables });
+  };
+  const refresh = () => {
+    const keep = store.room?.keepSplineScene;
+    if (!embed.sourceUrl || !keep) return;
+    setRefreshing(true);
+    keep(embed.sourceUrl)
+      .then((kept) => {
+        write({ scene: kept.url, sourceUrl: kept.sourceUrl });
+        store.notify?.("Refreshed from Spline");
+      })
+      .catch((problem: unknown) => store.onError?.(problem))
+      .finally(() => setRefreshing(false));
+  };
+  const variables = Object.entries(contents?.variables ?? {});
+
+  return (
+    <Section title="Embed" action={<RemoveEmbed store={store} ids={ids} readOnly={readOnly} />}>
+      <Row>
+        <span
+          className="min-w-0 flex-1 truncate text-xs leading-4 text-text"
+          title={embed.sourceUrl ?? embed.scene}
+          data-spline-source=""
+        >
+          {embed.name ?? "Spline scene"}
+        </span>
+        {!readOnly && embed.sourceUrl && (
+          <button
+            type="button"
+            className="h-6 rounded-[6px] px-2 text-xs leading-4 text-text-2 hover:bg-hover hover:text-text disabled:opacity-60"
+            disabled={refreshing}
+            title={`Fetch ${embed.sourceUrl} again, for changes published in Spline`}
+            onClick={refresh}
+          >
+            {refreshing ? "Refreshing" : "Refresh from Spline"}
+          </button>
+        )}
+      </Row>
+      {error && <p className="text-xs leading-4 text-danger">{error}</p>}
+      {variables.length > 0 && (
+        <div className="flex flex-col gap-1.5" data-embed-variables="">
+          <span className="px-0.5 text-xs leading-4 text-text-2">Variables</span>
+          {variables.map(([name, initial]) => {
+            const own = embed.variables?.[name];
+            if (typeof initial === "number")
+              return (
+                <NumberField
+                  key={name}
+                  label={name}
+                  value={typeof own === "number" ? own : initial}
+                  step={0.1}
+                  disabled={readOnly}
+                  onChange={(value) => setVariable(name, value)}
+                />
+              );
+            if (typeof initial === "boolean")
+              return (
+                <Toggle
+                  key={name}
+                  label={name}
+                  checked={typeof own === "boolean" ? own : initial}
+                  disabled={readOnly}
+                  onChange={(value) => setVariable(name, value)}
+                />
+              );
+            return (
+              <TextField
+                key={name}
+                label={name}
+                mono={false}
+                value={typeof own === "string" ? own : String(initial)}
+                disabled={readOnly}
+                onCommit={(value) => setVariable(name, value)}
+              />
+            );
+          })}
+        </div>
+      )}
+      {contents && contents.events.length > 0 && (
+        <div className="flex flex-col gap-1.5" data-embed-events="">
+          <span className="px-0.5 text-xs leading-4 text-text-2">Events</span>
+          {contents.events.flatMap((event) =>
+            event.objects.map((object) => (
+              <Row key={`${event.name}:${object.id}`}>
+                <span className="min-w-0 flex-1 truncate px-0.5 text-xs leading-4 text-text">
+                  {event.name} on {object.name}
+                </span>
+                <button
+                  type="button"
+                  className="h-6 rounded-[6px] bg-tray px-2 text-xs leading-4 text-text hover:bg-hover dark:bg-[#222226]"
+                  title={`Emit ${event.name} on ${object.name}, as a prototype's Set embed input does`}
+                  onClick={() => {
+                    for (const id of ids) {
+                      const box = splineBox(store, id);
+                      if (box) splinePlayer.setInput(box, `${event.name}:${object.name}`);
+                    }
+                  }}
+                >
+                  Emit
+                </button>
+              </Row>
+            )),
+          )}
+        </div>
+      )}
+      <Row>
+        <NumberField
+          label="Zoom"
+          className="flex-1"
+          min={0.05}
+          max={20}
+          step={0.1}
+          value={embed.zoom ?? null}
+          placeholder="1"
+          disabled={readOnly}
+          onChange={(zoom) => write({ zoom })}
+        />
+        <NumberField
+          label="Poster"
+          className="flex-1"
+          suffix="ms"
+          min={0}
+          step={100}
+          value={embed.posterTime ?? null}
+          placeholder={String(SPLINE_POSTER_MS)}
+          title={`Stills and thumbnails show the scene ${embedPosterTime(embed)} ms after it loads`}
+          disabled={readOnly}
+          onChange={(posterTime) => write({ posterTime })}
+        />
+      </Row>
     </Section>
   );
 }

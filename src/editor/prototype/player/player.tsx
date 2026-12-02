@@ -28,8 +28,8 @@ import { NodeView } from "../../canvas/node-view";
 import { useCollab } from "../../collab";
 import { CommentsLayer, type Thread } from "../../comments/layer";
 import { ThreadPopover } from "../../comments/thread";
+import { EMBED_EVENT, type EmbedEventDetail } from "../../embeds/embed-events";
 import { EmbedPointers } from "../../embeds/rive-layer";
-import { EMBED_EVENT, type EmbedEventDetail } from "../../embeds/rive-player";
 import { ensureFonts, primaryFamily } from "../../fonts";
 import { CheckIcon, ChevronDown, LinkIcon, MoonIcon, SunIcon } from "../../icons";
 import { useMotionPlaying } from "../../motion/clock";
@@ -690,7 +690,7 @@ function triggerHandlers(engine: PlayerEngine) {
       const { ids } = layerPath(event.target, event.currentTarget);
       const anchor = anchorFor(event.target, event.currentTarget, ids, engine);
       // A click an embed takes (its state machine's listeners) isn't a misclick.
-      const embed = (event.target as Element).matches?.("canvas[data-embed-layer]");
+      const embed = !!(event.target as Element).closest?.("[data-embed-layer]");
       if (!engine.click(ids, anchor) && !embed) engine.misclick();
     },
     onPointerMove: (event: React.PointerEvent<HTMLElement>) => {

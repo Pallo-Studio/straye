@@ -11,7 +11,7 @@ import { rivePlayer } from "./rive-player";
 export const EmbedPointers = createContext(false);
 
 export function RiveLayer({ node }: { node: NodeData }) {
-  const embed = node.embed;
+  const embed = node.embed?.kind === "rive" ? node.embed : undefined;
   const ref = useRef<HTMLCanvasElement | null>(null);
   const handle = useRef<ReturnType<typeof rivePlayer.mount> | null>(null);
   const interactive = useContext(EmbedPointers);

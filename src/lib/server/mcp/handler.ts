@@ -1,7 +1,7 @@
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { sha256Hex } from "../../../../convex/lib/crypto";
 import { type Identity, KeyRefused } from "./convex";
-import { SERVER_INSTRUCTIONS } from "./guides";
+import { GUIDES, SERVER_INSTRUCTIONS } from "./guides";
 import { bearerChallenge } from "./oauth";
 import { errorResult, ToolError, type ToolResult } from "./results";
 import { readOnly, TOOL_DEFINITIONS, TOOL_TIMEOUT_MS, type ToolDefinition } from "./tool-definitions";
@@ -31,6 +31,9 @@ export type McpBackend = {
 };
 
 const SERVER_INFO = { name: "straye", title: "Straye", version: "1.0.0" };
+
+/** The guides offered as MCP prompts too, for clients that show prompts (get_guide serves every guide). */
+const PROMPTS = ["rive-spline"] as const;
 
 /** The tools a key may see: everything for editors and admins, the read tools for viewers. */
 export function toolsFor(role: Identity["role"]): ToolDefinition[] {
@@ -87,7 +90,23 @@ export type Session = { backend: McpBackend; identity: Identity; hash: string };
 
 /** One MCP server over a backend: the remote handler below builds one per request, the local CLI one per process. */
 export function buildServer(session: Session): Server {
-  const server = new Server(SERVER_INFO, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
+  const server = new Server(SERVER_INFO, {
+    capabilities: { tools: {}, prompts: {} },
+    instructions: SERVER_INSTRUCTIONS,
+  });
+  server.setRequestHandler("prompts/list", async () => ({
+    prompts: PROMPTS.map((name) => ({ name, description: GUIDES[name]?.summary ?? name })),
+  }));
+  server.setRequestHandler("prompts/get", async (request) => {
+    const guide = PROMPTS.includes(request.params.name as (typeof PROMPTS)[number])
+      ? GUIDES[request.params.name]
+      : null;
+    if (!guide) throw new Error(`Unknown prompt: "${request.params.name}". Prompts: ${PROMPTS.join(", ")}.`);
+    return {
+      description: guide.summary,
+      messages: [{ role: "user" as const, content: { type: "text" as const, text: guide.text } }],
+    };
+  });
   server.setRequestHandler("tools/list", async () => ({
     tools: toolsFor(session.identity.role).map((tool) => ({
       name: tool.name,

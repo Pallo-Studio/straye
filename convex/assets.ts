@@ -13,7 +13,9 @@ import {
   MAX_THUMBNAIL_BYTES,
   newAssetKey,
   RIVE_TYPES,
+  SPLINE_TYPES,
   sniffRive,
+  sniffSpline,
   THUMBNAIL_TYPES,
   VIDEO_TYPES,
 } from "./lib/assets";
@@ -79,12 +81,18 @@ export async function storeBytes(
   bytes: Uint8Array,
   type: string,
 ): Promise<string> {
-  const extension = IMAGE_TYPES[type] ?? VIDEO_TYPES[type] ?? RIVE_TYPES[type];
+  const extension = IMAGE_TYPES[type] ?? VIDEO_TYPES[type] ?? RIVE_TYPES[type] ?? SPLINE_TYPES[type];
   const limit = assetLimit(type);
   if (!extension || !limit) return refuse(UNSUPPORTED);
   if (bytes.byteLength > limit.bytes) refuse(limit.message);
   if (RIVE_TYPES[type]) {
     const problem = sniffRive(bytes.subarray(0, 16));
+    if (problem) refuse(problem);
+  }
+  // A Spline scene arrives fetched from its code export (uploadsNode.ts fetchSplineScene, place_spline), never as an
+  // upload, and is checked by its first bytes here as it is kept.
+  if (SPLINE_TYPES[type]) {
+    const problem = sniffSpline(bytes.subarray(0, 16));
     if (problem) refuse(problem);
   }
   const key = newAssetKey("assets", fileId, extension as string);

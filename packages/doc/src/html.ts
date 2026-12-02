@@ -1,5 +1,5 @@
 import { parseStyleAttribute, splitTopLevel } from "./css";
-import { normalizeEmbed } from "./embed";
+import { type Embed, normalizeEmbed, splineLink, splineLinkProblem } from "./embed";
 import { normalizeGridStyles } from "./grid";
 import {
   isRunProp,
@@ -857,19 +857,50 @@ function elementToSpecs(element: HtmlElement): NodeSpec[] {
 /**
  * A box written with `data-rive='{"asset":"https://.../file.riv","stateMachine":"..."}'` keeps its Rive embed
  * (embed.ts), like data-video. The canvas Straye's HTML export draws it on (data-rive-canvas) is skipped.
+ * `data-spline='{"scene":"https://.../scene.splinecode","variables":{...}}'` keeps a Spline embed the same way, and
+ * takes a bare scene URL too (a code export is kept as its sourceUrl). Its <spline-viewer data-spline-viewer> is
+ * skipped.
  */
 function withEmbed(element: HtmlElement, specs: NodeSpec[]): NodeSpec[] {
-  const raw = element.attrs["data-rive"];
-  if (raw === undefined) return specs;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error('data-rive must be JSON, like {"asset":"https://.../file.riv","stateMachine":"State Machine 1"}.');
+  const rive = element.attrs["data-rive"];
+  const spline = element.attrs["data-spline"];
+  if (rive === undefined && spline === undefined) return specs;
+  let embed: Embed;
+  if (rive !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rive);
+    } catch {
+      throw new Error(
+        'data-rive must be JSON, like {"asset":"https://.../file.riv","stateMachine":"State Machine 1"}.',
+      );
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error('data-rive must be a JSON object, like {"asset":"https://.../file.riv"}.');
+    embed = normalizeEmbed({ ...(parsed as object), kind: "rive" });
+  } else {
+    const value = (spline as string).trim();
+    let parsed: unknown;
+    if (value.startsWith("{")) {
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        throw new Error(
+          'data-spline must be JSON, like {"scene":"https://.../scene.splinecode"}, or the scene\'s URL.',
+        );
+      }
+    } else {
+      const link = splineLink(value);
+      if (link) {
+        const problem = splineLinkProblem(link);
+        if (problem) throw new Error(problem);
+      }
+      parsed = { scene: value, ...(link?.kind === "code" ? { sourceUrl: link.url } : {}) };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error('data-spline must be a JSON object, like {"scene":"https://.../scene.splinecode"}.');
+    embed = normalizeEmbed({ ...(parsed as object), kind: "spline" });
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    throw new Error('data-rive must be a JSON object, like {"asset":"https://.../file.riv"}.');
-  const embed = normalizeEmbed({ ...(parsed as object), kind: "rive" });
   for (const spec of specs) if (spec.type === "frame" || spec.type === "rectangle") spec.embed = embed;
   return specs;
 }
@@ -906,6 +937,7 @@ function withShaderFill(element: HtmlElement, specs: NodeSpec[]): NodeSpec[] {
 function elementSpecs(element: HtmlElement): NodeSpec[] {
   if (SKIP.has(element.tag) || element.tag === "br") return [];
   if (element.tag === "canvas" && element.attrs["data-rive-canvas"] !== undefined) return [];
+  if (element.tag === "spline-viewer" && element.attrs["data-spline-viewer"] !== undefined) return [];
   if (PASS_THROUGH.has(element.tag)) return childrenToSpecs(element.children);
 
   const parsed = cleanStyles(parseStyleAttribute(element.attrs.style ?? ""));

@@ -22,7 +22,7 @@ const SCHEMA = "https://json-schema.org/draft/2020-12/schema";
 const TRIGGER = {
   type: "object",
   description:
-    'What starts the interaction. click; hover and press are "while hovering" and "while pressing" (undone when the pointer leaves or lifts); afterDelay needs delay (ms, on top-level frames and overlays); key needs key (a KeyboardEvent key: "ArrowRight", "k", "Escape"); embedEvent needs name: an event the layer\'s own Rive embed reports (place_rive), by its name in the Rive file.',
+    'What starts the interaction. click; hover and press are "while hovering" and "while pressing" (undone when the pointer leaves or lifts); afterDelay needs delay (ms, on top-level frames and overlays); key needs key (a KeyboardEvent key: "ArrowRight", "k", "Escape"); embedEvent needs name: an event the layer\'s own embed reports, by its name in the Rive file (place_rive), or a Spline scene\'s event (place_spline) as "mouseDown" on any object or "mouseDown:Cube" on one.',
   properties: {
     type: { type: "string", enum: [...TRIGGER_TYPES] },
     delay: { type: "number", minimum: 0, maximum: 600000 },
@@ -66,14 +66,14 @@ const OVERLAY = {
 const ACTION = {
   type: "object",
   description:
-    "What happens. navigate, openOverlay and swapOverlay take destinationId: a top-level frame on the same page. scrollTo takes destinationId: a layer in the same top-level frame. back returns to the previous screen (or closes the top overlay); closeOverlay closes the top overlay. openUrl takes url (https, http, mailto or tel) and newTab. changeTo takes variantId: another variant of the instance's component set (see list_components); it works on instances and on the variants themselves. setEmbedInput takes targetId (a layer with a Rive embed, in the same top-level frame), input (the state machine input's name) and value (a number or boolean); leave value out to fire a trigger input.",
+    "What happens. navigate, openOverlay and swapOverlay take destinationId: a top-level frame on the same page. scrollTo takes destinationId: a layer in the same top-level frame. back returns to the previous screen (or closes the top overlay); closeOverlay closes the top overlay. openUrl takes url (https, http, mailto or tel) and newTab. changeTo takes variantId: another variant of the instance's component set (see list_components); it works on instances and on the variants themselves. setEmbedInput takes targetId (a layer with a Rive or Spline embed, in the same top-level frame), input and value. For Rive, input is a state machine input's name and value a number or boolean; leave value out to fire a trigger input. For Spline, input is a variable's name and value a number, boolean or text; or input is an event on an object, \"mouseDown:Cube\", with no value, to emit it.",
   properties: {
     type: { type: "string", enum: [...ACTION_TYPES] },
     destinationId: { type: "string" },
     variantId: { type: "string" },
     targetId: { type: "string" },
     input: { type: "string", minLength: 1, maxLength: 200 },
-    value: { type: ["number", "boolean"] },
+    value: { type: ["number", "boolean", "string"], maxLength: 2000 },
     url: { type: "string", maxLength: 2000 },
     newTab: { type: "boolean" },
     preserveScroll: { type: "boolean" },

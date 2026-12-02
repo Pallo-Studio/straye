@@ -21,10 +21,11 @@ backend, loading path, self-hosting and billing are being rebuilt.
 - Teams are workspaces: a controller team, client workspaces it manages, roles admin, editor, viewer and guest, seat
   limits and per-workspace features.
 - Canvas renders real HTML and CSS. Flex and grid layout, components and team libraries, breakpoints, prototyping,
-  tokens with light and dark values, pen tool and booleans, shaders and video fills, Rive embeds, Figma paste.
+  tokens with light and dark values, pen tool and booleans, shaders and video fills, Rive and Spline embeds, Figma
+  paste.
 - Export PNG, JPG, WebP, SVG, PDF, and code (JSX plus Tailwind, HTML with SEO semantics and head tags).
 - No hosted websites: code export is the way out.
-- MCP server with 60 tools over Streamable HTTP, signed in with a Straye account or an access key.
+- MCP server with 61 tools over Streamable HTTP, signed in with a Straye account or an access key.
 
 ## Plans
 

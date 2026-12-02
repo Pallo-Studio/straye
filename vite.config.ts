@@ -7,6 +7,7 @@ import { themeBootScript } from "./packages/ui/src/theme";
 import { riveRuntime } from "./scripts/rive-runtime";
 import { routePreload } from "./scripts/route-preload";
 import { serviceWorker } from "./scripts/service-worker";
+import { splineRuntime } from "./scripts/spline-runtime";
 
 /**
  * This build's id: the service worker's cache names and the persisted dashboard cache's buster
@@ -122,6 +123,8 @@ export default defineConfig(({ mode }) => ({
     serviceWorker(BUILD_ID),
     // The Rive runtime's wasm and script, from this origin (scripts/rive-runtime.ts).
     riveRuntime(),
+    // The Spline runtime as a classic script, with the files it loads, from this origin (scripts/spline-runtime.ts).
+    splineRuntime(),
   ],
   define: { "import.meta.env.VITE_STRAYE_BUILD": JSON.stringify(BUILD_ID) },
   // Yjs checks its own identity at import time, so a second copy (a nested install, or a dep that Vite discovers

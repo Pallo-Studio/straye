@@ -338,6 +338,11 @@ export class EditorStore {
     ) => Promise<{ version: number; name: string; publishedAt: number }>;
     /** A team library's latest version, or with null this file's own last published one. */
     latestLibrary?: (libraryFileId: string | null) => Promise<LibraryCopy>;
+    /**
+     * Keeps the Spline scene at a code export URL with this file (convex/uploadsNode.ts fetchSplineScene): the kept
+     * copy's URL and the export's URL as Spline gives it.
+     */
+    keepSplineScene?: (url: string) => Promise<{ url: string; sourceUrl: string }>;
   } | null = null;
 
   private nodes = new Map<string, NodeData>();

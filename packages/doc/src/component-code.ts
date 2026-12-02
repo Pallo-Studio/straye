@@ -2,7 +2,7 @@ import { type Animation, animationLonghands, isAnimationStyle } from "./animatio
 import type { AnimationOutput } from "./animation-code";
 import { applyStyles, findMain, PATH_SEP, PLACEMENT_PROPS, parseRef, qualifyRef, stripPlacement } from "./components";
 import { CanvasDoc } from "./doc";
-import { type Embed, RIVE_EMBED_COMPONENT, RIVE_IMPORT, riveJsx } from "./embed";
+import { type Embed, type EmbedKind, embedHelpers, embedImports, embedJsx } from "./embed";
 import { effectiveStyles, iconElementJsx, shaderElementJsx, styleObject, svgNodeJsx } from "./export";
 import { type IconRef, iconImports, unmodifiedIcon } from "./icon";
 import { PrototypeCode, textLinkWriter, withPrototypeHeader } from "./prototype-code";
@@ -107,8 +107,8 @@ class Generator {
   private names = new Set<string>();
   /** Every shader fill the code draws, for its imports. */
   readonly shaders: ShaderFill[] = [];
-  /** Whether a layer drew an embed, so the code needs the Rive import and RiveEmbed (embed.ts). */
-  embeds = false;
+  /** The kinds of embed the layers drew, so the code has their imports (and Rive's RiveEmbed, embed.ts). */
+  readonly embeds = new Set<EmbedKind>();
   /** Every unmodified library icon the code draws with its package's component, for its imports. */
   readonly icons: IconRef[] = [];
   /** Nested instances whose component is a link, given their href as a prop (rootSemantics). */
@@ -492,10 +492,10 @@ class Generator {
     return literal(String(value));
   }
 
-  /** An embed as an element value, noted for the Rive import and RiveEmbed. */
+  /** An embed as an element value, noted for its runtime's import. */
   private embedValue(embed: Embed, depth: number): string {
-    this.embeds = true;
-    return riveJsx(embed, indent(depth)).trimStart();
+    this.embeds.add(embed.kind);
+    return embedJsx(embed, indent(depth)).trimStart();
   }
 
   /** A shader fill as an element value, noted for the import line. */
@@ -778,7 +778,7 @@ class Generator {
     if (node.type === "text") return "";
     // The shader and the video in their place in the fill stack, with the fills over each (export.ts).
     if (node.shader && !props?.shader) this.shaders.push(node.shader);
-    if (node.embed || props?.embed) this.embeds = true;
+    if (node.embed) this.embeds.add(node.embed.kind);
     return shaderElementJsx(doc, node, depth, node.styles, {
       ...(this.format === "tailwind" ? { tailwind: stylesToTailwind } : {}),
       ...(props ? { props } : {}),
@@ -941,12 +941,13 @@ export function componentCode(
   const imports = [
     shaderImports(generator.shaders),
     iconImports(generator.icons),
-    generator.embeds ? RIVE_IMPORT : "",
+    embedImports(generator.embeds),
     generator.typeImports(definitions),
   ]
     .filter(Boolean)
     .join("\n");
-  const helpers = generator.embeds ? `${RIVE_EMBED_COMPONENT}\n\n` : "";
+  const helper = embedHelpers(generator.embeds);
+  const helpers = helper ? `${helper}\n\n` : "";
   return `${imports ? `${imports}\n\n` : ""}${withPrototypeHeader(generator.proto, `${helpers}${definitions}\n\n${body}`)}\n`;
 }
 
