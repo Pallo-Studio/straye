@@ -59,14 +59,29 @@ restriction, subject to the condition that the above copyright notice and this p
 copies or substantial portions of the Software. The runtime is used unmodified: the app serves its script and wasm from
 its own origin (scripts/rive-runtime.ts). The example file is a test fixture, unmodified.
 
-Spline runtime (@splinetool/runtime) and viewer (@splinetool/viewer)
-https://spline.design. Copyright Spline, Inc. The npm package carries no licence file. Spline documents self-hosting
-the runtime's files (the wasmPath option and its self-hosted export); the app serves its WebGL build, unmodified
-except that it is wrapped as a classic script, and the files it loads, from its own origin
-(scripts/spline-runtime.ts). Copied HTML loads the viewer from Spline's own CDN. Copied JSX names
-@splinetool/react-spline (MIT, Copyright (c) 2022 Spline, Inc.), which the app does not ship.
+Spline runtime (@splinetool/runtime 2.0.190) and viewer (@splinetool/viewer)
+https://spline.design. Copyright Spline, Inc. The npm package ships no licence file. The app copies the runtime's
+WebGL build and the files it loads from node_modules at build time (scripts/spline-runtime.ts); they are not committed
+to this repository. The app serves them from its own origin, so scenes load without Spline's CDN. The build is
+unmodified except that it is wrapped as a classic script. Copied HTML loads the viewer from Spline's own CDN. Copied
+JSX names @splinetool/react-spline (MIT, Copyright (c) 2022 Spline, Inc.), which the app does not ship.
 
-Draco decoder (draco_decoder.wasm, draco_wasm_wrapper.js), as shipped in three (examples/jsm/libs/draco)
-https://github.com/google/draco. Copyright Google LLC. Licensed under the Apache License, Version 2.0. Served
-unmodified with the Spline runtime, which needs it for compressed meshes.
+The Spline runtime's package includes third-party code that the app serves as separate files, unmodified:
+
+opentype.js (opentype.js, in @splinetool/runtime)
+https://github.com/opentypejs/opentype.js
+Licensed under the MIT License, Copyright (c) 2020 Frederik De Bleser.
+
+howler.js (howler.js, in @splinetool/runtime)
+https://github.com/goldfire/howler.js
+Licensed under the MIT License, Copyright (c) 2013-2020 James Simpson of GoldFire Studios.
+
+Rapier (physics.js and physics.wasm, in @splinetool/runtime)
+https://github.com/dimforge/rapier.js
+Licensed under the Apache License, Version 2.0.
+
+Draco decoder (draco_decoder.wasm, draco_wasm_wrapper.js), as shipped in three 0.185.0 (examples/jsm/libs/draco)
+https://github.com/mrdoob/three.js. three is licensed under the MIT License, Copyright (c) 2010-2026 three.js
+authors. The decoder itself is Draco, https://github.com/google/draco, Copyright Google LLC, licensed under the
+Apache License, Version 2.0. Served unmodified with the Spline runtime, which needs it for compressed meshes.
 
