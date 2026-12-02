@@ -149,6 +149,8 @@ export type ShellSnapshot = {
   pages: Page[];
   tokens: Token[];
   libraries?: LibraryCopy[];
+  /** Shared keyframes (keyframes.ts). Absent when the file has none. */
+  keyframes?: { name: string; css: string }[];
   mains: Record<string, MainEntry>;
   pageMeta: Record<string, PageMeta>;
   /** The token rename log (shell.ts renamesArray). Absent when nothing was ever renamed. */
@@ -164,6 +166,7 @@ export type VersionManifest = {
   pages: Page[];
   tokens: Token[];
   libraries?: LibraryCopy[];
+  keyframes?: { name: string; css: string }[];
   mains: Record<string, MainEntry>;
   pageKeys: Record<string, string>;
 };
@@ -191,6 +194,7 @@ export function toManifest(shell: ShellSnapshot, pageKeys: Record<string, string
     pageKeys,
   };
   if (shell.libraries?.length) manifest.libraries = shell.libraries;
+  if (shell.keyframes?.length) manifest.keyframes = shell.keyframes;
   return manifest;
 }
 
@@ -228,6 +232,7 @@ export function shellFromSnapshot(
         description: token.description,
       });
     for (const copy of snapshot.libraries ?? []) shell.librariesMap.set(copy.fileId, structuredClone(copy));
+    for (const entry of snapshot.keyframes ?? []) shell.keyframesMap.set(entry.name, { css: entry.css });
     for (const [key, entry] of Object.entries(snapshot.mains)) shell.mainsMap.set(key, structuredClone(entry));
     for (const [pageId, meta] of Object.entries(snapshot.pageMeta ?? {}))
       shell.pageMetaMap.set(pageId, structuredClone(meta));
@@ -246,6 +251,8 @@ export function toShellSnapshot(shell: ShellDoc): ShellSnapshot {
   };
   const libraries = Array.from(shell.librariesMap.values());
   if (libraries.length) snapshot.libraries = structuredClone(libraries);
+  const keyframes = shell.keyframes();
+  if (keyframes.length) snapshot.keyframes = keyframes;
   if (shell.renamesArray.length) snapshot.renames = structuredClone(shell.renames());
   return snapshot;
 }
@@ -288,6 +295,10 @@ export function refreshShell(
       ),
     );
     syncMap(shell.librariesMap, Object.fromEntries((snapshot.libraries ?? []).map((copy) => [copy.fileId, copy])));
+    syncMap(
+      shell.keyframesMap,
+      Object.fromEntries((snapshot.keyframes ?? []).map((entry) => [entry.name, { css: entry.css }])),
+    );
     syncMap(shell.mainsMap, snapshot.mains);
     if (snapshot.pageMeta) syncMap(shell.pageMetaMap, snapshot.pageMeta);
     const renames = snapshot.renames ?? [];
@@ -328,6 +339,7 @@ export function splitSnapshot(snapshot: Snapshot): { shell: ShellSnapshot; pages
     pages: snapshot.pages,
     tokens: snapshot.tokens,
     ...(snapshot.libraries ? { libraries: snapshot.libraries } : {}),
+    ...(snapshot.keyframes ? { keyframes: snapshot.keyframes } : {}),
     mains: {},
   });
   for (const page of pages.values()) {
@@ -350,7 +362,7 @@ export function splitSnapshot(snapshot: Snapshot): { shell: ShellSnapshot; pages
  * doesn't list.
  */
 export function joinSnapshot(
-  shell: Pick<ShellSnapshot, "pages" | "tokens" | "libraries">,
+  shell: Pick<ShellSnapshot, "pages" | "tokens" | "libraries" | "keyframes">,
   pages: Map<string, PageSnapshot> | Iterable<PageSnapshot>,
 ): Snapshot {
   const byId = pages instanceof Map ? pages : new Map(Array.from(pages, (page) => [page.pageId, page]));
@@ -361,6 +373,7 @@ export function joinSnapshot(
   const nodes = order.flatMap((id) => byId.get(id)?.nodes ?? []);
   const snapshot: Snapshot = { format: 1, pages: shell.pages, nodes, tokens: shell.tokens };
   if (shell.libraries?.length) snapshot.libraries = shell.libraries;
+  if (shell.keyframes?.length) snapshot.keyframes = shell.keyframes;
   return snapshot;
 }
 

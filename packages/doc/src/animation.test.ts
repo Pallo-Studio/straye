@@ -12,8 +12,10 @@ import { ANIMATION_PRESETS, presetAnimation } from "./animation-presets";
 import { createComponent, createInstance, resetOverrides } from "./component-ops";
 import { CanvasDoc } from "./doc";
 import { sanitizeKeyframes } from "./keyframes";
+import { joinSnapshot, shellFromSnapshot, splitSnapshot } from "./paged";
 import { renderDocumentHtml, renderStyle } from "./render";
 import { ShellDoc } from "./shell";
+import { docFromSnapshot, restoreSnapshot, toSnapshot } from "./snapshot";
 
 function fresh() {
   const doc = new CanvasDoc(new Y.Doc(), { origin: "test" });
@@ -195,5 +197,20 @@ describe("animation in the doc", () => {
     const spec = doc.toSpec(instance);
     expect(spec.animation?.[0]?.name).toBe("scale");
     expect(spec.instance?.resolvedAnimation?.[0]?.name).toBe("scale");
+  });
+
+  it("keeps keyframes through versions, whole-file and per page", () => {
+    const { doc } = fresh();
+    doc.setKeyframes("rise", "from { translate: 0 20px }");
+    const snapshot = toSnapshot(doc);
+    expect(snapshot.keyframes).toEqual([{ name: "rise", css: "0% { translate: 0 20px; }" }]);
+    expect(new CanvasDoc(docFromSnapshot(snapshot)).keyframes().map((k) => k.name)).toEqual(["rise"]);
+    const { shell, pages } = splitSnapshot(snapshot);
+    expect(shell.keyframes).toEqual(snapshot.keyframes);
+    expect(shellFromSnapshot(shell).keyframes()).toEqual(snapshot.keyframes);
+    expect(joinSnapshot(shell, pages).keyframes).toEqual(snapshot.keyframes);
+    doc.setKeyframes("later", "to { opacity: 0 }");
+    restoreSnapshot(doc, snapshot);
+    expect(doc.keyframes().map((k) => k.name)).toEqual(["rise"]);
   });
 });
