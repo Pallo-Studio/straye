@@ -1,3 +1,4 @@
+import { MOTION_RULES, withAnimationStyles } from "./animation";
 import { camelToKebab, splitTopLevel } from "./css";
 import type { CanvasDoc } from "./doc";
 import { mediaStack, splitsFills } from "./fills";
@@ -18,7 +19,12 @@ import { playableClip, videoLayerStyle } from "./video";
 export function renderStyle(node: NodeData): Styles {
   // Fills stacked above a shader or video draw on its overlay (fills.ts); the node keeps the ones under them all.
   // Its transform and camera compile in (transform.ts); a frame keeping nested layers 3D drops what would flatten it.
-  const own = withTransformCss(node, splitsFills(node) ? mediaStack(node).below : node.styles);
+  // Its animations compile to the animation longhands, gated by trigger (animation.ts).
+  const own = withAnimationStyles(
+    withTransformCss(node, splitsFills(node) ? mediaStack(node).below : node.styles),
+    node.animation,
+    true,
+  );
   const style: Styles = { boxSizing: "border-box", ...own };
   if (node.parentId === null) {
     style.position = "absolute";
@@ -217,6 +223,14 @@ export function fontFamilies(doc: CanvasDoc, ids: string[], mode: ThemeMode = "l
 }
 
 /**
+ * The canvas's motion stylesheet: the trigger and pause rules, then every shared keyframes rule and the presets
+ * (animation.ts, keyframes.ts). The editor puts it in one <style data-straye-keyframes>, and so does the render page.
+ */
+export function keyframesStylesheet(doc: CanvasDoc): string {
+  return `${MOTION_RULES}\n${doc.keyframesCss()}`.replace(/<\//g, "<\\/");
+}
+
+/**
  * A standalone HTML page that draws top-level nodes the way the canvas does: tokens as CSS variables, the world's
  * base type, Google Fonts for the families used, and each node at the top left of the page unless `keepPlace`.
  * `origin` makes relative URLs load from the app (uploads have absolute URLs already).
@@ -264,5 +278,7 @@ ${(options.fontFaces ?? "").replace(/<\//g, "<\\/")}
 html, body { margin: 0; padding: 0; background: ${escapeStyleText(options.background ?? "transparent")}; }
 #world, .world { position: relative; ${escapeStyleText(inline(world))}; ${escapeStyleText(tokens)} }
 .straye-svg > svg { display: block; width: 100%; height: 100%; }
+</style><style data-straye-keyframes>
+${keyframesStylesheet(doc)}
 </style></head><body><div id="world">${body}</div></body></html>`;
 }

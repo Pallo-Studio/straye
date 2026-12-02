@@ -157,6 +157,8 @@ const OBJECT_KEYS = [
   // A layer's transform and a frame's camera (transform.ts).
   "transform",
   "scene3d",
+  // A layer's animations (animation.ts); an instance's empty list takes its main's off.
+  "animation",
 ] as const;
 
 const tokenValue = (token: Token) => ({

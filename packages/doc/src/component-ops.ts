@@ -222,6 +222,7 @@ export function resetOverrides(doc: CanvasDoc, id: string, field?: string): void
         doc.rename(instanceId, findMain(doc.componentSource, instanceRef(doc, instanceId))?.node.name ?? "");
       else if (field === "shader") doc.ynode(instanceId).delete("shader");
       else if (field === "video") doc.ynode(instanceId).delete("video");
+      else if (field === "animation") doc.ynode(instanceId).delete("animation");
       else if (field.startsWith("semantics.")) {
         const own = { ...(doc.ynode(instanceId).get("semantics") as Record<string, unknown> | undefined) };
         delete own[field.slice(10)];
@@ -241,6 +242,7 @@ export function resetOverrides(doc: CanvasDoc, id: string, field?: string): void
     doc.ynode(instanceId).delete("semantics");
     doc.ynode(instanceId).delete("transform");
     doc.ynode(instanceId).delete("scene3d");
+    doc.ynode(instanceId).delete("animation");
     for (const name of Array.from(overrides.keys())) overrides.delete(name);
     for (const prop of Array.from(styles.keys())) if (!PLACEMENT_PROPS.has(prop)) styles.delete(prop);
     clearSlots(doc, instanceId, "");

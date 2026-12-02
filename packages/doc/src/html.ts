@@ -1088,6 +1088,22 @@ export function htmlToRuns(html: string): TextRun[] {
  * HTML to node specs, as pasted HTML and `write_html` read it: inline styles only, flex and grid layout. With `clone`,
  * `<x-straye-clone node-id="..." style="...">` copies an existing node's subtree (write_html's clone shortcut).
  */
+/** The text of every <style> element in some HTML, joined: where pasted and written @keyframes come from. */
+export function stylesheetsIn(html: string): string {
+  if (!/<style/i.test(html)) return "";
+  const out: string[] = [];
+  const walk = (children: HtmlChild[]) => {
+    for (const child of children) {
+      if (child.kind !== "element") continue;
+      if (child.tag === "style")
+        out.push(child.children.map((text) => (text.kind === "text" ? text.text : "")).join(""));
+      else walk(child.children);
+    }
+  };
+  walk(parseHtml(html));
+  return out.join("\n");
+}
+
 export function htmlToSpecs(html: string, options: { clone?: (nodeId: string) => NodeSpec | null } = {}): NodeSpec[] {
   resolveClone = options.clone ?? null;
   try {

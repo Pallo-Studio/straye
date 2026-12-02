@@ -284,6 +284,10 @@ export function expandBreakpoint(doc: CanvasDoc, raw: NodeData): Expansion {
   const scene3d = mergeScene(base.scene3d, raw.scene3d);
   if (scene3d) out.root.scene3d = scene3d;
   else delete out.root.scene3d;
+  // Its animations are its own list when it set one (an empty one plays none), else the base's.
+  const animation = raw.animation ?? base.animation;
+  if (animation?.length) out.root.animation = animation;
+  else delete out.root.animation;
   walkLinked(
     doc.componentSource,
     out,
