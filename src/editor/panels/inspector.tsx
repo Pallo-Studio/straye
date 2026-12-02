@@ -41,6 +41,7 @@ import { SelectionColorsSection } from "./selection-colors-section";
 import { PageSeoSection, SemanticsSection } from "./semantics-section";
 import { SvgPaintSection } from "./svg-section";
 import { FormattingSection, LinkSection, TextSection } from "./text-sections";
+import { allPreserve, Conflicted, HiddenByPreserve, SceneSection, TransformSection } from "./transform-section";
 import { InspectedSelection, useInspectedSelection } from "./use-selection";
 import { VideoSection } from "./video-section";
 
@@ -96,12 +97,16 @@ function NodeSections() {
   // Layers inside an instance take overrides of their styles only: constraints, guides and export settings are
   // the main's.
   const inInstance = nodes.some((node) => node?.source);
+  // A frame keeping nested layers 3D can't have what would flatten them (Figma's rule, @straye/doc transform.ts).
+  const preserve = allPreserve(nodes);
   return (
     <>
       <ComponentSections />
       <BreakpointsSection />
       <BreakpointOverridesSection />
       <LayoutSection />
+      <TransformSection />
+      <SceneSection />
       <GridItemSection />
       {!inInstance && <ConstraintsSection />}
       {!inInstance && <BooleanSection />}
@@ -120,29 +125,41 @@ function NodeSections() {
         </>
       )}
       <SemanticsSection />
-      <BlendingSection />
+      <Conflicted on={preserve}>
+        <BlendingSection />
+      </Conflicted>
       <SvgPaintSection />
-      <FillSection />
-      {text ? (
-        <>
-          <TextDecorationSection />
-          <TextStrokeSection />
-        </>
+      {preserve ? (
+        <HiddenByPreserve />
       ) : (
         <>
-          <OutlineSection />
-          <BorderSection />
+          <FillSection />
+          {text ? (
+            <>
+              <TextDecorationSection />
+              <TextStrokeSection />
+            </>
+          ) : (
+            <>
+              <OutlineSection />
+              <BorderSection />
+            </>
+          )}
+          <ShadowsSection />
+          {!text && <InnerShadowSection />}
         </>
       )}
-      <ShadowsSection />
-      {!text && <InnerShadowSection />}
-      <FiltersSection />
+      <Conflicted on={preserve}>
+        <FiltersSection />
+      </Conflicted>
       <SelectionColorsSection />
       <OtherStylesSection />
       {!inInstance && <GuidesSection />}
       {!inInstance && <ExportSection />}
       <PageSeoSection />
-      <VideoSection />
+      <Conflicted on={preserve}>
+        <VideoSection />
+      </Conflicted>
     </>
   );
 }

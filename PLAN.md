@@ -24,7 +24,7 @@ backend, loading path, self-hosting and billing are being rebuilt.
   tokens with light and dark values, pen tool and booleans, shaders and video fills, Figma paste.
 - Export PNG, JPG, WebP, SVG, PDF, and code (JSX plus Tailwind, HTML with SEO semantics and head tags).
 - No hosted websites: code export is the way out.
-- MCP server with 54 tools over Streamable HTTP, signed in with a Straye account or an access key.
+- MCP server with 55 tools over Streamable HTTP, signed in with a Straye account or an access key.
 
 ## Plans
 
@@ -99,3 +99,7 @@ A file is a shell doc plus one Yjs doc per page:
 3. **Instant load and canvas performance**, plus the Playwright perf suite.
 4. **Self-serve sign-up, personal workspaces, Creem billing, quotas, rate limits.**
 5. **Self-host** with docker compose, docs, then the open-source pass.
+
+## Feature plans
+
+- [3D transforms, live animation, Rive and Spline](plans/3d-motion-embeds.md)

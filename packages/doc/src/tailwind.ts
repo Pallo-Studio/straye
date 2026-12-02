@@ -6,6 +6,7 @@ import { unmodifiedIcon } from "./icon";
 import { PrototypeCode, textLinkWriter, withPrototypeHeader } from "./prototype-code";
 import { nodeRuns } from "./rich-text";
 import { runsJsx } from "./rich-text-code";
+import { parseOrigin, parseTransform } from "./transform";
 import type { NodeData, Styles } from "./types";
 
 // Styles to Tailwind CSS v4 classes, for "Copy as Tailwind" and MCP's get_jsx in tailwind mode. Every property
@@ -243,6 +244,84 @@ function gridLineClasses(prefix: "col" | "row", value: string): string | string[
   if (start && spanEnd) return [lineClass("start", start), `${prefix}-span-${spanEnd}`];
   if (start && end) return [lineClass("start", start), lineClass("end", end)];
   return `${prefix}-${arb(v.replace(/\s*\/\s*/g, "/"))}`;
+}
+
+/** A signed utility with a bare number when whole ("-rotate-x-45"), an arbitrary value otherwise. */
+function signedUtility(prefix: string, value: number, unit: string): string {
+  const abs = Math.round(Math.abs(value) * 1000) / 1000;
+  const cls = Number.isInteger(abs) ? `${prefix}-${abs}` : `${prefix}-${arb(`${abs}${unit}`)}`;
+  return value < 0 ? `-${cls}` : cls;
+}
+
+/**
+ * A transform as Tailwind 4's utilities (transform.ts fields), or null to keep it inline. Tailwind draws `translate`,
+ * `rotate` and `scale` as their own properties around the `transform` list (translate, rotate, scale, then
+ * rotate-x, rotate-y, rotate-z), so the classes are chosen to draw the same picture as the fixed order
+ * translateZ rotateX rotateY rotateZ flip: a 2D turn uses `rotate-*`, and with a tilt the turn moves into the list as
+ * `rotate-z-*`, with each turn mirrored by the flip it now comes after.
+ */
+export function transformClasses(css: string): string[] | null {
+  const parsed = parseTransform(css);
+  if (parsed.raw !== undefined || !parsed.transform) return null;
+  const t = parsed.transform;
+  const out: string[] = [];
+  const fx = !!t.flipX;
+  const fy = !!t.flipY;
+  if (t.depth) {
+    const depth = t.depth;
+    // On the spacing scale (4px steps) as a bare number, else in px.
+    if (Number.isInteger(depth / 4)) out.push(signedUtility("translate-z", depth / 4, ""));
+    else out.push(`${depth < 0 ? "-" : ""}translate-z-${arb(`${Math.abs(depth)}px`)}`);
+  }
+  const tilted = !!(t.rotateX || t.rotateY);
+  if (tilted) {
+    // scale comes before the list: the turns are mirrored to pass it (a flip in x mirrors y and z, one in y x and z).
+    const x = (t.rotateX ?? 0) * (fy ? -1 : 1);
+    const y = (t.rotateY ?? 0) * (fx ? -1 : 1);
+    const z = (t.rotate ?? 0) * (fx !== fy ? -1 : 1);
+    if (x) out.push(signedUtility("rotate-x", x, "deg"));
+    if (y) out.push(signedUtility("rotate-y", y, "deg"));
+    if (z) out.push(signedUtility("rotate-z", z, "deg"));
+  } else if (t.rotate) out.push(signedUtility("rotate", t.rotate, "deg"));
+  if (fx && fy) out.push("-scale-100");
+  else if (fx) out.push("-scale-x-100");
+  else if (fy) out.push("-scale-y-100");
+  return out.length ? out : null;
+}
+
+const ORIGIN_NAMES: Record<string, string> = {
+  "0% 0%": "top-left",
+  "50% 0%": "top",
+  "100% 0%": "top-right",
+  "0% 50%": "left",
+  "50% 50%": "center",
+  "100% 50%": "right",
+  "0% 100%": "bottom-left",
+  "50% 100%": "bottom",
+  "100% 100%": "bottom-right",
+};
+
+function originClass(prefix: string, value: string): string {
+  const origin = parseOrigin(value);
+  const key = origin ? `${origin[0] * 100}% ${origin[1] * 100}%` : null;
+  const name = key ? ORIGIN_NAMES[key] : undefined;
+  return name ? `${prefix}-${name}` : `${prefix}-${arb(value)}`;
+}
+
+/** Tailwind 4's named perspectives, by distance. */
+const PERSPECTIVES: Record<number, string> = {
+  100: "dramatic",
+  300: "near",
+  500: "normal",
+  800: "midrange",
+  1200: "distant",
+};
+
+function perspectiveClass(value: string): string {
+  if (value === "none") return "perspective-none";
+  const n = px(value);
+  const name = n === null ? undefined : PERSPECTIVES[n];
+  return name ? `perspective-${name}` : `perspective-${arb(value)}`;
 }
 
 /**
@@ -575,14 +654,12 @@ export function stylesToTailwind(input: Styles): TailwindResult {
   take("textShadow", (v) => (v === "none" ? "text-shadow-none" : `text-shadow-${arb(v)}`));
   take("filter", (v) => filters(v, ""));
   take("backdropFilter", (v) => filters(v, "backdrop-"));
-  take("transform", (v) => {
-    const rotate = /^rotate\((-?\d*\.?\d+)deg\)$/.exec(v.trim());
-    if (!rotate?.[1]) return null;
-    const deg = Number(rotate[1]);
-    const abs = Math.abs(deg);
-    const cls = Number.isInteger(abs) ? `rotate-${abs}` : `rotate-${arb(`${abs}deg`)}`;
-    return deg < 0 ? `-${cls}` : cls;
-  });
+  take("transform", transformClasses);
+  take("transformOrigin", (v) => originClass("origin", v));
+  take("backfaceVisibility", (v) => (v === "hidden" || v === "visible" ? `backface-${v}` : null));
+  take("perspective", perspectiveClass);
+  take("perspectiveOrigin", (v) => originClass("perspective-origin", v));
+  take("transformStyle", (v) => (v === "preserve-3d" ? "transform-3d" : v === "flat" ? "transform-flat" : null));
   take("cursor", (v) => (/^[a-z-]+$/.test(v) ? `cursor-${v}` : null));
   take("pointerEvents", (v) => (v === "none" || v === "auto" ? `pointer-events-${v}` : null));
   take("objectFit", (v) => (["contain", "cover", "fill", "none", "scale-down"].includes(v) ? `object-${v}` : null));

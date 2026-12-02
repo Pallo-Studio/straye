@@ -6,6 +6,7 @@ import { nodeRuns } from "./rich-text";
 import { runsCanvasHtml } from "./rich-text-code";
 import { shaderDraw } from "./shader";
 import { sanitizeSvg } from "./svg-sanitize";
+import { preserves3d, withTransformCss } from "./transform";
 import type { NodeData, Styles, ThemeMode } from "./types";
 import { playableClip, videoLayerStyle } from "./video";
 
@@ -16,7 +17,8 @@ import { playableClip, videoLayerStyle } from "./video";
 /** The inline style a node renders with. Top-level nodes sit at their place on the canvas. */
 export function renderStyle(node: NodeData): Styles {
   // Fills stacked above a shader or video draw on its overlay (fills.ts); the node keeps the ones under them all.
-  const own = splitsFills(node) ? mediaStack(node).below : node.styles;
+  // Its transform and camera compile in (transform.ts); a frame keeping nested layers 3D drops what would flatten it.
+  const own = withTransformCss(node, splitsFills(node) ? mediaStack(node).below : node.styles);
   const style: Styles = { boxSizing: "border-box", ...own };
   if (node.parentId === null) {
     style.position = "absolute";
@@ -39,7 +41,8 @@ export function renderStyle(node: NodeData): Styles {
   // A shader fill draws on a layer at z-index -1 (SHADER_LAYER_STYLE): isolated, the node keeps it above its own
   // background and below its children.
   // A video fill draws on the same kind of layer (video.ts).
-  if ((node.shader || node.video) && node.type !== "text") style.isolation = "isolate";
+  // Not on a frame keeping nested layers 3D: isolation would flatten them, and it draws no fills (transform.ts).
+  if ((node.shader || node.video) && node.type !== "text" && !preserves3d(node)) style.isolation = "isolate";
   if (node.hidden) style.display = "none";
   return style;
 }
@@ -170,7 +173,7 @@ function nodeMarkup(
     const body = node.text ? runsCanvasHtml(nodeRuns(node), (family) => withFallback(family, fallback)) : "​";
     return `<div ${attrs}>${body}</div>`;
   }
-  return `<div ${attrs}>${fillLayersMarkup(node, tokens)}${doc
+  return `<div ${attrs}>${preserves3d(node) ? "" : fillLayersMarkup(node, tokens)}${doc
     .childIds(id)
     .map((child) => nodeMarkup(doc, child, overrides, fallback, tokens))
     .join("")}</div>`;

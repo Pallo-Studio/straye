@@ -8,6 +8,7 @@ import { AngleIcon, CornersIcon, EyeIcon, EyeOffIcon, GapIcon, MinusIcon, Opacit
 import { useView } from "../store";
 import { EmptySection, IconAction, NumberField, Row, Section, Seg, SelectField, TextField, Toggle } from "./controls";
 import { TokenNumberField } from "./token-field";
+import { allPreserve, PRESERVE_REASON } from "./transform-section";
 import {
   common,
   paddingSides,
@@ -27,6 +28,7 @@ export function LayoutSection() {
   const first = nodes[0];
   if (!first) return null;
   const frames = nodes.every((node) => node.type === "frame");
+  const preserve = allPreserve(nodes);
   const clip = common(nodes, (node) => node.styles.overflow === "hidden" || node.styles.overflow === "clip");
   const flexChildren = nodes.every((node) => store.isLayoutParent(node.parentId));
   const absolute = common(nodes, (node) => node.styles.position === "absolute");
@@ -44,7 +46,7 @@ export function LayoutSection() {
   const x = common(position, (p) => Math.round(p.x));
   const y = common(position, (p) => Math.round(p.y));
   const inFlow = position.some((p) => !p.placed) && nodes.some((node) => store.inFlow(node.id));
-  const angle = common(nodes, (node) => rotation(node.styles.transform));
+  const angle = common(nodes, (node) => rotation(node));
 
   const setPosition = (axis: "left" | "top", value: number) => {
     store.edit((doc) => {
@@ -112,9 +114,13 @@ export function LayoutSection() {
         frames && !readOnly ? (
           <button
             type="button"
-            className={cn("text-xs leading-4 text-text-2 hover:text-text", clip && "font-semibold text-accent-text")}
+            className={cn(
+              "text-xs leading-4 text-text-2 hover:text-text disabled:pointer-events-none disabled:opacity-45",
+              clip && "font-semibold text-accent-text",
+            )}
             aria-pressed={!!clip}
-            title="Clip content (Alt C)"
+            disabled={preserve}
+            title={preserve ? PRESERVE_REASON : "Clip content (Alt C)"}
             onClick={() => set({ overflow: clip ? null : "hidden" })}
           >
             Clip content
@@ -142,7 +148,14 @@ export function LayoutSection() {
           label={<AngleIcon />}
           value={angle}
           suffix="°"
-          onChange={(v) => set({ transform: v ? `rotate(${v}deg)` : null })}
+          onChange={(v) =>
+            store.edit((doc) =>
+              doc.setTransform(
+                nodes.map((node) => node.id),
+                { rotate: v || null },
+              ),
+            )
+          }
           disabled={readOnly}
           placeholder="Mixed"
         />

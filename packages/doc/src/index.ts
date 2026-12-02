@@ -294,7 +294,6 @@ export {
   ownPaint,
   type PathStyle,
   padBox,
-  parseTransform,
   pathSvg,
   refitSvg,
   type SvgPath,
@@ -319,6 +318,8 @@ export {
   type TextStyle,
   textStyle,
 } from "./text-outline";
+// 3D transforms and frame cameras as fields (transform.ts).
+export * from "./transform";
 export {
   BOOLEAN_OPS,
   type BooleanGroup,

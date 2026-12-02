@@ -1,6 +1,7 @@
 import { inheritInteractions, qualifyInteractions } from "./prototype-model";
 import { normalizeRuns, retextRuns, richRuns, runsText, type TextRun } from "./rich-text";
 import type { ShaderFill } from "./shader";
+import { mergeScene, mergeTransform } from "./transform";
 import type { InstanceData, LibraryCopy, NodeData, Override, Styles } from "./types";
 import type { VideoFill } from "./video";
 
@@ -32,10 +33,13 @@ const byIndex = (a: NodeData, b: NodeData) =>
 /** Joins the segments of a virtual id and of an override key. */
 export const PATH_SEP = ";";
 /** Separates a layer's key from the property in the flat Y.Map that stores overrides ("<key>|text"). */
-const FIELD_SEP = "|";
+export const FIELD_SEP = "|";
 const STYLE_FIELD = "s.";
 /** Semantics overrides (semantics.ts) are stored one field per key too: "<key>|h.href". */
 const SEMANTIC_FIELD = "h.";
+/** Transform and camera overrides (transform.ts), one field per key: "<key>|t.rotateX", "<key>|3.perspective". */
+export const TRANSFORM_FIELD = "t.";
+export const SCENE_FIELD = "3.";
 
 export function isVirtualId(id: string): boolean {
   return id.includes(PATH_SEP);
@@ -245,6 +249,13 @@ function applyOverride(node: NodeData, override: Override | undefined) {
   if (override.video === false) delete node.video;
   else if (override.video && node.type !== "text") node.video = override.video;
   if (override.semantics) node.semantics = { ...node.semantics, ...override.semantics };
+  if (override.transform) setOrDelete(node, "transform", mergeTransform(node.transform, override.transform));
+  if (override.scene3d) setOrDelete(node, "scene3d", mergeScene(node.scene3d, override.scene3d));
+}
+
+function setOrDelete<K extends "transform" | "scene3d">(node: NodeData, key: K, value: NodeData[K] | undefined) {
+  if (value) node[key] = value;
+  else delete node[key];
 }
 
 /** The video an instance's root draws: its own, none when it took the main's off, else the main's. */
@@ -306,6 +317,9 @@ export function expandInstance(source: ComponentSource, raw: NodeData): Expansio
   // The instance's HTML is its main's, with what the instance set over it.
   const semantics = { ...main.node.semantics, ...raw.semantics };
   if (Object.keys(semantics).length) out.root.semantics = semantics;
+  // Its transform and camera are its main's, with the fields the instance set over them.
+  setOrDelete(out.root, "transform", mergeTransform(main.node.transform, raw.transform));
+  setOrDelete(out.root, "scene3d", mergeScene(main.node.scene3d, raw.scene3d));
   const interactions = inheritInteractions(
     raw.interactions,
     qualifyInteractions(main.node.interactions, main.scope.library),
@@ -410,6 +424,8 @@ class Walker {
     if (child.video) node.video = child.video;
     if (child.icon) node.icon = child.icon;
     if (child.semantics) node.semantics = { ...child.semantics };
+    if (child.transform) node.transform = { ...child.transform };
+    if (child.scene3d) node.scene3d = { ...child.scene3d };
     for (let i = levels.length - 1; i >= 0; i--) applyOverride(node, levels[i]?.overrides[keys[i] as string]);
     if (levels.some((level, i) => level.overrides[keys[i] as string])) this.out.overridden.add(vid);
     this.out.nodes.set(vid, node);
@@ -445,6 +461,8 @@ class Walker {
     );
     if (interactions) node.interactions = interactions;
     if (nested.node.semantics) node.semantics = { ...nested.node.semantics, ...node.semantics };
+    if (nested.node.transform) setOrDelete(node, "transform", mergeTransform(nested.node.transform, node.transform));
+    if (nested.node.scene3d) setOrDelete(node, "scene3d", mergeScene(nested.node.scene3d, node.scene3d));
     // Its main's shader shows unless the nested instance or an instance further out set or removed one.
     const shaderSet = levels.some((level, i) => level.overrides[keys[i] as string]?.shader !== undefined);
     if (!shaderSet && child.shader === undefined) {
@@ -546,7 +564,7 @@ export function styleField(prop: string): string {
 }
 
 /** One stored override value: a style or text field, hidden, or a shader fill (false removes the main's). */
-export type OverrideValue = string | number | boolean | ShaderFill | VideoFill | TextRun[];
+export type OverrideValue = string | number | boolean | ShaderFill | VideoFill | TextRun[] | [number, number];
 
 export function flattenOverrides(overrides: Record<string, Override>): Record<string, OverrideValue> {
   const out: Record<string, OverrideValue> = {};
@@ -559,6 +577,10 @@ export function flattenOverrides(overrides: Record<string, Override>): Record<st
     }
     for (const [field, value] of Object.entries(override.semantics ?? {}))
       if (value !== undefined) out[overrideFieldKey(key, `${SEMANTIC_FIELD}${field}`)] = value;
+    for (const [field, value] of Object.entries(override.transform ?? {}))
+      if (value !== undefined) out[overrideFieldKey(key, `${TRANSFORM_FIELD}${field}`)] = value;
+    for (const [field, value] of Object.entries(override.scene3d ?? {}))
+      if (value !== undefined) out[overrideFieldKey(key, `${SCENE_FIELD}${field}`)] = value;
   }
   return out;
 }
@@ -586,7 +608,15 @@ export function readOverrides(entries: Iterable<[string, unknown]>): Record<stri
     else if (field === "video" && (value === false || isVideoValue(value))) override.video = value;
     else if (field.startsWith(SEMANTIC_FIELD) && ["string", "number", "boolean"].includes(typeof value))
       override.semantics = { ...override.semantics, [field.slice(SEMANTIC_FIELD.length)]: value };
-    else continue;
+    else if (field.startsWith(TRANSFORM_FIELD)) {
+      const merged = mergeTransform(override.transform, { [field.slice(TRANSFORM_FIELD.length)]: value });
+      if (!merged || Object.keys(merged).length === Object.keys(override.transform ?? {}).length) continue;
+      override.transform = merged;
+    } else if (field.startsWith(SCENE_FIELD)) {
+      const merged = mergeScene(override.scene3d, { [field.slice(SCENE_FIELD.length)]: value });
+      if (!merged || Object.keys(merged).length === Object.keys(override.scene3d ?? {}).length) continue;
+      override.scene3d = merged;
+    } else continue;
     out[key] = override;
   }
   return out;
@@ -605,6 +635,8 @@ export function overriddenFields(override: Override | undefined): string[] {
     if (override[field] !== undefined) out.push(field);
   for (const prop of Object.keys(override.styles ?? {})) out.push(`styles.${prop}`);
   for (const field of Object.keys(override.semantics ?? {})) out.push(`semantics.${field}`);
+  for (const field of Object.keys(override.transform ?? {})) out.push(`transform.${field}`);
+  for (const field of Object.keys(override.scene3d ?? {})) out.push(`scene3d.${field}`);
   return out;
 }
 

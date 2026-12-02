@@ -154,6 +154,9 @@ const OBJECT_KEYS = [
   // A layer's HTML (semantics.ts) and a page's SEO (seo.ts).
   "semantics",
   "seo",
+  // A layer's transform and a frame's camera (transform.ts).
+  "transform",
+  "scene3d",
 ] as const;
 
 const tokenValue = (token: Token) => ({

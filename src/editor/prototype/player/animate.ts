@@ -1,4 +1,12 @@
-import { type Direction, EASINGS, type Transition, type TransitionType } from "@straye/doc";
+import {
+  type Direction,
+  EASINGS,
+  readTransform,
+  type Transition,
+  type TransitionType,
+  transformFunctions,
+  tweenFunctions,
+} from "@straye/doc";
 import type { EditorStore } from "../../store";
 import type { LayerSnapshot } from "./engine";
 import { planSmartAnimate } from "./smart-plan";
@@ -7,7 +15,10 @@ import { planSmartAnimate } from "./smart-plan";
 // Screen transitions move or fade whole screens; smart animate tweens layers that share a name path between the
 // two states (Figma's rule), from where and how they were to where and how they are now (smart-plan.ts).
 
-/** Styles smart animate tweens besides position and size. */
+/**
+ * Styles smart animate tweens besides position and size. The transform is read from the layer's fields rather than
+ * the computed matrix (tweenFunctions), so it tweens field by field: a card flip turns, never spins.
+ */
 const TWEENED = ["opacity", "backgroundColor", "color", "borderRadius", "boxShadow"] as const;
 
 /**
@@ -33,12 +44,20 @@ export function snapshotLayers(store: EditorStore, scope: HTMLElement, scale: nu
     const computed = getComputedStyle(element);
     const style: Record<string, string> = {};
     for (const key of TWEENED) style[key] = computed[key];
+    const node = store.node((element as HTMLElement).dataset?.nodeId ?? "");
+    const own = node ? readTransform(node) : {};
+    if (node) style.transform = tweenFunctions(own);
+    // A turned or tilted layer's bounds change with the turn: its box is its layout size about the bounds' centre,
+    // so a turn tweens as a turn and never also as a resize.
+    const turned = !!transformFunctions(own) && element instanceof HTMLElement;
+    const width = turned ? (element as HTMLElement).offsetWidth : box.width / scale;
+    const height = turned ? (element as HTMLElement).offsetHeight : box.height / scale;
     out.set(path, {
       rect: {
-        x: (box.left - origin.left) / scale,
-        y: (box.top - origin.top) / scale,
-        width: box.width / scale,
-        height: box.height / scale,
+        x: (box.left + box.width / 2 - origin.left) / scale - width / 2,
+        y: (box.top + box.height / 2 - origin.top) / scale - height / 2,
+        width,
+        height,
       },
       style,
       clone: clone as HTMLElement,
@@ -124,9 +143,21 @@ export function smartAnimate(
       if (!element) continue;
       const first: Keyframe = { ...step.from };
       const last: Keyframe = { ...step.to };
+      // The layer's own transform turns about its origin. Its fields tween as functions (TWEENED).
+      const node = store.node(element.dataset.nodeId ?? "");
+      const own = node ? readTransform(node) : {};
+      const [ox, oy] = own.origin ?? [0.5, 0.5];
       if (step.translate || step.scale) {
-        // Scaled from its top left corner, held only while the tween runs.
+        // Scaled from its top left corner, held only while the tween runs. Its own transform keeps its origin by
+        // moving there and back around it, so a turned layer doesn't swing about its corner.
         first.transformOrigin = last.transformOrigin = "0 0";
+        if (first.transform || transformFunctions(own)) {
+          const x = element.offsetWidth * ox;
+          const y = element.offsetHeight * oy;
+          const about = (functions: string) => `translate(${x}px, ${y}px) ${functions} translate(${-x}px, ${-y}px)`;
+          first.transform = about(String(first.transform ?? tweenFunctions(own)));
+          last.transform = about(String(last.transform ?? tweenFunctions(own)));
+        }
         first.translate = step.translate ? `${step.translate[0]}px ${step.translate[1]}px` : "0px 0px";
         last.translate = "0px 0px";
         if (step.scale) {

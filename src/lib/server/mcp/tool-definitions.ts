@@ -1047,7 +1047,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "update_styles",
     description:
-      'Change CSS on existing nodes without rewriting them; several updates in one call, each applying a style object to a list of nodes. Design tokens work as CSS variables.\n- On an artboard, top and left move it on the canvas.\n- Styles that would have no effect where the node sits are not applied; their keys come back in ignoredStyles.\n- shader: a shader fill painted behind a frame\'s content, given as JSON, e.g. {"shader":"mesh-gradient","params":{"colors":["var(--color-primary)","#fff"],"speed":1}}, with params named as the @paper-design/shaders-react components take them. "" removes it. Add "overVideo":true to paint it on top of the node\'s video fill, as an overlay. In write_html, put the same JSON in a data-shader attribute.\n- video: a video fill painted behind a frame\'s or rectangle\'s content and above its other fills, given as JSON, e.g. {"src":"https://example.com/clip.mp4","poster":"https://example.com/still.jpg","fit":"cover","loop":true,"muted":true,"autoplay":true,"speed":1,"start":0}. src is an https URL (uploaded clips have one too). Screenshots and exports show the poster frame. "" removes it. In write_html, put the same JSON in a data-video attribute.',
+      'Change CSS on existing nodes without rewriting them; several updates in one call, each applying a style object to a list of nodes. Design tokens work as CSS variables.\n- On an artboard, top and left move it on the canvas.\n- Styles that would have no effect where the node sits are not applied; their keys come back in ignoredStyles.\n- shader: a shader fill painted behind a frame\'s content, given as JSON, e.g. {"shader":"mesh-gradient","params":{"colors":["var(--color-primary)","#fff"],"speed":1}}, with params named as the @paper-design/shaders-react components take them. "" removes it. Add "overVideo":true to paint it on top of the node\'s video fill, as an overlay. In write_html, put the same JSON in a data-shader attribute.\n- video: a video fill painted behind a frame\'s or rectangle\'s content and above its other fills, given as JSON, e.g. {"src":"https://example.com/clip.mp4","poster":"https://example.com/still.jpg","fit":"cover","loop":true,"muted":true,"autoplay":true,"speed":1,"start":0}. src is an https URL (uploaded clips have one too). Screenshots and exports show the poster frame. "" removes it. In write_html, put the same JSON in a data-video attribute.\n- transform: CSS ("rotateY(30deg) translateZ(40px)") or the 3D fields as JSON ({"rotateX":20,"rotateY":-30,"depth":40}). CSS replaces the layer\'s turns, depth and flips; JSON merges, null resetting a field. Fields: rotate (Z, degrees), rotateX, rotateY, depth (px, toward the camera), origin ([x, y] as 0 to 1 of the box), backface ("visible" or "hidden"), flipX, flipY. CSS the fields can\'t say (a skew, a translate) stays as raw CSS. transformOrigin and backfaceVisibility as CSS land in the same fields.\n- scene3d: a frame\'s camera as JSON, {"perspective":800,"perspectiveOrigin":[0.5,0.5],"mode":"preserve"}. perspective in px (absent: none); mode "preserve" keeps nested layers in one 3D space (Keep nested 3D), and then the frame\'s opacity, blend, filters, clipping, fills, strokes, shadows and shader or video fill are not drawn. "" removes it. perspective, perspectiveOrigin and transformStyle as CSS land in the same fields.',
     inputSchema: {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
@@ -1094,6 +1094,64 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         },
       },
       required: ["updates", "fileId"],
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: true,
+    },
+  },
+  {
+    name: "set_transform_3d",
+    description:
+      'Turn, tilt and stack layers in 3D, and give frames a camera, in one call (Figma\'s 3D transform and perspective). The same fields update_styles takes as transform and scene3d JSON.\n- transform: rotate (Z, the 2D turn), rotateX (tilt forward and back), rotateY (turn left and right), all in degrees; depth in px (translateZ, toward the camera); origin [x, y] as 0 to 1 of the box (default [0.5, 0.5]); backface "visible" or "hidden"; flipX and flipY. Fields merge; null resets one.\n- relative: true adds rotate, rotateX, rotateY and depth to what each layer has (nudge), instead of setting them.\n- scene3d (frames only): perspective in px (null: none), perspectiveOrigin [x, y], mode "flat" or "preserve". A tilt only looks 3D under a frame with a perspective; mode "preserve" keeps the frame\'s nested layers in one 3D space (a cube from six faces), and then the frame draws no opacity, blend, filters, clipping, fills, strokes, shadows or shader and video fills.\n- A card flip: two faces stacked in a preserve frame, the back one rotateY 180, both backface "hidden"; turning the frame rotateY 180 shows the back.\n- Answers with each node\'s fields after the change. get_node_info reports them too.',
+    inputSchema: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      properties: {
+        nodeIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "The layers to change.",
+        },
+        transform: {
+          type: "object",
+          properties: {
+            rotate: { type: ["number", "null"] },
+            rotateX: { type: ["number", "null"] },
+            rotateY: { type: ["number", "null"] },
+            depth: { type: ["number", "null"] },
+            origin: {
+              anyOf: [{ type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, { type: "null" }],
+            },
+            backface: { anyOf: [{ type: "string", enum: ["visible", "hidden"] }, { type: "null" }] },
+            flipX: { type: ["boolean", "null"] },
+            flipY: { type: ["boolean", "null"] },
+          },
+          additionalProperties: false,
+          description: "Transform fields to set; null resets one.",
+        },
+        scene3d: {
+          type: "object",
+          properties: {
+            perspective: { type: ["number", "null"] },
+            perspectiveOrigin: {
+              anyOf: [{ type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, { type: "null" }],
+            },
+            mode: { anyOf: [{ type: "string", enum: ["flat", "preserve"] }, { type: "null" }] },
+          },
+          additionalProperties: false,
+          description: "Frames only: the camera for the layers inside; null resets a field.",
+        },
+        relative: {
+          type: "boolean",
+          description: "Add the rotations and depth to what each layer has, instead of setting them.",
+        },
+        fileId: {
+          type: "string",
+          description: "Which file to act on (its ID, as list_files or open_file give it).",
+        },
+      },
+      required: ["nodeIds", "fileId"],
       additionalProperties: false,
     },
     annotations: {

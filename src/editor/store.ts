@@ -487,6 +487,13 @@ export class EditorStore {
     if (this.source) {
       this.unsubscribeSource = this.source.subscribe(this.onSource);
       this.onSource();
+      // The editor is made once its room is ready, so the open page's doc is usually taken in the constructor and
+      // onSource finds nothing new to show: the page is open, and moved into the fields here. After the current task's
+      // work, since the constructor attaches while React renders the editor, and the write would update other
+      // components in the middle of that render.
+      queueMicrotask(() => {
+        if (this.attached) this.migrateTransforms(this.view.pageId);
+      });
     }
     this.queueEmit();
   }
@@ -652,8 +659,26 @@ export class EditorStore {
       }
     }
     if (this.view.pageLoading !== !ydoc) this.view = { ...this.view, pageLoading: !ydoc };
-    if (ydoc) this.catchUpRenames();
+    if (ydoc) {
+      this.catchUpRenames();
+      this.migrateTransforms(pageId);
+    }
     this.queueEmit();
+  }
+
+  /** Pages whose transform CSS was moved into the fields this session. */
+  private readonly migratedPages = new Set<Y.Doc>();
+
+  /**
+   * Moves the open page's transform strings into the fields (@straye/doc transform.ts) once it has loaded, in an
+   * origin nobody undoes, so it syncs like any edit and every client and the MCP read the same fields.
+   */
+  private migrateTransforms(pageId: string) {
+    if (this.view.readOnly || this.view.pageLoading) return;
+    const writer = this.pageDocs.get(pageId)?.writer;
+    if (!writer || writer.ydoc !== this.currentYdoc || this.migratedPages.has(writer.ydoc)) return;
+    this.migratedPages.add(writer.ydoc);
+    writer.migrateTransforms();
   }
 
   /** The source connected, loaded or let go of pages. */
@@ -801,6 +826,8 @@ export class EditorStore {
     this.view = { ...this.view, ...next };
     this.viewMoved(before, this.view);
     this.emit();
+    // Someone made an editor while the page was open (their role changed, or the window grew past a phone's).
+    if (before.readOnly && !this.view.readOnly) this.migrateTransforms(this.view.pageId);
   }
 
   /**
@@ -1271,15 +1298,20 @@ export class EditorStore {
     return this.resolveBox(id)?.box ?? null;
   }
 
+  /** A node's box when it is kept or the model gives it, without reading the DOM: null when only the DOM can tell. */
+  knownRect(id: string): Rect | null {
+    return this.resolveBox(id, false)?.box ?? null;
+  }
+
   /** A box, and whether it came from the model alone (so it can be kept before the DOM has caught up). */
-  private resolveBox(id: string): { box: Rect; pure: boolean } | null {
+  private resolveBox(id: string, measure = true): { box: Rect; pure: boolean } | null {
     const kept = this.layout.get(id);
     if (kept) return { box: kept, pure: true };
     const node = this.nodes.get(id);
     if (node && !this.view.widthPreview && this.view.editingText !== id) {
       let pure = true;
       const box = modelBox(node, this.layoutLookup, (parentId) => {
-        const parent = this.resolveBox(parentId);
+        const parent = this.resolveBox(parentId, measure);
         if (parent && !parent.pure) pure = false;
         return parent?.box ?? null;
       });
@@ -1288,6 +1320,7 @@ export class EditorStore {
         return { box, pure };
       }
     }
+    if (!measure) return null;
     const measured = this.measure(id);
     if (!measured) return null;
     // Text being typed into changes size with every key, before the doc hears of it.

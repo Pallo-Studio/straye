@@ -18,6 +18,7 @@ import {
   svgViewBox,
   viewBoxFit,
 } from "./svg-markup";
+import { nodeStyles } from "./transform";
 import { BOOLEAN_OPS, type BooleanGroup, type BooleanOp, type NodeData, type StyleInput, type Styles } from "./types";
 
 // Boolean operations: union, subtract, intersect and exclude on any mix of rectangles, ellipses (rounded
@@ -356,7 +357,7 @@ export function nodeOutline(doc: CanvasDoc, node: NodeData, place?: Box): Outlin
   if (!local) return null;
   const left = place ? place.x : (px(node.styles.left) ?? 0);
   const top = place ? place.y : (px(node.styles.top) ?? 0);
-  const matrix = multiply({ ...IDENTITY, e: left, f: top }, cssTransform(node.styles, size.width, size.height));
+  const matrix = multiply({ ...IDENTITY, e: left, f: top }, cssTransform(nodeStyles(node), size.width, size.height));
   return { paths: transformPaths(local.paths, matrix), fillRule: local.fillRule };
 }
 
@@ -401,7 +402,8 @@ function inputKey(doc: CanvasDoc, op: BooleanOp, children: NodeData[]): string {
   const parts: string[] = [KEY_VERSION, op];
   for (const child of children) {
     parts.push(child.id, child.type, child.hidden ? "h" : "");
-    for (const prop of GEOMETRY) parts.push(resolveVars(child.styles[prop] ?? "", tokens));
+    const drawn = nodeStyles(child);
+    for (const prop of GEOMETRY) parts.push(resolveVars(drawn[prop] ?? "", tokens));
     parts.push(child.svg ?? "");
   }
   return hash(parts.join("\u0001"));
@@ -417,7 +419,7 @@ function booleanIds(doc: CanvasDoc): string[] {
 
 /** The node's linear transform (rotation, scale, skew) without its translation, to turn offsets with it. */
 function linearPart(node: NodeData, width: number, height: number): Matrix {
-  return { ...cssTransform(node.styles, width, height), e: 0, f: 0 };
+  return { ...cssTransform(nodeStyles(node), width, height), e: 0, f: 0 };
 }
 
 /**
@@ -619,7 +621,7 @@ function placeOf(node: NodeData): Box | null {
 
 /** A layer's own box (0,0 at its top left, before its transform) to its parent's content space. */
 function nodeMap(node: NodeData, box: Box): Matrix {
-  return multiply({ ...IDENTITY, e: box.x, f: box.y }, cssTransform(node.styles, box.width, box.height));
+  return multiply({ ...IDENTITY, e: box.x, f: box.y }, cssTransform(nodeStyles(node), box.width, box.height));
 }
 
 /** A length out of a border shorthand ("2px solid red"), or a width longhand. */
@@ -1019,8 +1021,9 @@ export function replaceWithPaths(
     .join("");
   markup = markup.replace(/<path\b[^>]*\/>/, elements);
   const styles: StyleInput = { width: box.width, height: box.height };
+  const drawn = nodeStyles(node);
   for (const prop of ["transform", "transformOrigin", "opacity", "mixBlendMode", "filter", "position"]) {
-    if (node.styles[prop]) styles[prop] = node.styles[prop];
+    if (drawn[prop]) styles[prop] = drawn[prop];
   }
   // A layer a flex parent lays out stays in the flow, at its new size.
   if (isPlaced(node))

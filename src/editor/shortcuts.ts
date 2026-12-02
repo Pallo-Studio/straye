@@ -119,6 +119,16 @@ export const HOTKEYS: HotkeyGroup[] = [
     ],
   },
   {
+    title: "3D",
+    keys: [
+      ["Orbit a layer in 3D", "Alt drag a rotate handle"],
+      ["Turn about X or Y", "Drag a gizmo ring"],
+      ["Snap turns to 15°", "Shift while turning"],
+      ["Move the origin", "Drag the gizmo crosshair"],
+      ["Snap the origin to edges", "Shift while dragging it"],
+    ],
+  },
+  {
     title: "Edit",
     keys: [
       ["Undo", "Ctrl Z"],

@@ -183,7 +183,7 @@ Everything people upload and every email goes through Convex.
 
 ## MCP server
 
-`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below): 54 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
+`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below), and set_transform_3d (3D transforms below): 55 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
 
 ```sh
 # Sign in with your Straye account (then /mcp, Authenticate, in Claude Code)
@@ -584,3 +584,30 @@ Layers say what they are in HTML, pages carry their head, and an audit checks bo
   null clears a field), and `audit_page` (findings with severity, hint and nodeId; `minSeverity`). `get_jsx` takes
   `metadata: "next" | "tanstack"` to return a page module with the head.
 - No new env vars, tables or dependencies.
+
+## 3D transforms
+
+Layers turn, tilt and stack in 3D, and frames hold a camera, as in Figma's 3D transform and perspective
+(`packages/doc` `transform.ts`; editor in `panels/transform-section.tsx`, `tools/orbit-gizmo.tsx` and
+`canvas/geometry.ts`).
+
+- Model: a layer's `transform` (rotate, rotateX, rotateY in degrees, depth in px, origin as 0 to 1 of the box,
+  backface, flipX, flipY) and a frame's `scene3d` (perspective in px, perspective origin, mode flat or preserve). Both
+  compile to CSS in one fixed order, `translateZ rotateX rotateY rotate scale(flip)`; perspective is never inlined.
+  Transform CSS written anywhere (update_styles, write_html, paste, Figma) is parsed into the fields, flips moved to
+  the end so the picture stays the same; what the fields can't say (a skew, a translate, a matrix) stays raw CSS in
+  front. Opening a page moves old `rotate()` strings into the fields once, in an origin nobody undoes. Inside an
+  instance each field is an override of its own (`<key>|t.<field>`, `<key>|3.<field>`).
+- Keep nested 3D (mode preserve) drops what would flatten the space, on the canvas and in every export alike:
+  opacity, blend, filters, clipping, fills, strokes, shadows and shader and video fills. The inspector disables or
+  hides those sections with the reason as a tooltip.
+- Canvas: outlines and handles follow the projected corners (each element's matrix up to its artboard, with the
+  parents' perspective and flattening); layers with no 3D above them keep the plain 2D path. A 3D layer shows an
+  orbit gizmo (X and Y rings, an origin crosshair); Alt dragging a rotate handle orbits; Shift snaps to 15°.
+- Code and export: Tailwind writes `rotate-x-*`, `rotate-y-*`, `rotate-z-*`, `translate-z-*`, `perspective-*`,
+  `perspective-origin-*`, `transform-3d`, `backface-hidden` and `origin-*`, mirroring turns past a flip so the
+  classes draw what the CSS does. SVG and PDF export draw a subtree with real 3D as a high-DPI picture inside the
+  vector file; flat turns stay vector. Smart animate tweens the fields function by function, so a flip turns rather
+  than spins.
+- MCP: `set_transform_3d` (fields, relative or absolute, and scene3d), `update_styles` with `transform` (CSS or JSON
+  fields) and `scene3d` (JSON), and `get_node_info` and `get_computed_styles` report the fields.

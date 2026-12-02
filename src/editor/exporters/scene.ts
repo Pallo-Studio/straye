@@ -244,3 +244,24 @@ export function cssColor(color: RGBA): string {
     .join("");
   return `#${hex.toUpperCase()}`;
 }
+
+const EPS = 1e-9;
+
+/**
+ * What a computed transform does beyond the plane, or null for a 2D one (matrix(), or a matrix3d that only says a
+ * 2D matrix). `depth`: it moves points off the plane (a tilt, a depth), which only shows under a camera or in a
+ * shared 3D space. `projective`: it carries a perspective of its own, so even flattened it is no affine matrix and
+ * no vector format can draw it. `back`: it shows the layer's back face (its normal points away).
+ */
+export function matrixDepth(value: string): { depth: boolean; projective: boolean; back: boolean } | null {
+  const three = /^matrix3d\(([^)]*)\)$/.exec(value.trim());
+  if (!three?.[1]) return null;
+  const n = three[1].split(",").map(Number);
+  if (n.length !== 16 || !n.every(Number.isFinite)) return null;
+  const off = (i: number, target = 0) => Math.abs((n[i] as number) - target) > EPS;
+  // Column-major: m13 m14 are 2 3, m23 m24 are 6 7, m31 m32 m33 m34 are 8 to 11, m43 m44 are 14 15.
+  const projective = off(3) || off(7) || off(15, 1);
+  const depth = projective || off(2) || off(6) || off(8) || off(9) || off(10, 1) || off(11) || off(14);
+  if (!depth) return null;
+  return { depth, projective, back: (n[10] as number) < 0 };
+}

@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import { EditorStore } from "../store";
-import { planBoards } from "./board-plan";
-import { paintedExtent } from "./paints-outside";
+import { EditorStore, type Rect } from "../store";
+import { type BoardPlan, planBoards } from "./board-plan";
+import { paintedExtent, planExtent } from "./paints-outside";
 
 const BOARD = { left: "3000px", top: "0px", width: "1440px", height: "900px" };
 
@@ -138,5 +138,109 @@ describe("when where an artboard paints is read again", () => {
     expect(store.layout.geometry).toBe(before + 1);
     store.set((view) => ({ layoutTick: view.layoutTick + 1 }));
     expect(store.layout.geometry).toBe(before + 2);
+  });
+});
+
+describe("an artboard only the DOM can place, while the DOM lags the camera", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * The phone case: an artboard off to the side holding a turned layer, whose box only the DOM gives, and a canvas
+   * whose DOM hasn't caught up with the camera yet. Mounting it puts fake elements in the store, at its true boxes.
+   */
+  function offscreenTurned() {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    const store = new EditorStore(new Y.Doc(), { readOnly: false });
+    const pageId = store.doc.ensurePage();
+    const [id] = store.doc.insertSpecs(
+      [
+        {
+          type: "frame",
+          name: "Main",
+          styles: { left: "900px", top: "0px", width: "180px", height: "90px" },
+          children: [
+            {
+              type: "rectangle",
+              name: "Turned",
+              styles: { position: "absolute", left: "20px", top: "20px", width: "60px", height: "30px" },
+            },
+          ],
+        },
+      ],
+      { parentId: null, pageId },
+    ) as [string];
+    const [turned] = store.childIds(id) as [string];
+    store.doc.setTransform([turned], { rotate: 10 });
+    const element = (box: Rect) =>
+      ({
+        isConnected: true,
+        offsetParent: {},
+        getBoundingClientRect: () => ({ left: box.x, top: box.y, ...box }),
+      }) as unknown as HTMLElement;
+    store.viewport = element({ x: 0, y: 0, width: 390, height: 844 });
+    const mount = (mounted: boolean) => {
+      if (!mounted) return store.elements.clear();
+      store.elements.set(id, element({ x: 900, y: 0, width: 180, height: 90 }));
+      store.elements.set(turned, element({ x: 916, y: 13, width: 68, height: 44 }));
+    };
+    const runFrame = () => {
+      for (const callback of frames.splice(0)) callback(0);
+    };
+    // A camera move: the DOM shows the old camera until the next frame.
+    while (frames.length) runFrame();
+    store.layout.domStale();
+    return { store, id, mount, runFrame };
+  }
+
+  /** The plan read again after each render, as useSyncExternalStore does within one task, mounting what it says. */
+  function renders(store: EditorStore, id: string, mount: (mounted: boolean) => void, extent: typeof planExtent) {
+    let wakes = 0;
+    const wake = () => wakes++;
+    let previous: BoardPlan | null = null;
+    const live: boolean[] = [];
+    for (let render = 0; render < 6; render++) {
+      const plan = planBoards({
+        ids: [id],
+        camera: { x: 0, y: 0, zoom: 1 },
+        viewport: { width: 390, height: 844 },
+        boxOf: (board) => extent(store, board, wake)?.box ?? null,
+        active: new Set(),
+        pictureOf: () => undefined,
+        still: () => false,
+        previous,
+      });
+      previous = plan;
+      live.push(plan.live.has(id));
+      mount(plan.live.has(id));
+    }
+    return { live, wakes: () => wakes };
+  }
+
+  it("keeps it mounted until the DOM has caught up, instead of mounting and unmounting it every render", () => {
+    const { store, id, mount, runFrame } = offscreenTurned();
+    // What the plan did before: a box read from the stale DOM, which isn't kept, decided the next render.
+    const before = renders(store, id, mount, (s, board) => paintedExtent(s, board));
+    expect(before.live).toEqual([true, false, true, false, true, false]);
+    mount(false);
+    const after = renders(store, id, mount, planExtent);
+    expect(after.live).toEqual([true, true, true, true, true, true]);
+    // The plan is read again once, on the frame the DOM catches up in.
+    expect(after.wakes()).toBe(0);
+    runFrame();
+    expect(after.wakes()).toBe(1);
+  });
+
+  it("measures it once the DOM has caught up, keeps that box, and culls it for good", () => {
+    const { store, id, mount, runFrame } = offscreenTurned();
+    renders(store, id, mount, planExtent);
+    runFrame();
+    expect(store.layout.fresh(id)).toBe(true);
+    const settled = renders(store, id, mount, planExtent);
+    // Measured while mounted, then culled; the box it was culled on is kept, so it stays culled once unmounted.
+    expect(settled.live).toEqual([false, false, false, false, false, false]);
+    expect(planExtent(store, id, () => {})?.box).toEqual({ x: 900, y: 0, width: 180, height: 90 });
   });
 });

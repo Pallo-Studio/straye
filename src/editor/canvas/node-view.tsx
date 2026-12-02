@@ -4,7 +4,9 @@ import {
   hasBlocks,
   mediaStack,
   type NodeData,
+  needsProjection,
   nodeRuns,
+  preserves3d,
   px,
   sanitizeSvg,
   shaderOverlayStyle,
@@ -18,6 +20,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
 } from "react";
@@ -27,7 +30,7 @@ import { contains, type EditorStore, useChildIds, useEditor, useNode, useViewFie
 import { VideoLayer } from "../video-fill/layer";
 import { BoardPictures } from "./bitmaps";
 import { BITMAP_BELOW_ZOOM, type BoardPlan, planBoards } from "./board-plan";
-import { type PaintedExtent, paintedExtent } from "./paints-outside";
+import { type PaintedExtent, planExtent } from "./paints-outside";
 import { TextEditor } from "./text-editor";
 
 // Nodes render as real DOM: a div per frame, rectangle and text, the SVG's own markup for SVG nodes, each with its
@@ -43,7 +46,9 @@ function renderStyle(node: NodeData): CSSProperties {
     const overflow = node.styles.overflow;
     const width = px(node.styles.width);
     const height = px(node.styles.height);
-    if ((overflow === "hidden" || overflow === "clip") && width !== null && height !== null) {
+    // A frame keeping its layers 3D never clips (transform.ts), so it never skips them either. A clipped artboard
+    // with a camera still clips what comes toward it, so a layer with a large depth can't be culled while visible.
+    if ((overflow === "hidden" || overflow === "clip") && !preserves3d(node) && width !== null && height !== null) {
       style.contentVisibility = "auto";
       style.containIntrinsicSize = `${width}px ${height}px`;
     }
@@ -116,7 +121,7 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
 
   return (
     <div ref={register} data-node-id={id} style={style}>
-      {(node.shader || node.video) && <FillLayers node={node} />}
+      {(node.shader || node.video) && !preserves3d(node) && <FillLayers node={node} />}
       {childIds.map((child) => (
         <NodeView key={child} id={child} />
       ))}
@@ -320,6 +325,8 @@ function useBoardPlan(ids: string[]): BoardPlan {
   const previous = useRef<BoardPlan | null>(null);
   const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
   const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent }>());
+  // Reads the plan again once the DOM has caught up, for artboards held back on a box it couldn't give yet.
+  const wake = useMemo(() => () => store.mountsChanged(), [store]);
   const subscribe = useCallback(
     (listener: () => void) => {
       const offs = [
@@ -379,9 +386,11 @@ function useBoardPlan(ids: string[]): BoardPlan {
         const box = store.rect(id);
         return known ? known.extent : box && { box, spills: false };
       }
-      const extent = paintedExtent(store, id);
-      // Not kept while unknown (it is mounted to be measured) or read from a DOM that hasn't caught up yet.
-      if (extent && store.layout.fresh(id)) extentCache.current.set(id, { version, extent });
+      const fresh = store.layout.fresh(id);
+      // Only boxes the store holds while the DOM lags the doc or the camera (paints-outside.ts planExtent).
+      const extent = planExtent(store, id, wake);
+      // Not kept while unknown (it is mounted to be measured) or until the DOM has caught up.
+      if (extent && fresh) extentCache.current.set(id, { version, extent });
       return extent;
     };
     const plan = planBoards({
@@ -418,12 +427,15 @@ function useBoardPlan(ids: string[]): BoardPlan {
   return plan;
 }
 
-/** Whether an artboard holds a shader or video fill, which moves and so is never drawn as a picture. */
+/**
+ * Whether an artboard holds a shader or video fill, which moves, or a layer drawn in 3D (or through transform CSS the
+ * fields can't say), which a picture flattens: never drawn as a picture.
+ */
 function hasMedia(store: EditorStore, id: string): boolean {
   const stack = [id];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const node = store.node(next);
-    if (node?.shader || node?.video) return true;
+    if (node?.shader || node?.video || needsProjection(node)) return true;
     for (const child of store.childIds(next)) stack.push(child);
   }
   return false;

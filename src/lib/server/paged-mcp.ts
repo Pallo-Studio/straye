@@ -197,6 +197,7 @@ const SPLIT: Record<string, (args: Record<string, unknown>, keep: Keep) => Recor
   ...Object.fromEntries(
     [
       "get_computed_styles",
+      "set_transform_3d",
       "delete_nodes",
       "detach_instance",
       "get_interactions",

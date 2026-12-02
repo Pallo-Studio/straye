@@ -7,6 +7,38 @@ export type Matrix = { m00: number; m01: number; m02: number; m10: number; m11: 
 export type Color = { r: number; g: number; b: number; a: number };
 export type NumberValue = { value?: number; units?: "RAW" | "PIXELS" | "PERCENT" };
 
+/** A 4x4 matrix, m<row><column> like Matrix. */
+export type Matrix4 = Record<`m${0 | 1 | 2 | 3}${0 | 1 | 2 | 3}`, number>;
+
+/** One function of a freeform 3D transform. Angles in degrees, lengths in px. */
+export type TransformFn = {
+  type?: "NONE" | "MATRIX_3D" | "PERSPECTIVE" | "TRANSLATE_Z" | "ROTATE_X" | "ROTATE_Y" | "ROTATE_Z";
+  value?: { matrix3d?: Matrix4; perspective?: number; rotateAngle?: number; translateValue?: number };
+};
+
+/** A layer's 3D transform: the fixed order (perspective, translateZ, rotateX, rotateY, rotateZ) or a function list. */
+export type Transform3d = {
+  type?: "NONE" | "FIXED_ORDER" | "FREEFORM";
+  value?: {
+    fixedOrderTransform3d?: {
+      perspective?: number;
+      translateZ?: number;
+      rotateX?: number;
+      rotateY?: number;
+      rotateZ?: number;
+    };
+    transformFunctions?: TransformFn[];
+  };
+  backfaceHidden?: boolean;
+};
+
+/** A frame's camera over its children. */
+export type Scene3d = {
+  perspective?: number;
+  perspectiveOrigin?: { x?: NumberValue; y?: NumberValue };
+  preserve3d?: boolean;
+};
+
 export type Paint = {
   type?: string;
   color?: Color;
@@ -54,6 +86,8 @@ export type NodeChange = {
   blendMode?: string;
   size?: Vector;
   transform?: Matrix;
+  transform3d?: Transform3d;
+  scene3d?: Scene3d;
   mask?: boolean;
   internalOnly?: boolean;
   resizeToFit?: boolean;

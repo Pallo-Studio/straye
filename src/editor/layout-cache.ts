@@ -66,7 +66,8 @@ function noBorderOffset(node: NodeData): boolean {
 
 function turned(node: NodeData): boolean {
   for (const key of TURNS) if (node.styles[key]) return true;
-  return false;
+  // Transform fields (a turn, a flip, a tilt) and a frame's camera move what is drawn inside too.
+  return !!(node.transform || node.scene3d);
 }
 
 /**
@@ -77,6 +78,7 @@ export function modelBox(node: NodeData, lookup: NodeLookup, parentBox: (id: str
   if (node.hidden || !placedByModel(node)) return undefined;
   const styles = node.styles;
   for (const key of UNMODELED) if (styles[key]) return undefined;
+  if (node.transform) return undefined;
   const width = px(styles.width);
   const height = px(styles.height);
   if (width === null || height === null) return undefined;
@@ -110,6 +112,8 @@ export class LayoutCache {
   /** The whole canvas is waiting for a frame (the camera, tokens, fonts or the preview moved). */
   private staleAll = false;
   private settleFrame = 0;
+  /** Called once, when the DOM next shows the doc and the camera (whenSettled). */
+  private readonly settled = new Set<() => void>();
   /** Each artboard's content version: bumped whenever a layer in it changes (cached bitmaps follow it). */
   private readonly versions = new Map<string, number>();
   /** Bumped when everything on the canvas may draw differently (token values, a page switch). */
@@ -206,11 +210,21 @@ export class LayoutCache {
     this.geometry++;
   }
 
+  /**
+   * Calls `callback` once boxes read from the DOM are kept again: after the frame the DOM catches up in. For work that
+   * held back on a box it couldn't keep. A callback already waiting is called once.
+   */
+  whenSettled(callback: () => void) {
+    this.settled.add(callback);
+    this.scheduleSettle();
+  }
+
   private scheduleSettle() {
     if (typeof requestAnimationFrame !== "function") {
       // No frames (tests): the DOM is as current as it gets.
       this.staleRoots.clear();
       this.staleAll = false;
+      if (this.settled.size) queueMicrotask(() => this.runSettled());
       return;
     }
     if (this.settleFrame) return;
@@ -219,6 +233,13 @@ export class LayoutCache {
       // What edits dropped and was read meanwhile was not kept; from here the DOM shows the doc.
       this.staleRoots.clear();
       this.staleAll = false;
+      this.runSettled();
     });
+  }
+
+  private runSettled() {
+    const callbacks = Array.from(this.settled);
+    this.settled.clear();
+    for (const callback of callbacks) callback();
   }
 }

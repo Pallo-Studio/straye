@@ -19,6 +19,7 @@ import {
   type ComponentSource,
   type Expansion,
   expandInstance,
+  FIELD_SEP,
   findMain,
   flattenOverrides,
   isVirtualId,
@@ -29,9 +30,11 @@ import {
   presented,
   qualifyRef,
   readOverrides,
+  SCENE_FIELD,
   slotContent,
   splitVirtualId,
   styleField,
+  TRANSFORM_FIELD,
 } from "./components";
 import { longhandsOf, mergeStyles, px } from "./css";
 import { htmlToSpecs } from "./html";
@@ -77,6 +80,24 @@ import {
   svgRootAttrs,
   viewBoxFit,
 } from "./svg-markup";
+import {
+  checkScenePatch,
+  checkTransformPatch,
+  hasLiftableStyles,
+  liftTransformStyles,
+  normalizeScene3d,
+  normalizeTransform,
+  patchScene,
+  patchTransform,
+  readTransform,
+  SCENE_DEFAULTS,
+  type Scene3d,
+  type ScenePatch,
+  TRANSFORM_CSS,
+  TRANSFORM_DEFAULTS,
+  type Transform,
+  type TransformPatch,
+} from "./transform";
 import {
   type BooleanGroup,
   type ComponentDef,
@@ -784,7 +805,41 @@ export class CanvasDoc {
     }
     if (spec.semantics && Object.keys(spec.semantics).length) map.set("semantics", { ...spec.semantics });
     if (spec.seo && Object.keys(spec.seo).length && parentId === null) map.set("seo", structuredClone(spec.seo));
+    // Transform CSS in the styles moves into the fields (transform.ts), the fields the spec names winning. An
+    // instance's or a breakpoint's moves once it is stored, so it can be read against what its main draws.
+    const linked = !!(instance || breakpoint);
+    const ownTransform =
+      spec.instance && !instance ? (spec.instance.resolvedTransform ?? spec.transform) : spec.transform;
+    const ownScene =
+      spec.type === "frame"
+        ? spec.instance && !instance
+          ? (spec.instance.resolvedScene3d ?? spec.scene3d)
+          : spec.scene3d
+        : undefined;
+    const lifted = linked ? null : liftTransformStyles(plainStyles, spec.type === "frame");
+    if (lifted)
+      for (const key of TRANSFORM_CSS) {
+        if (!(key in plainStyles)) continue;
+        const value = lifted.styles[key];
+        if (typeof value === "string" && value) styles.set(key, value);
+        else styles.delete(key);
+      }
+    const transform = normalizeTransform(
+      { ...patchTransform(undefined, lifted?.transform ?? {}), ...ownTransform },
+      linked,
+    );
+    if (transform) map.set("transform", transform);
+    const scene3d =
+      spec.type === "frame"
+        ? normalizeScene3d({ ...patchScene(undefined, lifted?.scene ?? {}), ...ownScene }, linked)
+        : undefined;
+    if (scene3d) map.set("scene3d", scene3d);
     this.nodesMap.set(id, map);
+    if (linked) {
+      this.liftLegacy(id);
+      if (ownTransform) this.patchFields(id, "transform", ownTransform, null);
+      if (ownScene) this.patchFields(id, "scene3d", ownScene, null);
+    }
     this.touch();
     if (breakpoint) return id;
     if (instance) {
@@ -1070,6 +1125,256 @@ export class CanvasDoc {
    */
   updateStyles(ids: string | string[], input: StyleInput): void {
     const list = Array.isArray(ids) ? ids : [ids];
+    // Transform CSS goes into the fields (transform.ts): a rotate() written as a string sets the turn and keeps a
+    // flip, rather than replacing everything the layer's transform says.
+    if (TRANSFORM_CSS.some((key) => key in input)) {
+      this.transact(() => {
+        for (const id of list) {
+          const node = this.requireNode(id);
+          const lifted = liftTransformStyles(input, node.type === "frame");
+          this.writeStyles([id], lifted.styles as StyleInput);
+          if (lifted.transform) this.writeTransform(id, lifted.transform);
+          if (lifted.scene) this.writeScene(id, lifted.scene);
+        }
+      });
+      return;
+    }
+    this.writeStyles(list, input);
+  }
+
+  /**
+   * The MCP's `set_transform_3d` and the inspector's transform fields: sets each field named, null resetting it.
+   * `relative` adds the numbers to what each layer has (a nudge), rather than setting them.
+   */
+  setTransform(ids: string[], input: TransformPatch, options: { relative?: boolean } = {}): void {
+    const patch = checkTransformPatch(input);
+    this.transact(() => {
+      for (const id of ids) {
+        const node = this.requireNode(id);
+        if (!options.relative) {
+          this.writeTransform(id, patch);
+          continue;
+        }
+        const now: Transform = { ...TRANSFORM_DEFAULTS, ...node.transform };
+        const next: TransformPatch = { ...patch };
+        for (const key of ["rotate", "rotateX", "rotateY", "depth"] as const) {
+          const by = patch[key];
+          if (typeof by === "number") next[key] = (now[key] ?? 0) + by;
+        }
+        this.writeTransform(id, next);
+      }
+    });
+  }
+
+  /** A frame's camera: perspective, its origin, and whether nested layers stay 3D (null resets a field). */
+  setScene3d(ids: string[], input: ScenePatch): void {
+    const patch = checkScenePatch(input);
+    this.transact(() => {
+      for (const id of ids) {
+        const node = this.requireNode(id);
+        if (node.type !== "frame") throw new Refusal(`${node.name} is not a frame: only frames have a 3D scene.`);
+        this.writeScene(id, patch);
+      }
+    });
+  }
+
+  /**
+   * Writes transform fields. A stored layer merges the patch into its own; inside an instance each field is an
+   * override of its own, and a reset stores the default so the main's value stays undone. A legacy transform string
+   * the fields can say moves into them on the way.
+   */
+  private writeTransform(id: string, patch: TransformPatch) {
+    this.writeFields(id, "transform", TRANSFORM_FIELD, patch as Record<string, unknown>, TRANSFORM_DEFAULTS);
+  }
+
+  private writeScene(id: string, patch: ScenePatch) {
+    this.writeFields(id, "scene3d", SCENE_FIELD, patch as Record<string, unknown>, SCENE_DEFAULTS);
+  }
+
+  private writeFields(
+    id: string,
+    key: "transform" | "scene3d",
+    prefix: string,
+    patch: Record<string, unknown>,
+    defaults: Record<string, unknown>,
+  ) {
+    if (isVirtualId(id)) {
+      this.liftLegacyOverride(id);
+      for (const [field, value] of Object.entries(patch))
+        this.setOverride(id, `${prefix}${field}`, (value ?? defaults[field]) as OverrideValue);
+      return;
+    }
+    this.liftLegacy(id);
+    this.patchFields(id, key, patch, this.isLinked(id) ? this.linkedUnder(id) : null);
+  }
+
+  /**
+   * Patches a stored layer's fields: a field set wins over the one stored, and a reset drops it. On an instance or a
+   * breakpoint, `under` is what its main (or base) draws, and a reset of a field it sets stores the default instead,
+   * so the main's value stays undone.
+   */
+  private patchFields(
+    id: string,
+    key: "transform" | "scene3d",
+    patch: Record<string, unknown>,
+    under: LinkedUnder | null,
+  ) {
+    const map = this.nodeY(id);
+    const linked = isLinkedMap(map);
+    const normalize = (value: unknown, keep: boolean) =>
+      key === "transform" ? normalizeTransform(value, keep) : normalizeScene3d(value, keep);
+    const defaults: Record<string, unknown> = key === "transform" ? TRANSFORM_DEFAULTS : SCENE_DEFAULTS;
+    const next: Record<string, unknown> = { ...(normalize(map.get(key), linked) as Record<string, unknown>) };
+    const below = under?.[key] as Record<string, unknown> | undefined;
+    for (const [field, value] of Object.entries(patch)) {
+      if (value !== null && value !== undefined) next[field] = value;
+      else if (setsField(below, field, defaults)) next[field] = defaults[field];
+      else delete next[field];
+    }
+    const stored = normalize(next, linked);
+    if (!stored) {
+      if (map.has(key)) map.delete(key);
+    } else if (JSON.stringify(stored) !== JSON.stringify(map.get(key))) map.set(key, stored);
+  }
+
+  /** What a stored instance or breakpoint draws under its own styles and fields: its main's root, or its base's. */
+  private linkedUnder(id: string): LinkedUnder | null {
+    const raw = this.rawNode(id);
+    const node = raw?.instance ? this.instanceMain(id) : raw?.breakpoint ? this.rawNode(raw.breakpoint.baseId) : null;
+    if (!raw || !node) return null;
+    return {
+      styles: raw.breakpoint ? inheritedRootStyles(this, raw) : node.styles,
+      transform: readTransform(node),
+      scene3d: node.scene3d,
+    };
+  }
+
+  /**
+   * Moves a stored layer's transform CSS into the fields when the fields can say it (one written before they did, or
+   * by a client that predates them: the string is the newer, so it wins). On an instance or a breakpoint the string
+   * stood for the whole transform over its main's: what it doesn't say is undone where the main sets it, and a main's
+   * CSS the fields can't say stays hidden. Returns whether anything moved.
+   */
+  private liftLegacy(id: string): boolean {
+    const map = this.nodeY(id);
+    const styles = map.get("styles") as Y.Map<string> | undefined;
+    if (!styles) return false;
+    const frame = map.get("type") === "frame";
+    const linked = isLinkedMap(map);
+    const own: Styles = {};
+    for (const key of TRANSFORM_CSS) {
+      const value = styles.get(key);
+      if (typeof value === "string") own[key] = value;
+    }
+    const legacy = legacyTransformCss(own, frame, linked && !map.has("transform") && !map.has("scene3d"));
+    if (!legacy) return false;
+    const lifted = liftTransformStyles(legacy, frame);
+    const under = linked ? this.linkedUnder(id) : null;
+    for (const key of Object.keys(legacy)) {
+      const value = lifted.styles[key];
+      const next = typeof value === "string" && value ? value : under && key in under.styles ? "" : null;
+      if (next === null) styles.delete(key);
+      else if (styles.get(key) !== next) styles.set(key, next);
+    }
+    if (lifted.transform) this.patchFields(id, "transform", lifted.transform, under);
+    if (lifted.scene) this.patchFields(id, "scene3d", lifted.scene, under);
+    return true;
+  }
+
+  /**
+   * The same for a layer inside an instance or a breakpoint: its legacy overrides ("<key>|s.transform") become field
+   * overrides ("<key>|t.rotate"). The string replaced the main's whole transform, so a field it doesn't say (or a
+   * removal, "" or "none") is stored as the default wherever the main sets that field, and the style override goes,
+   * or stays "" to keep hiding main CSS the fields can't say. Runs inside a transaction, where the layer is read fresh
+   * without them. Returns whether anything moved.
+   */
+  private liftLegacyOverride(id: string): boolean {
+    const { instanceId, key } = splitVirtualId(id);
+    const overrides = this.nodesMap.get(instanceId)?.get("overrides");
+    const node = this.node(id);
+    if (!(overrides instanceof Y.Map) || !node) return false;
+    const frame = node.type === "frame";
+    const flat = (field: string) => overrideFieldKey(key, field);
+    const own: Styles = {};
+    for (const prop of TRANSFORM_CSS) {
+      const value = overrides.get(flat(styleField(prop)));
+      if (typeof value === "string") own[prop] = value;
+    }
+    if (!Object.keys(own).length) return false;
+    const hasFields = Array.from(overrides.keys()).some(
+      (name) => name.startsWith(flat(TRANSFORM_FIELD)) || name.startsWith(flat(SCENE_FIELD)),
+    );
+    const legacy = legacyTransformCss(own, frame, !hasFields);
+    if (!legacy) return false;
+    const lifted = liftTransformStyles(legacy, frame);
+    const parts = [
+      [TRANSFORM_FIELD, lifted.transform, TRANSFORM_DEFAULTS],
+      [SCENE_FIELD, lifted.scene, SCENE_DEFAULTS],
+    ] as const;
+    // Read what the layer draws without the overrides this replaces.
+    for (const prop of Object.keys(legacy)) overrides.delete(flat(styleField(prop)));
+    for (const [prefix, patch] of parts)
+      for (const [field, value] of Object.entries(patch ?? {}))
+        if (value === null || value === undefined) overrides.delete(flat(`${prefix}${field}`));
+    const under = this.node(id) ?? node;
+    for (const prop of Object.keys(legacy)) {
+      const value = lifted.styles[prop];
+      if (typeof value === "string" && value) overrides.set(flat(styleField(prop)), value);
+      else if (prop in under.styles) overrides.set(flat(styleField(prop)), "");
+    }
+    const below: Record<string, Record<string, unknown> | undefined> = {
+      [TRANSFORM_FIELD]: readTransform(under),
+      [SCENE_FIELD]: under.scene3d,
+    };
+    for (const [prefix, patch, defaults] of parts)
+      for (const [field, value] of Object.entries(patch ?? {})) {
+        const set = value ?? (setsField(below[prefix], field, defaults) ? defaults[field as never] : undefined);
+        if (set !== undefined) overrides.set(flat(`${prefix}${field}`), set as OverrideValue);
+      }
+    return true;
+  }
+
+  /**
+   * Moves every stored layer's transform CSS the fields can say into them, and the overrides of layers inside
+   * instances and breakpoints: files written before the fields existed. Runs through the doc like any edit, so it
+   * syncs as one change. Returns how many layers moved.
+   */
+  migrateTransforms(): number {
+    const ids: string[] = [];
+    const layers: string[] = [];
+    for (const [id, map] of this.nodesMap.entries()) {
+      const styles = map.get("styles") as Y.Map<string> | undefined;
+      if (styles) {
+        const own: Styles = {};
+        for (const key of TRANSFORM_CSS) {
+          const value = styles.get(key);
+          if (typeof value === "string") own[key] = value;
+        }
+        const removals = isLinkedMap(map) && !map.has("transform") && !map.has("scene3d");
+        if (legacyTransformCss(own, map.get("type") === "frame", removals)) ids.push(id);
+      }
+      const overrides = map.get("overrides");
+      if (!(overrides instanceof Y.Map)) continue;
+      const keys = new Set<string>();
+      for (const name of overrides.keys()) {
+        const at = name.lastIndexOf(FIELD_SEP);
+        const field = name.slice(at + 1);
+        if ((TRANSFORM_CSS as readonly string[]).some((prop) => field === styleField(prop)))
+          keys.add(name.slice(0, at));
+      }
+      for (const key of keys) layers.push(`${id}${PATH_SEP}${key}`);
+    }
+    if (!ids.length && !layers.length) return 0;
+    let moved = 0;
+    this.transact(() => {
+      for (const id of ids) if (this.liftLegacy(id)) moved++;
+      // After the stored layers, so each override is read against its main's fields.
+      for (const id of layers) if (this.liftLegacyOverride(id)) moved++;
+    });
+    return moved;
+  }
+
+  private writeStyles(list: string[], input: StyleInput): void {
     // Type set on a whole text layer is what all of it shows: runs that set the same prop let go of it.
     const runProps = Object.keys(input).filter(isRunProp);
     this.transact(() => {
@@ -1638,6 +1943,12 @@ export class CanvasDoc {
     // An instance keeps only the semantics it set itself, so its main's stay live in the copy.
     const semantics = node.instance && !node.source ? this.rawNode(id)?.semantics : node.semantics;
     if (semantics) spec.semantics = { ...semantics };
+    // The same for its transform and camera: what the instance set itself, and what it drew for a plain frame.
+    const own = node.instance && !node.source ? this.rawNode(id) : node;
+    if (own?.transform) spec.transform = { ...own.transform };
+    if (own?.scene3d) spec.scene3d = { ...own.scene3d };
+    if (spec.instance && node.transform) spec.instance.resolvedTransform = { ...node.transform };
+    if (spec.instance && node.scene3d) spec.instance.resolvedScene3d = { ...node.scene3d };
     if (node.seo) spec.seo = structuredClone(node.seo);
     const children = this.childIds(id);
     if (children.length) spec.children = children.map((child) => this.toSpec(child, options));
@@ -2022,6 +2333,33 @@ function defaultName(spec: NodeSpec): string {
   return names[spec.type];
 }
 
+/** What an instance's or a breakpoint's root draws under its own styles and fields. */
+type LinkedUnder = { styles: Styles; transform?: Transform; scene3d?: Scene3d };
+
+/** Whether a main's fields set one to something other than its default. */
+function setsField(fields: Record<string, unknown> | undefined, field: string, defaults: Record<string, unknown>) {
+  const value = fields?.[field];
+  return value !== undefined && JSON.stringify(value) !== JSON.stringify(defaults[field]);
+}
+
+/**
+ * The transform CSS in a style map (or a layer's style overrides) the fields take: values they can say, and with
+ * `removals`, "" too (on an instance with no fields yet, a removal written before they existed, which took the
+ * main's whole transform off). Null when there is none.
+ */
+function legacyTransformCss(own: Styles, frame: boolean, removals: boolean): Styles | null {
+  const out: Styles = {};
+  for (const [key, value] of Object.entries(own)) {
+    if (
+      value === ""
+        ? removals && liftTransformStyles({ [key]: "" }, frame).styles[key] === null
+        : hasLiftableStyles({ [key]: value }, frame)
+    )
+      out[key] = value;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** Whether a stored node draws its layers from another: an instance (from its main) or a breakpoint (its base). */
 function isLinkedMap(map: YNode): boolean {
   return typeof map.get("componentId") === "string" || typeof map.get("breakpointOf") === "string";
@@ -2092,6 +2430,11 @@ export function readNode(id: string, map: YNode): NodeData {
   if (semantics && typeof semantics === "object") node.semantics = { ...semantics };
   const seo = map.get("seo") as PageSeo | undefined;
   if (seo && typeof seo === "object") node.seo = structuredClone(seo);
+  // Kept with defaults: on an instance, a field at its default undoes the main's (components.ts).
+  const transform = normalizeTransform(map.get("transform"), true);
+  if (transform) node.transform = transform;
+  const scene3d = normalizeScene3d(map.get("scene3d"), true);
+  if (scene3d) node.scene3d = scene3d;
   return node;
 }
 

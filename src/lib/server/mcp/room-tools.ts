@@ -1,6 +1,8 @@
 import {
   type CanvasDoc,
   type ComponentInfo,
+  checkScenePatch,
+  checkTransformPatch,
   cleanTokenName,
   componentCode,
   createComponent,
@@ -26,6 +28,7 @@ import {
   renameLayer,
   resetOverrides,
   responsiveCode,
+  type ScenePatch,
   type ShaderFill,
   type StyleInput,
   setInstanceProperty,
@@ -35,6 +38,7 @@ import {
   type TextRun,
   type Token,
   type TokenType,
+  type TransformPatch,
   type VideoFill,
   variantInfo,
   withFrameMetadata,
@@ -398,6 +402,9 @@ function nodeInfo(doc: CanvasDoc, id: string) {
     textContent: node.type === "text" ? (node.text ?? "") : null,
     ...componentInfo(doc, node),
     ...(node.boolean ? { booleanOperation: node.boolean.op } : {}),
+    // 3D (@straye/doc transform.ts): the layer's transform fields and a frame's camera.
+    ...(node.transform && Object.keys(node.transform).length ? { transform: node.transform } : {}),
+    ...(node.scene3d && Object.keys(node.scene3d).length ? { scene3d: node.scene3d } : {}),
     ...(listed.truncated ? { truncated: true, truncatedMessage: listed.truncatedMessage } : {}),
   };
 }
@@ -475,6 +482,27 @@ function treeSummary(doc: CanvasDoc, rootIdArg: string, depth: number) {
     }
   } else visit(rootIdArg, 0);
   return { lines, truncated };
+}
+
+// ---- 3D fields (set_transform_3d, update_styles' transform and scene3d) ----
+
+/** Fields given as an object or as JSON, checked whole. */
+function fieldsArg<T>(value: unknown, check: (input: unknown) => T, name: string): T {
+  try {
+    return check(typeof value === "string" ? JSON.parse(value) : value);
+  } catch (error) {
+    throw new ToolError(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function jsonPatch<T>(text: string, check: (input: unknown) => T, example: string): T {
+  try {
+    return check(JSON.parse(text));
+  } catch (error) {
+    throw new ToolError(
+      `Give the 3D fields as JSON, like ${example}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 // ---- update_styles: which styles do nothing where they are (inert styles, reported back to the agent) ----
@@ -754,6 +782,43 @@ const handlers: Record<string, Handler> = {
         ...(truncated ? { truncated: true, truncatedMessage: "Output truncated at 1000 nodes" } : {}),
       },
       { touched: indicators(doc, [id]) },
+    );
+  },
+
+  async set_transform_3d(doc, call) {
+    const ids = strings(call.args.nodeIds);
+    if (!ids.length) throw new ToolError("No nodeIds provided");
+    const transform =
+      call.args.transform === undefined ? undefined : fieldsArg(call.args.transform, checkTransformPatch, "transform");
+    const scene =
+      call.args.scene3d === undefined ? undefined : fieldsArg(call.args.scene3d, checkScenePatch, "scene3d");
+    if (!transform && !scene) throw new ToolError("Give transform fields, scene3d fields, or both.");
+    const relative = call.args.relative === true;
+    const updates: { nodeId: string; transform: Record<string, unknown>; scene3d?: Record<string, unknown> }[] = [];
+    const errors: { nodeId: string; error: string }[] = [];
+    for (const nodeId of ids) {
+      const node = doc.node(nodeId);
+      if (!node || rootPage(nodeId)) {
+        errors.push({ nodeId, error: short(nodeId) });
+        continue;
+      }
+      if (scene && node.type !== "frame") {
+        errors.push({ nodeId, error: "Only frames take scene3d: put the camera on the frame holding the layers." });
+        continue;
+      }
+      if (transform) doc.setTransform([nodeId], transform, { relative });
+      if (scene) doc.setScene3d([nodeId], scene);
+      const after = doc.requireNode(nodeId);
+      updates.push({
+        nodeId,
+        transform: { ...after.transform },
+        ...(after.type === "frame" ? { scene3d: { ...after.scene3d } } : {}),
+      });
+    }
+    const done = updates.map((update) => update.nodeId);
+    return ok(
+      { updates, ...(errors.length ? { errors } : {}) },
+      { touched: indicators(doc, done), wrote: done.length > 0 },
     );
   },
 
@@ -1096,7 +1161,25 @@ const handlers: Record<string, Handler> = {
     const done: string[] = [];
     for (const update of input) {
       // "shader" isn't CSS: it sets or clears the shader fill (the JSON get_computed_styles reports under "shader").
-      const { shader: shaderInput, video: videoInput, ...css } = (update.styles ?? {}) as StyleInput;
+      const {
+        shader: shaderInput,
+        video: videoInput,
+        scene3d: sceneInput,
+        ...css
+      } = (update.styles ?? {}) as StyleInput;
+      // transform is CSS ("rotateY(30deg)"), or its fields as JSON ({"rotateY":30}), merged into what the layer has.
+      // scene3d is a frame's camera as JSON ({"perspective":800,"mode":"preserve"}). @straye/doc transform.ts.
+      let transformPatch: TransformPatch | undefined;
+      if (typeof css.transform === "string" && css.transform.trim().startsWith("{")) {
+        transformPatch = jsonPatch(css.transform, checkTransformPatch, '{"rotateX":20,"rotateY":-30,"depth":40}');
+        delete css.transform;
+      }
+      const scenePatch =
+        sceneInput === null || sceneInput === ""
+          ? ({ perspective: null, perspectiveOrigin: null, mode: null } as ScenePatch)
+          : sceneInput !== undefined
+            ? jsonPatch(String(sceneInput), checkScenePatch, '{"perspective":800,"mode":"preserve"}')
+            : undefined;
       // "video" isn't CSS either: it sets or clears the video fill (get_computed_styles reports it under "video").
       let video: VideoFill | null | undefined;
       if (videoInput === null || videoInput === "") video = null;
@@ -1131,7 +1214,14 @@ const handlers: Record<string, Handler> = {
           errors.push({ nodeId, error: short(nodeId) });
           continue;
         }
+        // Checked before anything is written, so a refused layer is left as it was.
+        if (scenePatch && node.type !== "frame") {
+          errors.push({ nodeId, error: "Only frames take scene3d: put the camera on the frame holding the layers." });
+          continue;
+        }
         doc.updateStyles(nodeId, styles);
+        if (transformPatch) doc.setTransform([nodeId], transformPatch);
+        if (scenePatch) doc.setScene3d([nodeId], scenePatch);
         if (shader !== undefined) {
           if (node.type === "text" && shader) {
             errors.push({ nodeId, error: "Text layers can't take a shader fill; put it on a frame behind the text." });

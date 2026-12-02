@@ -2,12 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PresenceState } from "~/lib/sync/presence-wire";
 import { type Peer, usePresence, usePresenceValue } from "../presence";
 import { type Rect, useEditor, useView } from "../store";
+import { type Point, projected, projectedQuad } from "./geometry";
 
 // Everyone else on the canvas, in screen space like the rest of the overlay: their selections outlined in their
 // colour, agents' working frames with "is working" tags, and live cursors with name labels. Also reports this
 // person's pointer to the others.
 
-type Outline = { key: string; rect: Rect; color: string; label?: string };
+/** points: a layer drawn in 3D, outlined through its projected corners (geometry.ts). */
+type Outline = { key: string; rect: Rect; color: string; label?: string; points?: Point[] };
 
 const EMPTY_PEERS: Peer[] = [];
 
@@ -46,14 +48,22 @@ export function PeersLayer() {
       if (state.user.kind !== "agent" && state.page !== undefined && state.page !== pageId) continue;
       const color = state.user.color;
       const working = new Set(state.working?.nodeIds ?? []);
+      const points = (id: string) => (projected(store, id) ? projectedQuad(store, id)?.points : undefined);
       for (const id of working) {
         const rect = store.rect(id);
-        if (rect) next.push({ key: `${peer.clientId}w${id}`, rect, color, label: `${state.user.name} is working` });
+        if (rect)
+          next.push({
+            key: `${peer.clientId}w${id}`,
+            rect,
+            color,
+            label: `${state.user.name} is working`,
+            points: points(id),
+          });
       }
       for (const id of state.selection ?? []) {
         if (working.has(id)) continue;
         const rect = store.rect(id);
-        if (rect) next.push({ key: `${peer.clientId}s${id}`, rect, color });
+        if (rect) next.push({ key: `${peer.clientId}s${id}`, rect, color, points: points(id) });
       }
     }
     setOutlines((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
@@ -82,9 +92,25 @@ export function PeersLayer() {
               top: rect.y - 0.75,
               width: rect.width + 1.5,
               height: rect.height + 1.5,
-              boxShadow: `inset 0 0 0 1.5px ${outline.color}`,
+              boxShadow: outline.points ? undefined : `inset 0 0 0 1.5px ${outline.color}`,
             }}
           >
+            {outline.points && (
+              <svg className="absolute inset-0 overflow-visible" width="100%" height="100%" aria-hidden>
+                <polygon
+                  points={outline.points
+                    .map(
+                      (p) =>
+                        `${p.x * camera.zoom + camera.x - rect.x + 0.75},${p.y * camera.zoom + camera.y - rect.y + 0.75}`,
+                    )
+                    .join(" ")}
+                  fill="none"
+                  stroke={outline.color}
+                  strokeWidth={1.5}
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
             {outline.label && <WorkingTag label={outline.label} color={outline.color} />}
           </div>
         );

@@ -1,25 +1,48 @@
+import { type NodeData, needsProjection, readTransform } from "@straye/doc";
 import type { EditorStore, Rect } from "../store";
 
 // Rotated boxes. Nodes rotate about their centre (CSS's default transform origin), and a rectangle's axis-aligned
 // bounding box is centred on the rectangle's centre whatever the rotation, so a node's true box is: the centre of
 // its measured bounds, its layout size, and the sum of its own and its ancestors' rotations.
+//
+// Under 3D (a tilt, a depth, a frame's camera) a box draws as any four-sided shape: `points` then holds its four
+// corners as projected on the canvas (projectedQuad), and outlines and handles follow them. Upright and 2D boxes
+// never read the DOM for it, so a drag over thousands of flat layers costs what it did.
 
-export type Quad = { cx: number; cy: number; width: number; height: number; angle: number };
+export type Point = { x: number; y: number };
+export type Quad = {
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  angle: number;
+  /** Under 3D: the four corners as drawn, clockwise from the top left, in world units. */
+  points?: Point[];
+};
 
-/** "rotate(12deg)" to 12; anything else to 0. */
-export function rotationOf(transform: string | undefined): number {
-  const match = /rotate\((-?\d*\.?\d+)deg\)/.exec(transform ?? "");
-  return match?.[1] ? Number(match[1]) : 0;
+/** A layer's own turn in degrees: its transform's rotate field (a legacy rotate() string reads the same). */
+export function rotationOf(node: Pick<NodeData, "styles" | "transform"> | undefined): number {
+  return node ? (readTransform(node).rotate ?? 0) : 0;
 }
 
 /** The node's rotation on the canvas, its ancestors' included, in degrees. */
 export function worldAngle(store: EditorStore, id: string): number {
   let angle = 0;
-  for (const nodeId of [id, ...store.ancestors(id)]) angle += rotationOf(store.node(nodeId)?.styles.transform);
+  for (const nodeId of [id, ...store.ancestors(id)]) angle += rotationOf(store.node(nodeId));
   return angle;
 }
 
+/** Whether the layer or anything it sits in draws in 3D (or through CSS the fields can't say), so only the DOM knows. */
+export function projected(store: EditorStore, id: string): boolean {
+  for (const nodeId of [id, ...store.ancestors(id)]) if (needsProjection(store.node(nodeId))) return true;
+  return false;
+}
+
 export function quadOf(store: EditorStore, id: string): Quad | null {
+  if (projected(store, id)) {
+    const quad = projectedQuad(store, id);
+    if (quad) return quad;
+  }
   const rect = store.rect(id);
   if (!rect) return null;
   const angle = worldAngle(store, id);
@@ -31,6 +54,130 @@ export function quadOf(store: EditorStore, id: string): Quad | null {
   const element = store.elements.get(id);
   if (!element) return null;
   return { cx, cy, width: element.offsetWidth, height: element.offsetHeight, angle };
+}
+
+/**
+ * A layer's box as drawn under 3D: each element from the layer up to its artboard adds its place in its parent, its
+ * transform about its origin and its parent's perspective, and a parent that doesn't keep its children 3D flattens
+ * what is under it (CSS Transforms 2's accumulated 3D matrix). The corners are then projected. World units, like
+ * every other box. Null when it isn't drawn, or a corner falls behind the camera.
+ */
+export function projectedQuad(store: EditorStore, id: string): Quad | null {
+  const element = store.elements.get(id);
+  const root = store.elements.get(store.layout.rootOf(id));
+  if (!element?.isConnected || !root) return null;
+  const matrix = accumulatedMatrix(element, root);
+  if (!matrix) return null;
+  const width = element.offsetWidth;
+  const height = element.offsetHeight;
+  const project = (x: number, y: number): Point | null => {
+    const p = matrix.transformPoint(new DOMPoint(x, y, 0, 1));
+    return p.w > 1e-6 ? { x: p.x / p.w, y: p.y / p.w } : null;
+  };
+  const points = [project(0, 0), project(width, 0), project(width, height), project(0, height)];
+  const center = project(width / 2, height / 2);
+  if (!center || points.some((point) => point === null)) return null;
+  return {
+    cx: center.x,
+    cy: center.y,
+    width,
+    height,
+    angle: worldAngle(store, id),
+    points: points as Point[],
+  };
+}
+
+/** The matrix from an element's own box to the world (the artboard's parent), or null when it isn't laid out. */
+export function accumulatedMatrix(element: HTMLElement, root: HTMLElement): DOMMatrix | null {
+  let matrix = new DOMMatrix();
+  let current: HTMLElement = element;
+  for (let depth = 0; depth < 500; depth++) {
+    const own = ownMatrix(current);
+    const parent = current.offsetParent as HTMLElement | null;
+    if (current === root || !parent) {
+      // The artboard sits in the world at its own left and top; the world itself is flat.
+      return flatten(new DOMMatrix().translate(current.offsetLeft, current.offsetTop).multiply(own).multiply(matrix));
+    }
+    const style = getComputedStyle(parent);
+    let step = new DOMMatrix()
+      .translate(
+        current.offsetLeft + parent.clientLeft - parent.scrollLeft,
+        current.offsetTop + parent.clientTop - parent.scrollTop,
+      )
+      .multiply(own);
+    const perspective = Number.parseFloat(style.perspective);
+    if (style.perspective !== "none" && perspective > 0) {
+      const [ox, oy] = lengths(style.perspectiveOrigin);
+      const camera = new DOMMatrix();
+      camera.m34 = -1 / perspective;
+      step = new DOMMatrix().translate(ox, oy).multiply(camera).translate(-ox, -oy).multiply(step);
+    }
+    matrix = step.multiply(matrix);
+    if (!keeps3d(style)) matrix = flatten(matrix);
+    current = parent;
+  }
+  return null;
+}
+
+/** An element's own transform about its origin. */
+export function ownMatrix(element: HTMLElement): DOMMatrix {
+  const style = getComputedStyle(element);
+  const parts = [style.transform, style.translate, style.rotate, style.scale];
+  if (parts.every((part) => !part || part === "none")) return new DOMMatrix();
+  const [ox, oy, oz] = lengths(style.transformOrigin);
+  let own = new DOMMatrix().translate(ox, oy, oz);
+  // The individual properties apply before transform, in this order (CSS Transforms 2).
+  if (style.translate && style.translate !== "none") {
+    const [tx, ty, tz] = lengths(style.translate);
+    own = own.translate(tx, ty, tz);
+  }
+  if (style.rotate && style.rotate !== "none") own = own.multiply(rotateMatrix(style.rotate));
+  if (style.scale && style.scale !== "none") {
+    const [sx = 1, sy = sx, sz = 1] = style.scale.split(/\s+/).map(Number);
+    own = own.scale(sx, sy, sz);
+  }
+  if (style.transform && style.transform !== "none") own = own.multiply(new DOMMatrix(style.transform));
+  return own.translate(-ox, -oy, -oz);
+}
+
+/** The `rotate` property's value ("45deg", "x 45deg", "1 0 0 45deg") as a matrix. */
+function rotateMatrix(value: string): DOMMatrix {
+  const parts = value.trim().split(/\s+/);
+  if (parts.length === 2) return new DOMMatrix(`rotate${(parts[0] as string).toUpperCase()}(${parts[1]})`);
+  if (parts.length === 4) return new DOMMatrix(`rotate3d(${parts.slice(0, 3).join(", ")}, ${parts[3]})`);
+  return new DOMMatrix(`rotate(${parts[0]})`);
+}
+
+/** Whether an element keeps its children in its 3D space: preserve-3d, and nothing that groups (flattens) it. */
+function keeps3d(style: CSSStyleDeclaration): boolean {
+  return (
+    style.transformStyle === "preserve-3d" &&
+    (style.overflow === "visible" || style.overflow === "") &&
+    (style.opacity === "1" || style.opacity === "") &&
+    (style.filter === "none" || style.filter === "") &&
+    (style.clipPath === "none" || style.clipPath === "") &&
+    (style.isolation === "auto" || style.isolation === "") &&
+    (style.mixBlendMode === "normal" || style.mixBlendMode === "")
+  );
+}
+
+/** Drops depth: what a flat parent does to everything drawn in it. */
+function flatten(m: DOMMatrix): DOMMatrix {
+  const out = DOMMatrix.fromMatrix(m);
+  out.m13 = 0;
+  out.m23 = 0;
+  out.m43 = 0;
+  out.m31 = 0;
+  out.m32 = 0;
+  out.m34 = 0;
+  out.m33 = 1;
+  return out;
+}
+
+/** "10px 20px 0px" as numbers, missing ones as 0. */
+function lengths(value: string): [number, number, number] {
+  const [a = 0, b = 0, c = 0] = value.split(/\s+/).map((part) => Number.parseFloat(part) || 0);
+  return [a, b, c];
 }
 
 export function quadFromRect(rect: Rect): Quad {
@@ -173,6 +320,7 @@ export function normalizeAngle(angle: number): number {
 
 /** The four corners, clockwise from the top left, in world coordinates. */
 export function corners(quad: Quad): { x: number; y: number }[] {
+  if (quad.points) return quad.points;
   const hw = quad.width / 2;
   const hh = quad.height / 2;
   return [

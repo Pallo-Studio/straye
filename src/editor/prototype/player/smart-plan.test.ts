@@ -102,3 +102,28 @@ describe("planSmartAnimate", () => {
     ]);
   });
 });
+
+describe("planSmartAnimate with 3D transforms", () => {
+  it("tweens a card flip's transform fields, with no move or resize", () => {
+    const front = "translateZ(0px) rotateX(0deg) rotateY(0deg) rotate(0deg) scale(1, 1)";
+    const back = "translateZ(0px) rotateX(0deg) rotateY(180deg) rotate(0deg) scale(1, 1)";
+    const before = layers([
+      ["", layer(0, 0, 390, 844)],
+      ["Card", layer(40, 200, 310, 420, { transform: front })],
+    ]);
+    const after = layers([
+      ["", layer(0, 0, 390, 844)],
+      ["Card", layer(40, 200, 310, 420, { transform: back })],
+    ]);
+    expect(planSmartAnimate(before, after, { fixedRoot: true })).toEqual([
+      {
+        kind: "tween",
+        path: "Card",
+        translate: null,
+        scale: null,
+        from: { transform: front },
+        to: { transform: back },
+      },
+    ]);
+  });
+});
