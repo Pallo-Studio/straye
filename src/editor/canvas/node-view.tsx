@@ -25,7 +25,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { RiveLayer } from "../embeds/rive-layer";
+import { EmbedLayer } from "../embeds/embed-layer";
 import { MotionClock } from "../motion/motion-clock";
 import { MotionPrototype, useAnimationTriggers } from "../motion/triggers";
 import { type Peer, usePresenceValue } from "../presence";
@@ -129,7 +129,7 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
   return (
     <div ref={register} data-node-id={id} style={style}>
       {(node.shader || node.video) && !preserves3d(node) && <FillLayers node={node} />}
-      {node.embed && !preserves3d(node) && <RiveLayer node={node} />}
+      {node.embed && !preserves3d(node) && <EmbedLayer node={node} />}
       {childIds.map((child) => (
         <NodeView key={child} id={child} />
       ))}

@@ -22,6 +22,7 @@ import {
   OVERLAY_POSITIONS,
   type OverlayPosition,
   type OverlaySettings,
+  type RiveEmbed,
   setFlowStart,
   setInteractions,
   setPresentation,
@@ -40,6 +41,8 @@ import { cn } from "@straye/ui";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { rivePlayer } from "../embeds/rive-player";
 import { cachedRiveContents, useRiveContents } from "../embeds/rive-runtime";
+import { splinePlayer, useSplineContents } from "../embeds/spline-player";
+import type { SplineContents } from "../embeds/spline-runtime";
 import { CloseIcon, MinusIcon, PlusIcon } from "../icons";
 import { ColorField } from "../panels/color-picker";
 import { IconAction, NumberField, Row, Section, Seg, SelectField, TextField, Toggle } from "../panels/controls";
@@ -158,7 +161,7 @@ export function actionSummary(store: EditorStore, action: Action): string {
       return `Change to ${variantName(store, action.variantId) ?? "a variant"}`;
     case "setEmbedInput":
       return action.value === undefined
-        ? `Fire ${action.input} on ${name(action.targetId)}`
+        ? `${store.node(action.targetId)?.embed?.kind === "spline" ? "Emit" : "Fire"} ${action.input} on ${name(action.targetId)}`
         : `Set ${action.input} to ${String(action.value)} on ${name(action.targetId)}`;
     default:
       return ACTION_LABELS[action.type];
@@ -259,9 +262,21 @@ function triggerOptions(node: NodeData) {
 function defaultTrigger(node: NodeData, type: TriggerType): Trigger {
   if (type === "afterDelay") return { type, delay: 800 };
   if (type === "key") return { type, key: "ArrowRight" };
-  if (type === "embedEvent")
+  if (type === "embedEvent") {
+    if (node.embed?.kind === "spline") return { type, name: splineEventNames(node.embed.scene)[0] ?? "mouseDown" };
     return { type, name: (node.embed && rivePlayer.eventsSeen(node.embed.asset)[0]) || "Event" };
+  }
   return { type };
+}
+
+/** The events a Spline scene defines, as embedEvent names: "mouseDown:Cube" for each object, then "mouseDown". */
+function splineEventNames(scene: string, contents = splinePlayer.knownContents(scene)): string[] {
+  const out: string[] = [];
+  for (const event of contents?.events ?? []) {
+    for (const object of event.objects) out.push(`${event.name}:${object.name}`);
+    out.push(event.name);
+  }
+  return [...new Set(out)];
 }
 
 /** Event names the layer's embed has reported on the canvas so far: Rive files don't list their events. */
@@ -284,14 +299,17 @@ function EmbedEventField({
   readOnly: boolean;
   onChange: (name: string) => void;
 }) {
-  const seen = useEventsSeen(node.embed?.asset);
+  const spline = node.embed?.kind === "spline" ? node.embed : null;
+  const rive = useEventsSeen(node.embed?.kind === "rive" ? node.embed.asset : undefined);
+  const { contents } = useSplineContents(spline?.scene);
+  const seen = spline ? splineEventNames(spline.scene, contents) : rive;
   return (
     <>
       <TextField
         label="Event"
         value={name}
         mono={false}
-        placeholder="The event's name in the Rive file"
+        placeholder={spline ? "mouseDown, or mouseDown:Object" : "The event's name in the Rive file"}
         disabled={readOnly}
         onCommit={(next) => next.trim() && onChange(next.trim())}
       />
@@ -616,7 +634,16 @@ function ActionTarget({
   return null;
 }
 
-type EmbedInput = { name: string; type: "number" | "boolean" | "trigger"; value: number | boolean | null };
+/**
+ * What setEmbedInput can set on an embed: a Rive state machine's number, boolean and trigger inputs, or a Spline
+ * scene's variables (number, boolean, text) and events (emitted on an object, "mouseDown:Cube").
+ */
+type EmbedInput = {
+  name: string;
+  type: "number" | "boolean" | "trigger" | "text" | "event";
+  value: number | boolean | string | null;
+  label?: string;
+};
 
 /** Layers with an embed in the same top-level frame as `node`: what setEmbedInput can reach. */
 function embedLayers(store: EditorStore, node: NodeData): NodeData[] {
@@ -632,8 +659,8 @@ function embedLayers(store: EditorStore, node: NodeData): NodeData[] {
   return out;
 }
 
-/** The inputs of an embed's state machine (its own, else the artboard's first), from its file once read. */
-function embedInputs(embed: NonNullable<NodeData["embed"]>, contents: ReturnType<typeof cachedRiveContents>) {
+/** The inputs of a Rive embed's state machine (its own, else the artboard's first), from its file once read. */
+function riveInputs(embed: RiveEmbed, contents: ReturnType<typeof cachedRiveContents>): EmbedInput[] {
   const artboard = embed.artboard
     ? contents?.artboards.find((entry) => entry.name === embed.artboard)
     : contents?.artboards[0];
@@ -645,14 +672,44 @@ function embedInputs(embed: NonNullable<NodeData["embed"]>, contents: ReturnType
   return (machine?.inputs ?? []) as EmbedInput[];
 }
 
-function firstInput(embed: NonNullable<NodeData["embed"]>): EmbedInput | null {
-  return embedInputs(embed, cachedRiveContents(embed.asset))[0] ?? null;
+/** A Spline scene's variables, then its events on each object. */
+function splineInputs(contents: SplineContents | null): EmbedInput[] {
+  const out: EmbedInput[] = [];
+  for (const [name, value] of Object.entries(contents?.variables ?? {}))
+    out.push({
+      name,
+      type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "text",
+      value,
+    });
+  for (const event of contents?.events ?? [])
+    for (const object of event.objects)
+      out.push({
+        name: `${event.name}:${object.name}`,
+        type: "event",
+        value: null,
+        label: `${event.name} on ${object.name}`,
+      });
+  return out;
 }
 
-/** A new setEmbedInput's value: a trigger fires (none), a boolean turns on, a number keeps its starting value. */
-function defaultValue(input: EmbedInput): { value?: number | boolean } {
-  if (input.type === "trigger") return {};
+/** An embed's inputs from what is known of it already. */
+function knownInputs(embed: NonNullable<NodeData["embed"]>): EmbedInput[] {
+  if (embed.kind === "spline") return splineInputs(splinePlayer.knownContents(embed.scene));
+  return riveInputs(embed, cachedRiveContents(embed.asset));
+}
+
+function firstInput(embed: NonNullable<NodeData["embed"]>): EmbedInput | null {
+  return knownInputs(embed)[0] ?? null;
+}
+
+/**
+ * A new setEmbedInput's value: a trigger fires and an event is emitted (none), a boolean turns on, a number or text
+ * keeps its starting value.
+ */
+function defaultValue(input: EmbedInput): { value?: number | boolean | string } {
+  if (input.type === "trigger" || input.type === "event") return {};
   if (input.type === "boolean") return { value: true };
+  if (input.type === "text") return { value: typeof input.value === "string" ? input.value : "" };
   return { value: typeof input.value === "number" ? input.value : 0 };
 }
 
@@ -670,12 +727,19 @@ function EmbedInputTarget({
   const store = useEditor();
   const layers = embedLayers(store, node);
   const target = store.node(action.targetId);
-  const { contents, error } = useRiveContents(target?.embed?.asset);
+  const embed = target?.embed;
+  const rive = useRiveContents(embed?.kind === "rive" ? embed.asset : undefined);
+  const spline = useSplineContents(embed?.kind === "spline" ? embed.scene : undefined);
+  const { contents, error } = embed?.kind === "spline" ? spline : rive;
   if (!layers.length)
-    return <p className="px-0.5 text-xs leading-4 text-text-2">No layer in this frame has a Rive embed.</p>;
-  const inputs = target?.embed ? embedInputs(target.embed, contents) : [];
+    return <p className="px-0.5 text-xs leading-4 text-text-2">No layer in this frame has a Rive or Spline embed.</p>;
+  const inputs = !embed
+    ? []
+    : embed.kind === "spline"
+      ? splineInputs(spline.contents)
+      : riveInputs(embed, rive.contents);
   const input = inputs.find((entry) => entry.name === action.input);
-  const options = inputs.map((entry) => ({ value: entry.name, label: `${entry.name} (${entry.type})` }));
+  const options = inputs.map((entry) => ({ value: entry.name, label: `${entry.label ?? entry.name} (${entry.type})` }));
   if (!input && action.input) options.push({ value: action.input, label: action.input });
   return (
     <>
@@ -686,8 +750,8 @@ function EmbedInputTarget({
         placeholder="Pick a layer"
         disabled={readOnly}
         onChange={(targetId) => {
-          const embed = store.node(targetId)?.embed;
-          const first = embed ? embedInputs(embed, cachedRiveContents(embed.asset))[0] : undefined;
+          const picked = store.node(targetId)?.embed;
+          const first = picked ? knownInputs(picked)[0] : undefined;
           onChange({
             type: "setEmbedInput",
             targetId,
@@ -697,7 +761,7 @@ function EmbedInputTarget({
         }}
       />
       <SelectField
-        label="Input"
+        label={embed?.kind === "spline" ? "Variable or event" : "Input"}
         value={action.input}
         options={options}
         placeholder={error ? "The file didn't load" : contents ? "No inputs" : "Loading"}
@@ -729,7 +793,17 @@ function EmbedInputTarget({
           onChange={(value) => onChange({ ...action, value })}
         />
       )}
+      {input?.type === "text" && (
+        <TextField
+          label="Value"
+          mono={false}
+          value={typeof action.value === "string" ? action.value : ""}
+          disabled={readOnly}
+          onCommit={(value) => onChange({ ...action, value })}
+        />
+      )}
       {input?.type === "trigger" && <p className="px-0.5 text-xs leading-4 text-text-2">Fires the trigger.</p>}
+      {input?.type === "event" && <p className="px-0.5 text-xs leading-4 text-text-2">Emits the scene's event.</p>}
     </>
   );
 }

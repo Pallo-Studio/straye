@@ -13,6 +13,7 @@ import {
 } from "@straye/doc";
 import * as Y from "yjs";
 import { rivePlayer } from "../../embeds/rive-player";
+import { splinePlayer } from "../../embeds/spline-player";
 import { EditorStore } from "../../store";
 import type { LayerState } from "./smart-plan";
 
@@ -426,19 +427,23 @@ export class PlayerEngine {
 
   /**
    * Sets an input of a layer's embed on screen (or fires a trigger, with no value), wherever the screens and
-   * overlays draw it. False when no embed of that layer is showing.
+   * overlays draw it: a Rive state machine's input, or a Spline scene's variable (a value) or event
+   * ("mouseDown:Cube", no value). False when no embed of that layer is showing.
    */
-  setEmbedInput(id: string, input: string, value?: number | boolean): boolean {
+  setEmbedInput(id: string, input: string, value?: number | boolean | string): boolean {
     let done = false;
     const screens = [this.view.screen, ...this.view.overlays];
     for (const { key, frameId } of screens) {
       const container = this.host?.container(key);
       if (!container) continue;
       for (const drawn of this.drawnId(frameId, id)) {
-        const canvas = container.querySelector<HTMLCanvasElement>(
-          `[data-node-id="${CSS.escape(drawn)}"] > canvas[data-embed-layer]`,
+        const layer = container.querySelector<HTMLElement>(
+          `[data-node-id="${CSS.escape(drawn)}"] > [data-embed-layer]`,
         );
-        if (canvas && rivePlayer.setInput(canvas, input, value)) done = true;
+        if (!layer) continue;
+        if (layer instanceof HTMLCanvasElement) {
+          if (typeof value !== "string" && rivePlayer.setInput(layer, input, value)) done = true;
+        } else if (splinePlayer.setInput(layer, input, value)) done = true;
       }
     }
     return done;
