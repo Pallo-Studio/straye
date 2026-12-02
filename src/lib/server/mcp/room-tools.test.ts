@@ -698,7 +698,7 @@ describe("working indicator", () => {
 
     const jsx = await run(doc, "get_jsx", { nodeId: board, format: "inline-styles" });
     expect(jsx.text).toContain("<video\n");
-    expect(jsx.text).toContain(`src="${fill.src}"`);
+    expect(jsx.text).toContain(`src={"${fill.src}"}`);
     expect(jsx.text).not.toContain("video:");
 
     const bad = await run(doc, "update_styles", {

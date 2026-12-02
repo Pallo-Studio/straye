@@ -119,7 +119,7 @@ describe("responsive code with prototypes, grid, video and icons", () => {
     const tailwind = responsiveCode(doc, [base], "tailwind") as string;
     expect(tailwind).toContain('import { ArrowRight } from "lucide-react";');
     expect(tailwind).toMatch(/<a href="\/about" style=\{\{ display: "contents" \}\}>\n\s*<ArrowRight size=\{24\}/);
-    expect(tailwind).toMatch(/<video[^>]*\n[\s\S]*className="absolute inset-0/);
+    expect(tailwind).toMatch(/<video[^>]*\n[\s\S]*className=\{"absolute inset-0/);
     expect(tailwind).toContain("max-md:grid-cols-[minmax(0,1fr)]");
   });
 

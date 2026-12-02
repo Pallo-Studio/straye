@@ -258,13 +258,15 @@ const member = (value: string) => value.charAt(0).toUpperCase() + value.slice(1)
  * the file, artboard, state machine, layout and starting inputs. `src` is as given (callers make asset paths absolute).
  */
 export function riveJsx(embed: Embed, indent = "", options: { src?: string; className?: string } = {}): string {
-  const props: string[] = [`src=${JSON.stringify(options.src ?? embed.asset)}`];
-  if (embed.artboard) props.push(`artboard=${JSON.stringify(embed.artboard)}`);
-  if (embed.stateMachine) props.push(`stateMachine=${JSON.stringify(embed.stateMachine)}`);
-  if (embed.animation) props.push(`animation=${JSON.stringify(embed.animation)}`);
+  // Strings go in expression attributes: a JSX string attribute has no escapes, so a quote or backslash in a name
+  // would end it early or change it.
+  const props: string[] = [`src={${JSON.stringify(options.src ?? embed.asset)}}`];
+  if (embed.artboard) props.push(`artboard={${JSON.stringify(embed.artboard)}}`);
+  if (embed.stateMachine) props.push(`stateMachine={${JSON.stringify(embed.stateMachine)}}`);
+  if (embed.animation) props.push(`animation={${JSON.stringify(embed.animation)}}`);
   props.push(`fit={Fit.${member(embed.fit)}}`, `alignment={Alignment.${member(embed.alignment)}}`);
   if (embed.inputs && Object.keys(embed.inputs).length) props.push(`inputs={${JSON.stringify(embed.inputs)}}`);
-  if (options.className) props.push(`className=${JSON.stringify(options.className)}`);
+  if (options.className) props.push(`className={${JSON.stringify(options.className)}}`);
   return `${indent}<RiveEmbed\n${props.map((prop) => `${indent}  ${prop}`).join("\n")}\n${indent}/>`;
 }
 

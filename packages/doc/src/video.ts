@@ -241,9 +241,10 @@ export function videoJsx(
   indent = "",
   options: { className?: string; src?: string; poster?: string } = {},
 ): string {
-  const props: string[] = [`src=${JSON.stringify(options.src ?? fill.src)}`];
+  // Strings go in expression attributes: a JSX string attribute has no escapes.
+  const props: string[] = [`src={${JSON.stringify(options.src ?? fill.src)}}`];
   const poster = options.poster ?? fill.poster;
-  if (poster) props.push(`poster=${JSON.stringify(poster)}`);
+  if (poster) props.push(`poster={${JSON.stringify(poster)}}`);
   if (fill.autoplay) props.push("autoPlay");
   if (fill.loop) props.push("loop");
   if (fill.muted) props.push("muted");
@@ -252,7 +253,7 @@ export function videoJsx(
   if (fill.speed !== 1) setup.push(`video.playbackRate = ${fill.speed};`);
   if (fill.start) setup.push(`video.currentTime = ${fill.start};`);
   if (setup.length) props.push(`ref={(video) => { if (video) { ${setup.join(" ")} } }}`);
-  if (options.className) props.push(`className=${JSON.stringify(options.className)}`);
+  if (options.className) props.push(`className={${JSON.stringify(options.className)}}`);
   else
     props.push(
       `style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: ${JSON.stringify(fill.fit)}, zIndex: -1, borderRadius: "inherit" }}`,

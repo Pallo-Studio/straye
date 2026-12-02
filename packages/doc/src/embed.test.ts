@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { transformWithOxc } from "vite";
 import { describe, expect, it } from "vitest";
 import { createBreakpoint } from "./breakpoints";
 import { componentCode } from "./component-code";
@@ -14,6 +15,7 @@ import {
   RIVE_RUNTIME_VERSION,
   RIVE_SCRIPT_INTEGRITY,
   riveFileProblem,
+  riveJsx,
 } from "./embed";
 import { effectiveStyles, toHtml, toJsx } from "./export";
 import { htmlToSpecs } from "./html";
@@ -21,6 +23,7 @@ import { renderDocumentHtml, renderStyle } from "./render";
 import { responsiveCode } from "./responsive-code";
 import { docFromSnapshot, toSnapshot } from "./snapshot";
 import { toTailwindJsx } from "./tailwind";
+import { normalizeVideoFill, videoJsx } from "./video";
 
 const ASSET = "https://convex.test/assets/assets/file1/0123456789abcdef01234567.riv";
 const OTHER = "https://convex.test/assets/assets/file1/89abcdef0123456789abcdef.riv";
@@ -269,6 +272,34 @@ describe("embeds in instances and breakpoints", () => {
 });
 
 describe("embeds in code", () => {
+  it("write names with quotes and backslashes as JSX that parses back to the same strings", async () => {
+    // JSX string attributes have no escapes, so every string goes in an expression attribute.
+    const odd = ['a"b', "a\\b"];
+    const props = async (jsx: string) => {
+      const { code } = await transformWithOxc(`out = ${jsx.trim()};`, "copy.jsx", { jsx: { runtime: "classic" } });
+      const React = { createElement: (_type: unknown, given: Record<string, unknown>) => given };
+      return new Function("React", "RiveEmbed", "Fit", "Alignment", `let out; ${code} return out;`)(
+        React,
+        null,
+        {},
+        {},
+      );
+    };
+    for (const name of odd) {
+      const embed = { ...rive({ artboard: name, stateMachine: name }), animation: name };
+      expect(await props(riveJsx(embed, "", { src: `https://x.test/${name}.riv`, className: name }))).toMatchObject({
+        src: `https://x.test/${name}.riv`,
+        artboard: name,
+        stateMachine: name,
+        animation: name,
+        className: name,
+      });
+      const fill = normalizeVideoFill({ src: "https://x.test/clip.mp4" });
+      const media = { src: `https://x.test/${name}.mp4`, poster: `https://x.test/${name}.jpg`, className: name };
+      expect(await props(videoJsx(fill, "", media))).toMatchObject(media);
+    }
+  });
+
   it("round-trip through HTML with data-rive, the canvas it draws on skipped", () => {
     const { doc, id } = docWithEmbed(rive({ inputs: { volume: 60 }, fit: "cover" }));
     const html = toHtml(doc, [id]);
@@ -307,16 +338,16 @@ describe("embeds in code", () => {
     expect(jsx).toContain("function RiveEmbed(");
     expect(jsx).toContain("useRive({");
     expect(jsx).toContain("onRiveReady");
-    expect(jsx).toContain(`src="${ASSET}"`);
-    expect(jsx).toContain('artboard="V2"');
-    expect(jsx).toContain('stateMachine="State Machine 1"');
+    expect(jsx).toContain(`src={"${ASSET}"}`);
+    expect(jsx).toContain('artboard={"V2"}');
+    expect(jsx).toContain('stateMachine={"State Machine 1"}');
     expect(jsx).toContain("fit={Fit.Contain}");
     expect(jsx).toContain("alignment={Alignment.Center}");
     expect(jsx).toContain('inputs={{"volume":60,"isPlaying":true}}');
     // Once, however many embeds.
     expect(jsx.match(/function RiveEmbed/g)).toHaveLength(1);
     const tailwind = toTailwindJsx(doc, [id]);
-    expect(tailwind).toContain('className="absolute inset-0 -z-10 size-full rounded-[inherit]"');
+    expect(tailwind).toContain('className={"absolute inset-0 -z-10 size-full rounded-[inherit]"}');
     expect(tailwind).toContain("function RiveEmbed(");
   });
 
