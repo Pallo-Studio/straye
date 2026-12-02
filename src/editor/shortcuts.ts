@@ -227,6 +227,21 @@ const BOOLEAN_KEYS: Record<string, BooleanOp> = {
   KeyX: "exclude",
 };
 
+/**
+ * Whether the key's target is a button-like control reached from the keyboard (it shows its focus ring). One that
+ * was clicked keeps focus without the ring, and the canvas keys still work after it, as they always have.
+ */
+function isControl(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (!target.matches("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab]"))
+    return false;
+  try {
+    return target.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
 export function useShortcuts(store: EditorStore, interactions: Interactions, collab?: Collab) {
   useEffect(() => {
     let zoomReturn: Tool | null = null;
@@ -239,6 +254,9 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
       if (prototypeKey(store, event)) return;
       const mod = hasMod(event);
       const key = event.key;
+      // A button, checkbox or radio in a panel or popup that has focus takes Tab and Enter as the browser means
+      // them, moving focus on and pressing it; the canvas keeps them while nothing outside it has focus.
+      if ((key === "Tab" || key === "Enter") && !mod && isControl(event.target)) return;
       const lower = key.toLowerCase();
       const readOnly = store.view.readOnly;
       const handled = () => event.preventDefault();
