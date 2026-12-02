@@ -15,6 +15,7 @@ import {
   MAX_SPLINE_BYTES,
   normalizeEmbed,
   normalizeSplineVariables,
+  SPLINE_IMPORT,
   SPLINE_POSTER_MS,
   SPLINE_REACT_VERSION,
   SPLINE_RUNTIME_PATH,
@@ -188,6 +189,30 @@ describe("Spline embeds in instances and breakpoints", () => {
       /sceneEmbed=\{<Spline\s+scene=\{"https:\/\/prod\.spline\.design\/6Wq1Q7YGyM-iab9i\/scene\.splinecode"\}/,
     );
     expect(code).toContain('spline.setVariables({"count":2});');
+  });
+
+  it("import Spline in component code when only an instance has a scene, not the main", () => {
+    const doc = new CanvasDoc();
+    const pageId = doc.createPage("Page 1");
+    const card = doc.createNode(
+      {
+        type: "frame",
+        name: "Card",
+        styles: { width: 300, height: 300 },
+        children: [{ type: "rectangle", name: "Scene", styles: { width: 300, height: 300 } }],
+      },
+      { parentId: null, pageId },
+    );
+    const main = createComponent(doc, [card]);
+    const page = doc.createNode(
+      { type: "frame", name: "Page", styles: { width: 400, height: 400 } },
+      { parentId: null, pageId },
+    );
+    const placed = createInstance(doc, main, { parentId: page, pageId });
+    doc.setEmbed([doc.childIds(placed)[0] as string], spline());
+    const code = componentCode(doc, [page], "inline");
+    expect(code).toContain("<Spline");
+    expect(code).toContain(SPLINE_IMPORT);
   });
 
   it("follow the base design in a breakpoint, which can override them", () => {
