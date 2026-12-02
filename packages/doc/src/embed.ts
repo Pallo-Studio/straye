@@ -218,7 +218,7 @@ const RIVE_MAJOR_VERSION = 7;
  */
 export function riveFileProblem(head: Uint8Array): string | null {
   if (head.length < 5 || head[0] !== 0x52 || head[1] !== 0x49 || head[2] !== 0x56 || head[3] !== 0x45)
-    return "That file isn't a Rive file (.riv).";
+    return "That file isn't a Rive file (.riv). Export the file from the Rive editor as a .riv and use that.";
   if (head[4] !== RIVE_MAJOR_VERSION)
     return `That .riv is format version ${head[4]}; Straye plays version ${RIVE_MAJOR_VERSION}. Export it again from the Rive editor.`;
   return null;

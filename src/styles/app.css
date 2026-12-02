@@ -54,6 +54,20 @@
     0 1px 3px rgb(14 18 27 / 0.16);
 }
 
+/*
+ * An embed that hasn't drawn yet, can't, or waits past the live-scene cap without a poster: a quiet placeholder the
+ * size of the layer, so its frame never sits empty and the scene doesn't pop in from nothing. Exports swap the whole
+ * layer for a picture, so this never reaches them.
+ */
+[data-embed-layer] {
+  transition: background-color 160ms ease-out;
+}
+[data-embed-layer][data-embed-state="loading"],
+[data-embed-layer][data-embed-state="error"],
+[data-embed-layer][data-embed-state="capped"]:not(:has(> img)) {
+  background-color: rgb(128 128 128 / 0.14);
+}
+
 /* The selection in a text being edited while focus is in the inspector or the link field (text-editor.tsx). */
 ::highlight(straye-text-range) {
   background-color: rgb(41 111 240 / 0.28);

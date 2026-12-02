@@ -7,8 +7,8 @@ import {
   type TransformPatch,
 } from "@straye/doc";
 import { cn } from "@straye/ui";
-import type { ReactNode } from "react";
-import { IconAction, NumberField, Row, Section, Seg, Toggle } from "./controls";
+import { type ReactNode, useState } from "react";
+import { EmptySection, IconAction, NumberField, Row, Section, Seg, Toggle } from "./controls";
 import { common, useSelection } from "./use-selection";
 
 // 3D transforms (Figma's 3D transform and perspective, @straye/doc transform.ts): a layer's turn about X, Y and Z, its
@@ -30,11 +30,12 @@ const pct = (value: number) => Math.round(value * 1000) / 10;
 
 export function TransformSection() {
   const { store, ids, nodes, readOnly } = useSelection();
+  const [opened, setOpened] = useState<string | null>(null);
   if (!nodes.length) return null;
   const transforms = nodes.map((node) => readTransform(node));
   const field = <K extends keyof Transform>(key: K, fallback: NonNullable<Transform[K]>) =>
     common(transforms, (t) => JSON.stringify(t[key] ?? fallback));
-  const number = (key: "rotate" | "rotateX" | "rotateY" | "depth") => {
+  const number = (key: "rotateX" | "rotateY" | "depth") => {
     const value = field(key, 0);
     return value === null ? null : (JSON.parse(value) as number);
   };
@@ -44,15 +45,18 @@ export function TransformSection() {
   const flipX = field("flipX", false) === "true";
   const flipY = field("flipY", false) === "true";
   const write = (patch: TransformPatch) => store.edit((doc) => doc.setTransform(ids, patch));
-  const any = transforms.some((t) => Object.keys(t).length > 0);
-  const tilted = transforms.some((t) => t.rotateX || t.rotateY || t.depth);
   const raw = common(nodes, (node) => node.styles.transform ?? "");
+  // A plain turn is the Layout section's angle: only what that can't show opens this section.
+  const set = transforms.some((t) => Object.keys(t).some((key) => key !== "rotate"));
+  const key = ids.join(" ");
+  if (!set && !raw && opened !== key)
+    return <EmptySection label="Transform" onAdd={() => setOpened(key)} disabled={readOnly} />;
 
   return (
     <Section
       title="Transform"
       action={
-        any && !readOnly ? (
+        set && !readOnly ? (
           <button
             type="button"
             className="text-xs leading-4 text-text-2 hover:text-text"
@@ -78,7 +82,7 @@ export function TransformSection() {
       <Row>
         <NumberField
           label="X"
-          title="Rotate about X (tilt forward and back)"
+          title="Rotate about X (tilt forward and back). On the canvas, drag the upright ring; Shift snaps to 15°."
           value={number("rotateX")}
           suffix="°"
           onChange={(v) => write({ rotateX: v || null })}
@@ -87,7 +91,7 @@ export function TransformSection() {
         />
         <NumberField
           label="Y"
-          title="Rotate about Y (turn left and right)"
+          title="Rotate about Y (turn left and right). On the canvas, drag the flat ring; Shift snaps to 15°."
           value={number("rotateY")}
           suffix="°"
           onChange={(v) => write({ rotateY: v || null })}
@@ -95,42 +99,13 @@ export function TransformSection() {
           placeholder="Mixed"
         />
         <NumberField
-          label="Z"
-          title="Rotate about Z (the 2D rotation)"
-          value={number("rotate")}
-          suffix="°"
-          onChange={(v) => write({ rotate: v || null })}
-          disabled={readOnly}
-          placeholder="Mixed"
-        />
-      </Row>
-      <Row>
-        <NumberField
           label="D"
-          title="Depth: toward the camera (translateZ)"
-          className="w-[96px] shrink-0"
+          title="Depth in px: toward the camera (translateZ)"
           value={number("depth")}
-          suffix="px"
           onChange={(v) => write({ depth: v || null })}
           disabled={readOnly}
           placeholder="Mixed"
         />
-        <FlipButton
-          label="Flip horizontal"
-          active={flipX}
-          disabled={readOnly}
-          onClick={() => write({ flipX: !flipX || null })}
-        >
-          <FlipGlyph />
-        </FlipButton>
-        <FlipButton
-          label="Flip vertical"
-          active={flipY}
-          disabled={readOnly}
-          onClick={() => write({ flipY: !flipY || null })}
-        >
-          <FlipGlyph vertical />
-        </FlipButton>
       </Row>
       <Row className="items-start">
         <OriginGrid
@@ -159,19 +134,34 @@ export function TransformSection() {
               placeholder="Mixed"
             />
           </Row>
-          <Toggle
-            label="Hide backface"
-            checked={backface === JSON.stringify("hidden")}
-            disabled={readOnly}
-            onChange={(on) => write({ backface: on ? "hidden" : null })}
-          />
+          <Row className="justify-between">
+            <Toggle
+              label="Hide backface"
+              checked={backface === JSON.stringify("hidden")}
+              disabled={readOnly}
+              onChange={(on) => write({ backface: on ? "hidden" : null })}
+            />
+            <Row className="gap-0.5">
+              <FlipButton
+                label="Flip horizontal"
+                active={flipX}
+                disabled={readOnly}
+                onClick={() => write({ flipX: !flipX || null })}
+              >
+                <FlipGlyph />
+              </FlipButton>
+              <FlipButton
+                label="Flip vertical"
+                active={flipY}
+                disabled={readOnly}
+                onClick={() => write({ flipY: !flipY || null })}
+              >
+                <FlipGlyph vertical />
+              </FlipButton>
+            </Row>
+          </Row>
         </div>
       </Row>
-      {tilted && (
-        <p className="text-[11px] leading-[14px] text-text-fade">
-          Alt drag a rotate handle, or drag the rings on the canvas, to orbit. Shift snaps to 15°.
-        </p>
-      )}
       {raw && (
         <p
           className="truncate font-mono text-[11px] leading-[14px] text-text-fade"
@@ -252,9 +242,12 @@ function OriginGrid({
             title={`Origin ${pct(x)}% ${pct(y)}%`}
             disabled={disabled}
             onClick={() => onChange([x, y])}
-            className="flex items-center justify-center rounded-[4px] hover:bg-hover"
+            className={cn(
+              "flex items-center justify-center rounded-[4px]",
+              active ? "bg-card dark:bg-[#26262a]" : "hover:bg-hover",
+            )}
           >
-            <span className={cn("size-1.5 rounded-full", active ? "bg-accent" : "bg-text-fade/50")} />
+            <span className={cn("size-1.5 rounded-full", active ? "bg-text" : "bg-text-fade/50")} />
           </button>
         );
       })}
@@ -274,6 +267,7 @@ export function perspectiveRange(size: number): { min: number; max: number } {
 /** Frames: the camera over the layers inside, and whether they keep their 3D. */
 export function SceneSection() {
   const { store, ids, nodes, readOnly } = useSelection();
+  const [opened, setOpened] = useState<string | null>(null);
   if (!nodes.length || !nodes.every((node) => node.type === "frame")) return null;
   const scenes = nodes.map((node) => node.scene3d ?? {});
   const perspective = common(scenes, (scene) => scene.perspective ?? 0);
@@ -285,6 +279,8 @@ export function SceneSection() {
   const range = perspectiveRange(Math.max(...sizes));
   const any = scenes.some((scene) => Object.keys(scene).length > 0);
   if (!any && readOnly) return null;
+  const key = ids.join(" ");
+  if (!any && opened !== key) return <EmptySection label="3D scene" onAdd={() => setOpened(key)} />;
 
   return (
     <Section
@@ -302,28 +298,27 @@ export function SceneSection() {
         ) : undefined
       }
     >
-      <Row>
-        <NumberField
-          label="P"
-          title="Perspective: the camera's distance. Empty is none."
-          className="w-[96px] shrink-0"
-          value={perspective === null ? null : perspective || null}
-          suffix="px"
-          min={0}
-          onChange={(v) => write({ perspective: v || null })}
-          disabled={readOnly}
-          placeholder={perspective === null ? "Mixed" : "None"}
-        />
+      <Row className="gap-2.5">
         <input
           type="range"
           aria-label="Perspective"
-          className="min-w-0 flex-1 accent-[var(--color-accent)]"
+          className="straye-range min-w-0 flex-1"
           min={range.min}
           max={range.max}
           // Near is strong: the slider runs from barely there (left) to strong (right).
           value={range.max + range.min - Math.min(range.max, Math.max(range.min, perspective || range.max))}
           disabled={readOnly}
           onChange={(event) => write({ perspective: range.max + range.min - Number(event.currentTarget.value) })}
+        />
+        <NumberField
+          label="P"
+          title="Perspective in px: the camera's distance. Empty is none."
+          className="w-[96px] shrink-0"
+          value={perspective === null ? null : perspective || null}
+          min={0}
+          onChange={(v) => write({ perspective: v || null })}
+          disabled={readOnly}
+          placeholder={perspective === null ? "Mixed" : "None"}
         />
       </Row>
       <Row>

@@ -77,6 +77,7 @@ export function SplineLayer({ node }: { node: NodeData }) {
         />
       )}
       {state.capped && <PlayButton onPlay={() => handle?.play()} />}
+      {state.error && !state.capped && <PlayButton>This scene didn't load</PlayButton>}
     </div>
   );
 }
@@ -107,31 +108,44 @@ const PLAY_STYLE: CSSProperties = {
 
 /** The Play button's size on screen at scale 1, about. */
 const BUTTON = { width: 72, height: 32 };
+/** The didn't-load line's, about. */
+const NOTE = { width: 150, height: 32 };
 
 /**
- * Click to play, for a scene past the live-scene cap. It sits in the layer, so the canvas zoom would shrink it with
- * the scene: it scales back by the zoom to stay the same size on screen. Mounted only while a scene waits, so only
- * those follow the zoom.
+ * Click to play, for a scene past the live-scene cap; without `onPlay`, a line saying the scene didn't load (the
+ * Embed section says why and what to do). It sits in the layer, so the canvas zoom would shrink it with the scene: it
+ * scales back by the zoom to stay the same size on screen. Mounted only while a scene waits or failed, so only those
+ * follow the zoom.
  */
-function PlayButton({ onPlay }: { onPlay: () => void }) {
+function PlayButton({ onPlay, children }: { onPlay?: () => void; children?: string }) {
   const zoom = useView((view) => view.camera.zoom);
-  const ref = useRef<HTMLButtonElement | null>(null);
+  const ref = useRef<HTMLElement | null>(null);
   // The layer's own size, in its coordinates: the button never grows past it, however far out the canvas zooms.
   const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const layer = ref.current?.parentElement;
     if (layer) setRoom({ width: layer.clientWidth, height: layer.clientHeight });
   }, []);
-  const fit = room ? Math.min((room.width * 0.8) / BUTTON.width, (room.height * 0.8) / BUTTON.height) : Infinity;
+  const size = onPlay ? BUTTON : NOTE;
+  const fit = room ? Math.min((room.width * 0.8) / size.width, (room.height * 0.8) / size.height) : Infinity;
   const scale = Math.min(1 / Math.max(0.01, zoom), fit);
+  const style = { ...PLAY_STYLE, transform: `translate(-50%, -50%) scale(${scale})` };
+  if (!onPlay)
+    return (
+      <span ref={ref} data-embed-chrome="" style={{ ...style, cursor: "default", pointerEvents: "none" }}>
+        {children}
+      </span>
+    );
   return (
     <button
-      ref={ref}
+      ref={(element) => {
+        ref.current = element;
+      }}
       type="button"
       data-embed-chrome=""
       data-spline-play=""
       title="Four 3D scenes are playing already. Click to play this one instead."
-      style={{ ...PLAY_STYLE, transform: `translate(-50%, -50%) scale(${scale})` }}
+      style={style}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();

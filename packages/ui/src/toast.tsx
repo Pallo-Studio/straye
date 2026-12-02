@@ -55,9 +55,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={toast.id}
             data-leaving={leaving || undefined}
             role={toast.tone === "error" ? "alert" : "status"}
-            className="toast-in pointer-events-auto flex h-11 items-center gap-3 rounded-[14px] bg-toast pr-2 pl-4 text-[13.5px] leading-[18px] tracking-ui text-white shadow-chip transition-[opacity,translate] duration-150 data-[leaving]:translate-y-1 data-[leaving]:opacity-0"
+            className="toast-in pointer-events-auto flex min-h-11 items-center gap-3 rounded-[14px] bg-toast py-[7px] pr-2 pl-4 text-[13.5px] leading-[18px] tracking-ui text-white shadow-chip transition-[opacity,translate] duration-150 data-[leaving]:translate-y-1 data-[leaving]:opacity-0"
           >
-            <span className="max-w-[60vw] truncate">{toast.text}</span>
+            <span className="max-w-[min(60vw,480px)] text-pretty">{toast.text}</span>
             {toast.action ? (
               <button
                 type="button"

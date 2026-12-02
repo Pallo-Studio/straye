@@ -143,3 +143,30 @@ describe("animation section helpers", () => {
     expect(editorAssetBases({})).toEqual([]);
   });
 });
+
+describe("pasting a Spline link", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says the scene was added once its layer is in, not while it is still being kept", async () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    });
+    const store = new EditorStore(new Y.Doc(), { readOnly: false });
+    const pageId = store.doc.ensurePage();
+    store.set({ pageId });
+    const notes: { message: string; layers: number }[] = [];
+    store.notify = (message) => notes.push({ message, layers: store.doc.childIds(null, pageId).length });
+    const source = "https://prod.spline.design/6Wq1Q7YGyM-iab9i/scene.splinecode";
+    store.room = {
+      fileId: "file",
+      token: async () => "pass",
+      keepSplineScene: async (url) => ({ url: "https://kept.test/scene.splinecode", sourceUrl: url }),
+    };
+    await pasteContent(store, { html: "", text: source, files: [] });
+    expect(notes).toEqual([
+      { message: "Fetching the Spline scene", layers: 0 },
+      { message: "Added the Spline scene", layers: 1 },
+    ]);
+  });
+});

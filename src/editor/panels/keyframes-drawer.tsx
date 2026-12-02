@@ -110,10 +110,12 @@ export function KeyframesDrawer({
       <span ref={anchor} aria-hidden className="block size-0" />
       <Popover.Portal>
         <Popover.Positioner
-          anchor={anchor}
+          // Beside the inspector, as the colour and font pickers open: the section it is opened from, not the link at
+          // the header's far end, so the drawer never covers the animation it edits.
+          anchor={() => anchor.current?.closest("section") ?? anchor.current}
           side="left"
           align="start"
-          sideOffset={28}
+          sideOffset={14}
           collisionPadding={12}
           className="z-50"
         >

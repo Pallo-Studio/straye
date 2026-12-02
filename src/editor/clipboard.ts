@@ -161,7 +161,7 @@ export async function pasteFromClipboard(store: EditorStore, mode: PasteMode) {
 
 export async function pasteContent(store: EditorStore, content: ClipboardContent, mode: PasteMode = "normal") {
   if (store.view.readOnly) return;
-  const specs = await readSpecs(store, content);
+  const { specs, added } = await readSpecs(store, content);
   if (!specs.length) return;
   // @keyframes in the HTML's <style> come in with the layers, in the same edit (paste-keyframes.ts).
   const css = stylesheetsIn(content.html || (/^\s*</.test(content.text) ? content.text : ""));
@@ -176,23 +176,31 @@ export async function pasteContent(store: EditorStore, content: ClipboardContent
   if (mode === "over") pasteOver(store, specs, after);
   else if (mode === "replace") pasteToReplace(store, specs, after);
   else insertSpecs(store, specs, undefined, after);
-  const message = skippedKeyframesMessage(report);
-  if (message) store.notify?.(message);
+  // Said once the layers are in, so it doesn't run ahead of the insert; a keyframes problem rides along with it
+  // rather than replacing it.
+  const notice = [added, skippedKeyframesMessage(report)].filter(Boolean).join(". ");
+  if (notice) store.notify?.(notice);
 }
 
-/** The clipboard as node specs: the controller's own nodes, else Figma's, else images (uploaded), else HTML, else text. */
-async function readSpecs(store: EditorStore, content: ClipboardContent): Promise<NodeSpec[]> {
+/**
+ * The clipboard as node specs: the controller's own nodes, else Figma's, else images (uploaded), else HTML, else text.
+ * `added` is what to say once they are inserted, for a paste that took long enough to need it.
+ */
+async function readSpecs(
+  store: EditorStore,
+  content: ClipboardContent,
+): Promise<{ specs: NodeSpec[]; added?: string }> {
   // Shader fills in pasted HTML are checked against the shader library, which loads on first need.
   if (content.html.includes("data-shader") || content.text.includes("data-shader")) await loadShaderLibrary();
   const own = content.html ? readOwnSpecs(content.html) : null;
-  if (own) return own;
+  if (own) return { specs: own };
   const figma = hasFigmaPayload(content.html);
   if (figma) {
     try {
       // Loaded on first use: the kiwi decoder and Figma's schema are only needed here.
       const { figmaSpecs } = await import("./figma/paste");
       const specs = await figmaSpecs(store, content.html);
-      if (specs.length) return specs;
+      if (specs.length) return { specs };
       store.notify?.("Nothing in this Figma copy can be pasted here.");
     } catch (error) {
       if (!(error instanceof FigmaPasteError)) throw error;
@@ -206,33 +214,29 @@ async function readSpecs(store: EditorStore, content: ClipboardContent): Promise
     const problem = splineLinkProblem(link);
     if (problem) {
       store.notify?.(problem);
-      return [];
+      return { specs: [] };
     }
-    return [await splineSpec(store, link.url)];
+    // Fetching and keeping the scene takes a few seconds: say it is under way, so the paste doesn't look lost.
+    store.notify?.("Fetching the Spline scene");
+    return { specs: [await splineSpec(store, link.url)], added: "Added the Spline scene" };
   }
   const images = content.files.filter((file) => file.type.startsWith("image/"));
   if (images.length) {
     const room = roomIn(store, insertTarget(store).parentId);
-    return Promise.all(images.map((file) => imageSpec(store, file, room)));
+    return { specs: await Promise.all(images.map((file) => imageSpec(store, file, room))) };
   }
   // Figma's HTML is only its payload, nothing to draw: past this point its copy has failed.
   if (content.html.trim() && !figma) {
     const specs = htmlToSpecs(content.html);
-    if (specs.length) return specs;
+    if (specs.length) return { specs };
   }
   const text = content.text;
-  if (!text.trim()) return [];
+  if (!text.trim()) return { specs: [] };
   if (/^\s*</.test(text)) {
     const specs = htmlToSpecs(text);
-    if (specs.length) return specs;
+    if (specs.length) return { specs };
   }
-  return [
-    {
-      type: "text",
-      text,
-      styles: newTextStyles(lastTextType()),
-    },
-  ];
+  return { specs: [{ type: "text", text, styles: newTextStyles(lastTextType()) }] };
 }
 
 /** The specs' own left and top, relative to the group's top left, so they keep their spacing wherever they land. */

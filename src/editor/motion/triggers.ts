@@ -40,6 +40,86 @@ export function restart(element: HTMLElement, animations: Animation[], trigger: 
   }
 }
 
+type Pointer = { clientX: number; clientY: number };
+type Box = { left: number; top: number; right: number; bottom: number; width: number };
+
+/**
+ * Reports when the pointer comes onto `element` and goes off it. Going off is judged against the box the layer had
+ * when the pointer came in, before it started to move: an animation that slides or shrinks the layer out from under a
+ * resting pointer would otherwise end the hover, snap back under the pointer and start again, many times a second.
+ * `view` is the window, where the pointer is followed while it is over that box but off the moved layer.
+ *
+ * That grace is for a mouse only: a touch or pen lifted off the layer ends the hover at once. Leaving the window
+ * (pointerout with nothing to go to), the window losing focus, and a wheel pan or zoom, which moves the layer so the
+ * saved box no longer says where it rests, end it too.
+ */
+export function watchHover(
+  element: EventTarget & { getBoundingClientRect(): Box },
+  view: EventTarget,
+  onChange: (on: boolean) => void,
+): () => void {
+  let rest: Box | null = null;
+  let following = false;
+  const inside = (event: Pointer) =>
+    !!rest &&
+    rest.width > 0 &&
+    event.clientX >= rest.left &&
+    event.clientX <= rest.right &&
+    event.clientY >= rest.top &&
+    event.clientY <= rest.bottom;
+  const unfollow = () => {
+    following = false;
+    view.removeEventListener("pointermove", follow);
+  };
+  const off = () => {
+    unfollow();
+    view.removeEventListener("pointerout", out);
+    view.removeEventListener("blur", off);
+    view.removeEventListener("wheel", wheel, true);
+    if (!rest) return;
+    rest = null;
+    onChange(false);
+  };
+  const follow = (event: Event) => {
+    if (!inside(event as unknown as Pointer)) off();
+  };
+  // pointerout bubbles to the window from whatever the pointer was over: no relatedTarget means it left the page.
+  const out = (event: Event) => {
+    if ((event as PointerEvent).relatedTarget === null) off();
+  };
+  // While the pointer is still on the layer, the pan moves the layer out from under it and pointerleave follows; the
+  // saved box is stale by then, so it is forgotten and that leave ends the hover. Off the layer, it ends now.
+  const wheel = () => {
+    if (following) off();
+    else if (rest) rest = { ...rest, width: 0 };
+  };
+  const enter = () => {
+    unfollow();
+    if (rest) return;
+    rest = element.getBoundingClientRect();
+    view.addEventListener("pointerout", out);
+    view.addEventListener("blur", off);
+    view.addEventListener("wheel", wheel, { capture: true, passive: true });
+    onChange(true);
+  };
+  const leave = (event: Event) => {
+    if ((event as PointerEvent).pointerType === "mouse" && inside(event as unknown as Pointer)) {
+      following = true;
+      view.addEventListener("pointermove", follow);
+    } else off();
+  };
+  element.addEventListener("pointerenter", enter);
+  element.addEventListener("pointerleave", leave);
+  return () => {
+    element.removeEventListener("pointerenter", enter);
+    element.removeEventListener("pointerleave", leave);
+    unfollow();
+    view.removeEventListener("pointerout", out);
+    view.removeEventListener("blur", off);
+    view.removeEventListener("wheel", wheel, true);
+  };
+}
+
 /**
  * Drives one layer's animation triggers and its off-screen pause. `animations` is the layer's list; `prototype`
  * plays the prototype trigger (the player).
@@ -58,22 +138,14 @@ export function useAnimationTriggers(
     const offs: (() => void)[] = [];
     const triggers = new Set(animations.map((animation) => animation.trigger ?? "load"));
     offs.push(motionClock.watch(element, (visible) => element.toggleAttribute("data-motion-paused", !visible)));
-    if (triggers.has("hover")) {
-      const enter = () => {
-        restart(element, animations, "hover");
-        setOn(element, "hover", true);
-      };
-      const leave = () => {
-        setOn(element, "hover", false);
-        restart(element, animations, "hover");
-      };
-      element.addEventListener("pointerenter", enter);
-      element.addEventListener("pointerleave", leave);
-      offs.push(() => {
-        element.removeEventListener("pointerenter", enter);
-        element.removeEventListener("pointerleave", leave);
-      });
-    }
+    if (triggers.has("hover"))
+      offs.push(
+        watchHover(element, window, (on) => {
+          if (on) restart(element, animations, "hover");
+          setOn(element, "hover", on);
+          if (!on) restart(element, animations, "hover");
+        }),
+      );
     if (triggers.has("inView"))
       offs.push(
         motionClock.watch(element, (visible) => {
