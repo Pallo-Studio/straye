@@ -1,14 +1,19 @@
 "use node";
 
 import { ConvexError, v } from "convex/values";
+import { SPLINE_TYPE, splineLink, splineLinkProblem } from "../packages/doc/src/embed";
+import { fetchCapped } from "../src/lib/server/fetch-capped";
+import { mayLoad, publicFetch } from "../src/lib/server/render/network";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, action } from "./_generated/server";
+import { storeBytes } from "./assets";
 import { publicFunction } from "./lib/access";
 import {
   assetLimit,
   bareType,
   IMAGE_TYPES,
+  MAX_SPLINE_BYTES,
   MAX_THUMBNAIL_BYTES,
   MAX_VIDEO_BYTES,
   newAssetKey,
@@ -283,6 +288,40 @@ export const finishFont = publicFunction(
         result: { key, url, fontId: registered.id },
       });
       return { id: registered.id, url };
+    },
+  }),
+);
+
+/**
+ * Keeps a Spline scene with a file: the .splinecode at a code export URL (https://prod.spline.design/<id>/
+ * scene.splinecode), fetched once here so the file never depends on Spline's servers to draw it. The fetch reaches
+ * the public internet only, checking every redirect and every address it dials (render/network.ts), reads 25 MB at
+ * most, and the bytes must start like a scene. They are kept like an upload, against the workspace's storage.
+ * Other Spline links (a viewer page, the editor) are refused with what to copy instead. Editors only.
+ */
+export const fetchSplineScene = publicFunction(
+  action({
+    args: { pass: v.string(), url: v.string() },
+    returns: v.object({ url: v.string(), sourceUrl: v.string(), bytes: v.number() }),
+    handler: async (ctx, args): Promise<{ url: string; sourceUrl: string; bytes: number }> => {
+      const access: { fileId: Id<"files">; userId: string; editor: boolean } = await ctx.runQuery(
+        internal.docOpsData.access,
+        { pass: args.pass },
+      );
+      if (!access.editor) refuse(NOT_EDITOR, "not_allowed");
+      const link = splineLink(args.url);
+      if (!link) return refuse("That isn't a Spline link. Copy the code export URL that ends in scene.splinecode.");
+      const problem = splineLinkProblem(link);
+      if (problem) return refuse(problem);
+      const bytes = await fetchCapped(link.url, {
+        mayFetch: (url) => mayLoad(url, new Set()),
+        fetcher: publicFetch,
+        maxBytes: MAX_SPLINE_BYTES,
+        tooLarge: "Spline scenes can be up to 25 MB.",
+        fail: (message) => refuse(message),
+      });
+      const url = await storeBytes(ctx, access.fileId, access.userId, bytes, SPLINE_TYPE);
+      return { url, sourceUrl: link.url, bytes: bytes.byteLength };
     },
   }),
 );
