@@ -1,3 +1,4 @@
+import type { AnimationOutput } from "./animation-code";
 import { parseStyleAttribute, px, splitTopLevel } from "./css";
 import type { CanvasDoc } from "./doc";
 import { effectiveStyles, iconElementJsx, shaderElementJsx, styleObject, withShaderImports } from "./export";
@@ -686,13 +687,24 @@ function attrsFor(styles: Styles): string {
 }
 
 /** "Copy as Tailwind" and get_jsx in tailwind mode: JSX with className, and inline styles as fallback. */
-export function toTailwindJsx(doc: CanvasDoc, ids: string[], options: { header?: boolean } = {}): string {
-  // The prototype's links and hover variants, where they map onto plain code (prototype-code.ts).
-  const proto = new PrototypeCode(doc, "tailwind", ids);
+export function toTailwindJsx(
+  doc: CanvasDoc,
+  ids: string[],
+  options: {
+    header?: boolean;
+    animation?: AnimationOutput;
+    /** Hands over the code's animation header (Motion's import, animations.css) when the header is left out. */
+    animationHeader?: (header: string) => void;
+  } = {},
+): string {
+  // The prototype's links and hover variants, where they map onto plain code (prototype-code.ts), and the layers'
+  // animations as animate-[...] classes with an animations.css, or as Motion (animation-code.ts).
+  const proto = new PrototypeCode(doc, "tailwind", ids, { animation: options.animation });
   const body = doc
     .roots(ids)
     .map((id) => nodeJsx(doc, id, 0, true, proto))
     .join("\n");
+  if (options.header === false) options.animationHeader?.(proto.animation.header());
   return withShaderImports(doc, ids, options.header === false ? body : withPrototypeHeader(proto, body));
 }
 

@@ -1,3 +1,5 @@
+import { type Animation, animationLonghands, isAnimationStyle } from "./animation";
+import type { AnimationOutput } from "./animation-code";
 import { applyStyles, findMain, PATH_SEP, PLACEMENT_PROPS, parseRef, qualifyRef, stripPlacement } from "./components";
 import { CanvasDoc } from "./doc";
 import { effectiveStyles, iconElementJsx, shaderElementJsx, styleObject, svgNodeJsx } from "./export";
@@ -310,8 +312,15 @@ class Generator {
       };
     } else if (field.startsWith("styles.")) {
       const css = field.slice(7);
-      // The transform's properties as the main's layer draws them: its fields compiled in.
-      const value = ((TRANSFORM_CSS as readonly string[]).includes(css) ? nodeStyles(layer) : layer.styles)[css];
+      // The transform's properties as the main's layer draws them: its fields compiled in. The same for its
+      // animations, which an instance's own list sets through these props.
+      const value = (
+        (TRANSFORM_CSS as readonly string[]).includes(css)
+          ? nodeStyles(layer)
+          : isAnimationStyle(css)
+            ? animationLonghands(layer.animation)
+            : layer.styles
+      )[css];
       prop = {
         name: this.propName(component, `${layer.name} ${css}`),
         key,
@@ -386,6 +395,12 @@ class Generator {
       for (const [css, value] of Object.entries(override.styles ?? {}))
         if (value && !(css in fields)) entries.push([`styles.${css}`, value]);
       for (const [css, value] of Object.entries(fields)) entries.push([`styles.${css}`, value]);
+      // An instance's own animations for the layer: the animation longhands its list draws (animation.ts).
+      if (override.animation) {
+        this.proto.animation.use(override.animation);
+        for (const [css, value] of Object.entries(animationStyles(override.animation)))
+          entries.push([`styles.${css}`, value]);
+      }
       for (const [field, value] of Object.entries(override.semantics ?? {}))
         if (value !== undefined && (field === "tag" || SEMANTIC_ATTRS[field]))
           entries.push([`semantics.${field}`, value]);
@@ -655,6 +670,11 @@ class Generator {
           if (value && prop in styles) style[prop] = styles[prop] as string;
         // Its own transform and camera fields, which live beside its styles: the CSS they draw over the main's.
         if (raw) Object.assign(style, fieldStyles(raw, styles));
+        // And its own animations, which replace its main's (an empty list stops them).
+        if (raw?.animation) {
+          this.proto.animation.use(raw.animation);
+          Object.assign(style, animationStyles(raw.animation));
+        }
         if (Object.keys(style).length) attrs.push(`style={${styleObject(style)}}`);
         // A shader the instance set on its root, or took off it.
         if (raw && (raw.shader || raw.instance?.noShader)) {
@@ -866,9 +886,14 @@ export function usesComponents(doc: CanvasDoc, ids: string[]): boolean {
  * The selection as React code with its components as function components, or null when it uses none (callers then
  * keep their plain output).
  */
-export function componentCode(doc: CanvasDoc, ids: string[], format: CodeFormat): string | null {
+export function componentCode(
+  doc: CanvasDoc,
+  ids: string[],
+  format: CodeFormat,
+  options: { animation?: AnimationOutput } = {},
+): string | null {
   if (!usesComponents(doc, ids)) return null;
-  const generator = new Generator(doc, format, new PrototypeCode(doc, format, ids));
+  const generator = new Generator(doc, format, new PrototypeCode(doc, format, ids, { animation: options.animation }));
   const roots = doc.roots(ids);
   const usage = roots.map((id) => generator.selection(id, 0, true)).filter(Boolean);
   if (!generator.hasComponents()) return null;
@@ -879,4 +904,9 @@ export function componentCode(doc: CanvasDoc, ids: string[], format: CodeFormat)
     .filter(Boolean)
     .join("\n");
   return `${imports ? `${imports}\n\n` : ""}${withPrototypeHeader(generator.proto, `${definitions}\n\n${body}`)}\n`;
+}
+
+/** An animation list as the longhands it draws; an empty list as animation-name none, which stops the main's. */
+function animationStyles(list: Animation[]): Styles {
+  return list.length ? animationLonghands(list) : { animationName: "none" };
 }

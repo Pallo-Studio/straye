@@ -1,3 +1,4 @@
+import { AnimationCode, type AnimationOutput } from "./animation-code";
 import { type BreakpointFrame, breakpointFrames, rangeLabel } from "./breakpoints";
 import { PATH_SEP } from "./components";
 import { camelToKebab } from "./css";
@@ -450,17 +451,32 @@ export function responsiveHtml(
  * media queries: HTML with a stylesheet, a React component with its stylesheet, or a React component with
  * Tailwind's responsive variants. Null when the selection isn't such a frame.
  */
-export function responsiveCode(doc: CanvasDoc, ids: string[], format: ResponsiveFormat): string | null {
+export function responsiveCode(
+  doc: CanvasDoc,
+  ids: string[],
+  format: ResponsiveFormat,
+  settings: { animation?: AnimationOutput } = {},
+): string | null {
   if (format === "html") {
-    const parts = responsiveHtml(doc, ids);
-    return parts
-      ? `<!-- ${parts.summary.replace(/--/g, "")} -->\n<style>\n${escapeStyleText(parts.css)}\n</style>\n${parts.markup}\n`
-      : null;
+    // The layers' animations: their keyframes and trigger rules join the stylesheet (animation-code.ts).
+    const semantic = new SemanticCode(doc, "html");
+    const animation = new AnimationCode(doc, "html");
+    const parts = responsiveHtml(doc, ids, {
+      styles: (node, styles) => animation.styles(node, semantic.styles(node, styles)),
+      decorate: (element, node) => animation.decorate(semantic.decorate(element, node), node),
+      allowsInlineLinks: (id) => semantic.allowsInlineLinks(id),
+    });
+    if (!parts) return null;
+    const css = [parts.css, animation.css()].filter(Boolean).join("\n");
+    const script = animation.script();
+    return `<!-- ${parts.summary.replace(/--/g, "")} -->\n<style>\n${escapeStyleText(css)}\n</style>\n${parts.markup}\n${script ? `<script>\n${script}\n</script>\n` : ""}`;
   }
   const frameId = responsiveFrame(doc, ids);
   if (!frameId) return null;
   // Breakpoints draw their base's layers, interactions and HTML elements included, so the base's are the design's.
-  const proto = new PrototypeCode(doc, format === "tailwind" ? "tailwind" : "inline", [frameId]);
+  const proto = new PrototypeCode(doc, format === "tailwind" ? "tailwind" : "inline", [frameId], {
+    animation: settings.animation,
+  });
   const builder = new Builder(doc, frameId, (node, styles) => proto.styles(node, styles));
   const layers = builder.layers("", null);
   const page = layers[0];

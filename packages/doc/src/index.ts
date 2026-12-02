@@ -2,6 +2,7 @@
 // (from milestone 4) the MCP server.
 
 export * from "./animation";
+export { ANIMATION_OUTPUTS, AnimationCode, type AnimationOutput } from "./animation-code";
 export * from "./animation-presets";
 // SEO, semantic HTML and accessibility (semantics.ts, seo.ts, audit.ts).
 export * from "./audit";

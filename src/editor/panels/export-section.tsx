@@ -1,6 +1,7 @@
 import { componentCode, type ExportSetting, responsiveCode, toJsx, toTailwindJsx } from "@straye/doc";
 import { cn, useToast } from "@straye/ui";
 import { useState } from "react";
+import { AnimationOutputRow, animationOutput } from "../animation-output";
 import { download, type ExportFormat, renderNode } from "../export";
 import { autoSuffix, cleanSize, DEFAULT_EXPORT, exportFileName, exportScale, SIZE_PRESETS } from "../export-sizes";
 import { MinusIcon, PlusIcon } from "../icons";
@@ -95,9 +96,9 @@ export const copyAsTailwind = (store: EditorStore, head?: CopyMetadata) =>
     withPageHead(
       store,
       store.view.selection,
-      responsiveCode(store.doc, store.view.selection, "tailwind") ??
-        componentCode(store.doc, store.view.selection, "tailwind") ??
-        toTailwindJsx(store.doc, store.view.selection),
+      responsiveCode(store.doc, store.view.selection, "tailwind", { animation: animationOutput() }) ??
+        componentCode(store.doc, store.view.selection, "tailwind", { animation: animationOutput() }) ??
+        toTailwindJsx(store.doc, store.view.selection, { animation: animationOutput() }),
       head,
     ),
   );
@@ -106,9 +107,9 @@ export const copyAsReact = (store: EditorStore, head?: CopyMetadata) =>
     withPageHead(
       store,
       store.view.selection,
-      responsiveCode(store.doc, store.view.selection, "react") ??
-        componentCode(store.doc, store.view.selection, "inline") ??
-        toJsx(store.doc, store.view.selection),
+      responsiveCode(store.doc, store.view.selection, "react", { animation: animationOutput() }) ??
+        componentCode(store.doc, store.view.selection, "inline", { animation: animationOutput() }) ??
+        toJsx(store.doc, store.view.selection, { animation: animationOutput() }),
       head,
     ),
   );
@@ -238,6 +239,7 @@ export function ExportSection() {
         </button>
       )}
       <CopyHeadRow ids={ids} />
+      <AnimationOutputRow store={store} ids={ids} />
       <Row>
         <CopyButton
           disabled={busy}
