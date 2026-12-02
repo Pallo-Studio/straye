@@ -14,9 +14,16 @@ import {
   RIVE_POSTER_MS,
   RIVE_RUNTIME_VERSION,
   RIVE_SCRIPT_INTEGRITY,
+  type RiveEmbed,
   riveFileProblem,
   riveJsx,
 } from "./embed";
+
+/** A Rive embed from what a test gives (normalizeEmbed answers any kind). */
+const riveOf = (input: unknown) => normalizeEmbed(input) as RiveEmbed;
+/** A layer's embed, read as a Rive one. */
+const riveAt = (doc: CanvasDoc, id: string) => doc.node(id)?.embed as RiveEmbed | undefined;
+
 import { effectiveStyles, toHtml, toJsx } from "./export";
 import { htmlToSpecs } from "./html";
 import { renderDocumentHtml, renderStyle } from "./render";
@@ -29,8 +36,8 @@ const ASSET = "https://convex.test/assets/assets/file1/0123456789abcdef01234567.
 const OTHER = "https://convex.test/assets/assets/file1/89abcdef0123456789abcdef.riv";
 const FIXTURE = new URL("../../../src/editor/embeds/fixtures/digital_music_player.riv", import.meta.url);
 
-function rive(extra: Record<string, unknown> = {}): Embed {
-  return normalizeEmbed({ kind: "rive", asset: ASSET, name: "player.riv", stateMachine: "State Machine 1", ...extra });
+function rive(extra: Record<string, unknown> = {}): RiveEmbed {
+  return riveOf({ kind: "rive", asset: ASSET, name: "player.riv", stateMachine: "State Machine 1", ...extra });
 }
 
 function docWithEmbed(embed: Embed = rive()) {
@@ -45,14 +52,14 @@ function docWithEmbed(embed: Embed = rive()) {
 
 describe("the embed model", () => {
   it("fills in defaults and keeps what it is given", () => {
-    expect(normalizeEmbed({ asset: ASSET })).toEqual({
+    expect(riveOf({ asset: ASSET })).toEqual({
       kind: "rive",
       asset: ASSET,
       fit: "contain",
       alignment: "center",
     });
     expect(
-      normalizeEmbed({
+      riveOf({
         kind: "rive",
         asset: ASSET,
         artboard: "V2",
@@ -79,22 +86,22 @@ describe("the embed model", () => {
   });
 
   it("says what to fix", () => {
-    expect(() => normalizeEmbed({ asset: ASSET, kind: "lottie" })).toThrow(/kind is one of rive/);
-    expect(() => normalizeEmbed({ asset: "http://example.com/a.riv" })).toThrow(/https URL/);
-    expect(() => normalizeEmbed({ asset: ASSET, fit: "stretch" })).toThrow(/fit is one of contain, cover/);
-    expect(() => normalizeEmbed({ asset: ASSET, alignment: "middle" })).toThrow(/alignment is one of/);
-    expect(() => normalizeEmbed({ asset: ASSET, inputs: { level: "high" } })).toThrow(/takes a number or true/);
-    expect(() => normalizeEmbed({ asset: ASSET, posterTime: -1 })).toThrow(/posterTime is a time in ms/);
-    expect(() => normalizeEmbed({ asset: ASSET, loop: true })).toThrow(/no "loop"/);
-    expect(() => normalizeEmbed({ asset: ASSET, stateMachine: "a", animation: "b" })).toThrow(/not both/);
+    expect(() => riveOf({ asset: ASSET, kind: "lottie" })).toThrow(/kind is one of rive/);
+    expect(() => riveOf({ asset: "http://example.com/a.riv" })).toThrow(/https URL/);
+    expect(() => riveOf({ asset: ASSET, fit: "stretch" })).toThrow(/fit is one of contain, cover/);
+    expect(() => riveOf({ asset: ASSET, alignment: "middle" })).toThrow(/alignment is one of/);
+    expect(() => riveOf({ asset: ASSET, inputs: { level: "high" } })).toThrow(/takes a number or true/);
+    expect(() => riveOf({ asset: ASSET, posterTime: -1 })).toThrow(/posterTime is a time in ms/);
+    expect(() => riveOf({ asset: ASSET, loop: true })).toThrow(/no "loop"/);
+    expect(() => riveOf({ asset: ASSET, stateMachine: "a", animation: "b" })).toThrow(/not both/);
   });
 
   it("takes an uploaded .riv's address, plain http on a local deployment, and https links", () => {
-    expect(normalizeEmbed({ asset: "http://127.0.0.1:3211/assets/assets/f/0123456789abcdef01234567.riv" }).asset).toBe(
+    expect(riveOf({ asset: "http://127.0.0.1:3211/assets/assets/f/0123456789abcdef01234567.riv" }).asset).toBe(
       "http://127.0.0.1:3211/assets/assets/f/0123456789abcdef01234567.riv",
     );
-    expect(normalizeEmbed({ asset: "https://cdn.example.com/x.riv" }).asset).toBe("https://cdn.example.com/x.riv");
-    expect(() => normalizeEmbed({ asset: "javascript:alert(1)" })).toThrow(/https URL/);
+    expect(riveOf({ asset: "https://cdn.example.com/x.riv" }).asset).toBe("https://cdn.example.com/x.riv");
+    expect(() => riveOf({ asset: "javascript:alert(1)" })).toThrow(/https URL/);
   });
 
   it("shows stills a second in unless it names its own poster time", () => {
@@ -138,10 +145,10 @@ describe("embeds in the doc", () => {
     const { doc, id } = docWithEmbed(rive({ inputs: { volume: 40 } }));
     expect(doc.node(id)?.embed).toMatchObject({ kind: "rive", asset: ASSET, inputs: { volume: 40 } });
     const copy = doc.duplicateNodes([id]).ids[0] as string;
-    expect(doc.node(copy)?.embed?.asset).toBe(ASSET);
+    expect(riveAt(doc, copy)?.asset).toBe(ASSET);
     // A copy never shares the inputs object with the original.
     doc.setEmbed([id], rive({ inputs: { volume: 90 } }));
-    expect(doc.node(copy)?.embed?.inputs).toEqual({ volume: 40 });
+    expect(riveAt(doc, copy)?.inputs).toEqual({ volume: 40 });
     doc.setEmbed([id], null);
     expect(doc.node(id)?.embed).toBeUndefined();
   });
@@ -202,10 +209,10 @@ describe("embeds in instances and breakpoints", () => {
 
   it("override a layer's file, state machine and inputs without touching the main", () => {
     const { doc, art, layer } = setup();
-    expect(doc.node(layer)?.embed?.asset).toBe(ASSET);
+    expect(riveAt(doc, layer)?.asset).toBe(ASSET);
     doc.setEmbed([layer], rive({ asset: OTHER, inputs: { volume: 5 } }));
     expect(doc.node(layer)?.embed).toMatchObject({ asset: OTHER, inputs: { volume: 5 } });
-    expect(doc.node(art)?.embed?.asset).toBe(ASSET);
+    expect(riveAt(doc, art)?.asset).toBe(ASSET);
   });
 
   it("take a main's embed off a layer, and reset back to it", () => {
@@ -213,14 +220,14 @@ describe("embeds in instances and breakpoints", () => {
     doc.setEmbed([layer], null);
     expect(doc.node(layer)?.embed).toBeUndefined();
     resetOverrides(doc, instance);
-    expect(doc.node(layer)?.embed?.asset).toBe(ASSET);
+    expect(riveAt(doc, layer)?.asset).toBe(ASSET);
   });
 
   it("override or remove the main's embed on the instance's root, kept through copies and snapshots", () => {
     const { doc, main, pageId } = setup();
     doc.setEmbed([main], rive({ fit: "cover" }));
     const root = createInstance(doc, main, { parentId: null, pageId });
-    expect(doc.node(root)?.embed?.fit).toBe("cover");
+    expect(riveAt(doc, root)?.fit).toBe("cover");
     doc.setEmbed([root], null);
     expect(doc.node(root)?.embed).toBeUndefined();
     expect(doc.node(root)?.instance?.noEmbed).toBe(true);
@@ -234,7 +241,7 @@ describe("embeds in instances and breakpoints", () => {
     const following = createInstance(doc, main, { parentId: null, pageId });
     const twin = doc.duplicateNodes([following]).ids[0] as string;
     doc.setEmbed([main], rive({ alignment: "bottomRight" }));
-    expect(doc.node(twin)?.embed?.alignment).toBe("bottomRight");
+    expect(riveAt(doc, twin)?.alignment).toBe("bottomRight");
   });
 
   it("write an instance's own embed into component code, as a prop that defaults to the main's", () => {
@@ -262,7 +269,7 @@ describe("embeds in instances and breakpoints", () => {
     doc.setEmbed([layer], rive({ asset: OTHER }));
     doc.detach(instance);
     const child = doc.childIds(instance)[0] as string;
-    expect(doc.node(child)?.embed?.asset).toBe(OTHER);
+    expect(riveAt(doc, child)?.asset).toBe(OTHER);
     expect(doc.node(child)?.source).toBeUndefined();
   });
 
@@ -281,10 +288,10 @@ describe("embeds in instances and breakpoints", () => {
     const hero = doc.childIds(home)[0] as string;
     const phone = createBreakpoint(doc, home, { width: 390 });
     const drawn = doc.childIds(phone)[0] as string;
-    expect(doc.node(drawn)?.embed?.asset).toBe(ASSET);
+    expect(riveAt(doc, drawn)?.asset).toBe(ASSET);
     doc.setEmbed([drawn], rive({ fit: "cover", inputs: { volume: 10 } }));
     expect(doc.node(drawn)?.embed).toMatchObject({ fit: "cover", inputs: { volume: 10 } });
-    expect(doc.node(hero)?.embed?.fit).toBe("contain");
+    expect(riveAt(doc, hero)?.fit).toBe("contain");
     doc.setEmbed([drawn], null);
     expect(doc.node(drawn)?.embed).toBeUndefined();
     expect(doc.node(hero)?.embed).toBeDefined();

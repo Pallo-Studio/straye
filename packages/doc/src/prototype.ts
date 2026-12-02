@@ -71,7 +71,12 @@ export function actionProblem(doc: CanvasDoc, node: NodeData, action: Action): s
   if (action.type === "setEmbedInput") {
     const target = doc.node(action.targetId);
     if (!target) return `No node ${action.targetId} to set an input on.`;
-    if (!target.embed) return `"${target.name}" has no embed: setEmbedInput sets an input of a layer's Rive embed.`;
+    if (!target.embed)
+      return `"${target.name}" has no embed: setEmbedInput sets an input of a layer's Rive or Spline embed.`;
+    if (target.embed.kind === "rive" && typeof action.value === "string")
+      return `"${target.name}" plays a Rive file, whose inputs take a number or true or false, not text.`;
+    if (target.embed.kind === "spline" && action.value === undefined && !/^[A-Za-z]+:.+/.test(action.input))
+      return `A Spline event is emitted on an object, like "mouseDown:Cube". Give a value to set the variable "${action.input}".`;
     const screen = screenOf(doc, node.id);
     if (!screen || screenOf(doc, target.id) !== screen)
       return `setEmbedInput works on an embed in the same top-level frame, and "${target.name}" is in another one.`;
@@ -93,7 +98,9 @@ export function setInteractions(doc: CanvasDoc, id: string, input: unknown): Int
   for (const interaction of interactions) {
     // An embed's events reach the layer holding the embed (embed.ts).
     if (interaction.trigger.type === "embedEvent" && !node.embed)
-      throw new Refusal(`"${node.name}" has no embed: an embedEvent trigger goes on the layer holding the Rive embed.`);
+      throw new Refusal(
+        `"${node.name}" has no embed: an embedEvent trigger goes on the layer holding the Rive or Spline embed.`,
+      );
     for (const action of interaction.actions) {
       const problem = actionProblem(doc, node, action);
       if (problem) throw new Refusal(problem);

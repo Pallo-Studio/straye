@@ -4,12 +4,13 @@ import { camelToKebab, parseStyleAttribute, serializeStyles } from "./css";
 import type { CanvasDoc } from "./doc";
 import {
   type Embed,
+  embedHelpers,
+  embedHtmlLayer,
+  embedHtmlScripts,
+  embedImports,
+  embedJsx,
+  embedKinds,
   embedTailwindClasses,
-  RIVE_EMBED_COMPONENT,
-  RIVE_HTML_CANVAS,
-  RIVE_IMPORT,
-  riveHtmlScript,
-  riveJsx,
 } from "./embed";
 import { mediaStack, splitsFills } from "./fills";
 import { escapeAttr, type HtmlChild, parseHtml } from "./html";
@@ -88,7 +89,7 @@ export function shaderFillsIn(doc: CanvasDoc, ids: string[]): ShaderFill[] {
   return out;
 }
 
-/** The embeds the code for some nodes draws (the code then needs the Rive import and RiveEmbed). */
+/** The embeds the code for some nodes draws (the code then needs their runtimes' imports, embed.ts). */
 export function embedsIn(doc: CanvasDoc, ids: string[]): Embed[] {
   const out: Embed[] = [];
   const walk = (id: string) => {
@@ -105,7 +106,7 @@ export function embedsIn(doc: CanvasDoc, ids: string[]): Embed[] {
 /**
  * A node's fill layers in stack order, bottom first: its shader as a @paper-design/shaders-react element (token
  * colours resolved at run time, see shaderJsx) and its video as a <video>, each followed by the overlay holding the
- * fills stacked above it, then its embed as a RiveEmbed (embed.ts) over them all. styles is the node's style map as
+ * fills stacked above it, then its embed (a RiveEmbed or a <Spline>, embed.ts) over them all. styles is the node's style map as
  * the code shows it; tailwind writes classes where it can.
  */
 export function shaderElementJsx(
@@ -132,7 +133,7 @@ export function shaderElementJsx(
   const embed = props.embed
     ? `${pad}{${props.embed}}`
     : node.embed
-      ? riveJsx(node.embed, pad, options.tailwind ? { className: embedTailwindClasses() } : {})
+      ? embedJsx(node.embed, pad, options.tailwind ? { className: embedTailwindClasses() } : {})
       : "";
   const layers = mediaStack(stacked, styles)
     .layers.flatMap(({ kind, overlay }) => {
@@ -160,14 +161,15 @@ export function shaderElementJsx(
 
 /**
  * Code with the imports it needs above it: shaders-react for shaders, the icon packages for unmodified icons, and
- * the Rive React runtime with the RiveEmbed component for embeds.
+ * the Rive React runtime with the RiveEmbed component for Rive embeds, and @splinetool/react-spline for Spline ones.
  */
 export function withShaderImports(doc: CanvasDoc, ids: string[], code: string): string {
-  const embeds = embedsIn(doc, ids).length > 0;
-  const imports = [shaderImports(shaderFillsIn(doc, ids)), iconImports(iconsIn(doc, ids)), embeds ? RIVE_IMPORT : ""]
+  const kinds = embedKinds(embedsIn(doc, ids));
+  const imports = [shaderImports(shaderFillsIn(doc, ids)), iconImports(iconsIn(doc, ids)), embedImports(kinds)]
     .filter(Boolean)
     .join("\n");
-  const body = embeds ? `${RIVE_EMBED_COMPONENT}\n\n${code}` : code;
+  const helpers = embedHelpers(kinds);
+  const body = helpers ? `${helpers}\n\n${code}` : code;
   return imports ? `${imports}\n\n${body}` : body;
 }
 
@@ -233,8 +235,9 @@ export function toHtml(doc: CanvasDoc, ids: string[], code: ElementCode = new Se
     .map((id) => writer.decorate(nodeHtml(doc, id, 0, true, writer), doc.requireNode(id)))
     .join("\n");
   const block = animation?.htmlBlock();
-  // Rive embeds play from the pinned runtime, loaded once after the markup (embed.ts).
-  const withEmbeds = embedsIn(doc, ids).length ? `${markup}\n${riveHtmlScript()}` : markup;
+  // Embeds play from their pinned runtimes, loaded once after the markup (embed.ts).
+  const scripts = embedHtmlScripts(embedKinds(embedsIn(doc, ids)));
+  const withEmbeds = scripts ? `${markup}\n${scripts}` : markup;
   return block ? `${block}\n${withEmbeds}` : withEmbeds;
 }
 
@@ -252,7 +255,8 @@ function nodeHtml(doc: CanvasDoc, id: string, depth: number, top: boolean, code:
   if (node.type === "text" && hasBlocks(node.runs)) attrs.push("data-straye-text");
   if (node.video && node.type !== "text") attrs.push(`data-video="${escapeAttr(JSON.stringify(node.video))}"`);
   if (node.shader && node.type !== "text") attrs.push(`data-shader="${escapeAttr(JSON.stringify(node.shader))}"`);
-  // An embed: its settings (pasted back by html.ts, played by riveHtmlScript) and the canvas it draws on.
+  // An embed: its settings (pasted back by html.ts) and what draws it (Rive's canvas, played by riveHtmlScript, or a
+  // <spline-viewer>).
   const embed = node.embed && node.type !== "text" && node.type !== "svg" && !preserves3d(node);
   if (embed) attrs.push(`data-${node.embed?.kind}="${escapeAttr(JSON.stringify(node.embed))}"`);
   const style = serializeStyles(styles);
@@ -268,7 +272,7 @@ function nodeHtml(doc: CanvasDoc, id: string, depth: number, top: boolean, code:
     return `${indent(depth)}${open}${text}</div>`;
   }
   const children = doc.childIds(id);
-  const canvas = embed ? [`${indent(depth + 1)}${RIVE_HTML_CANVAS}`] : [];
+  const canvas = embed && node.embed ? [`${indent(depth + 1)}${embedHtmlLayer(node.embed)}`] : [];
   if (children.length === 0 && !canvas.length) return `${indent(depth)}${open}</div>`;
   const inner = [
     ...canvas,

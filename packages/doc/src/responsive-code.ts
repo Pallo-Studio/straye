@@ -3,7 +3,7 @@ import { type BreakpointFrame, breakpointFrames, rangeLabel } from "./breakpoint
 import { PATH_SEP } from "./components";
 import { camelToKebab } from "./css";
 import type { CanvasDoc } from "./doc";
-import { RIVE_EMBED_COMPONENT, RIVE_HTML_CANVAS, RIVE_IMPORT, riveHtmlScript } from "./embed";
+import { type EmbedKind, embedHelpers, embedHtmlLayer, embedHtmlScripts, embedImports } from "./embed";
 import { effectiveStyles, shaderElementJsx, styleObject, svgNodeJsx } from "./export";
 import { mediaStack } from "./fills";
 import { escapeAttr, escapeStyleText } from "./html";
@@ -280,13 +280,13 @@ export class HtmlShaders {
 
 /**
  * A layer's shader and video fills bottom first, each with the fills stacked over it (fills.ts), then its embed's
- * canvas with its settings (riveHtmlScript plays it).
+ * layer with its settings (Rive's canvas, which riveHtmlScript plays, or a <spline-viewer>).
  */
 function mediaHtml(node: NodeData, depth: number, shaders: HtmlShaders | null): string[] {
   const embed =
     node.embed && node.type !== "text"
       ? [
-          `${indent(depth)}${RIVE_HTML_CANVAS.replace("<canvas ", `<canvas data-rive="${escapeAttr(JSON.stringify(node.embed))}" `)}`,
+          `${indent(depth)}${embedHtmlLayer(node.embed).replace(/^<([\w-]+) /, `<$1 data-${node.embed.kind}="${escapeAttr(JSON.stringify(node.embed))}" `)}`,
         ]
       : [];
   return [...mediaFills(node, depth, shaders), ...embed];
@@ -483,11 +483,12 @@ export function responsiveCode(
     if (!parts) return null;
     const css = [parts.css, animation.css()].filter(Boolean).join("\n");
     const script = animation.script();
-    let embeds = false;
+    const embeds = new Set<EmbedKind>();
     walk(new Builder(doc, parts.frameId, (_, styles) => styles).layers("", null), (layer) => {
-      if (layer.base.embed && layer.base.type !== "text") embeds = true;
+      if (layer.base.embed && layer.base.type !== "text") embeds.add(layer.base.embed.kind);
     });
-    return `<!-- ${parts.summary.replace(/--/g, "")} -->\n<style>\n${escapeStyleText(css)}\n</style>\n${parts.markup}\n${script ? `<script>\n${script}\n</script>\n` : ""}${embeds ? `${riveHtmlScript()}\n` : ""}`;
+    const runtimes = embedHtmlScripts(embeds);
+    return `<!-- ${parts.summary.replace(/--/g, "")} -->\n<style>\n${escapeStyleText(css)}\n</style>\n${parts.markup}\n${script ? `<script>\n${script}\n</script>\n` : ""}${runtimes ? `${runtimes}\n` : ""}`;
   }
   const frameId = responsiveFrame(doc, ids);
   if (!frameId) return null;
@@ -503,15 +504,16 @@ export function responsiveCode(
   const name = pascal(page.base.name);
   const shaders: Parameters<typeof shaderImports>[0] = [];
   const icons: IconRef[] = [];
-  let embeds = false;
+  const embeds = new Set<EmbedKind>();
   walk(layers, (layer) => {
     if (layer.base.shader && layer.base.type !== "text") shaders.push(layer.base.shader);
-    if (layer.base.embed && layer.base.type !== "text") embeds = true;
+    if (layer.base.embed && layer.base.type !== "text") embeds.add(layer.base.embed.kind);
     const icon = unmodifiedIcon(layer.base);
     if (icon) icons.push(icon);
   });
-  const imports = [shaderImports(shaders), iconImports(icons), embeds ? RIVE_IMPORT : ""].filter(Boolean).join("\n");
-  const head = `${imports ? `${imports}\n\n` : ""}${embeds ? `${RIVE_EMBED_COMPONENT}\n\n` : ""}// ${summary}\n`;
+  const imports = [shaderImports(shaders), iconImports(icons), embedImports(embeds)].filter(Boolean).join("\n");
+  const helper = embedHelpers(embeds);
+  const head = `${imports ? `${imports}\n\n` : ""}${helper ? `${helper}\n\n` : ""}// ${summary}\n`;
   if (format === "react") {
     const css = stylesheet(builder, layers).replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
     const options: JsxOptions = {

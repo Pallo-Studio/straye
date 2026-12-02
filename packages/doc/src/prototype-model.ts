@@ -12,7 +12,8 @@ export type TriggerType = (typeof TRIGGER_TYPES)[number];
 /**
  * What starts an interaction. hover and press are Figma's "while hovering" and "while pressing": what they did is
  * undone when the pointer leaves or lifts. delay is in milliseconds; key is a KeyboardEvent key ("ArrowRight", "k").
- * embedEvent is an event the layer's embed reports by name (a Rive event, embed.ts), on the layer holding the embed.
+ * embedEvent is an event the layer's embed reports by name, on the layer holding the embed (embed.ts): a Rive event,
+ * or a Spline scene's event as "mouseDown" (on any object) or "mouseDown:Cube" (on that object).
  */
 export type Trigger =
   | { type: "click" }
@@ -93,7 +94,9 @@ export type ActionType = (typeof ACTION_TYPES)[number];
  * What an interaction does. navigate, openOverlay and swapOverlay go to a top-level frame on the same page;
  * scrollTo goes to a layer in the same top-level frame; changeTo shows another variant of the instance's component
  * set (variantId is a component ref, see components.ts). setEmbedInput sets one input of a layer's embed (embed.ts)
- * on screen: a number or boolean `value`, or, with no value, fires a trigger input.
+ * on screen: for Rive, a number or boolean `value`, or with no value it fires a trigger input; for Spline, a
+ * variable's number, boolean or text `value`, or with no value it emits the scene's event `input` names
+ * ("mouseDown:Cube", Spline's emitEvent).
  */
 export type Action =
   | { type: "navigate"; destinationId: string; transition: Transition; preserveScroll?: boolean }
@@ -104,7 +107,7 @@ export type Action =
   | { type: "scrollTo"; destinationId: string; transition: Transition }
   | { type: "openUrl"; url: string; newTab: boolean }
   | { type: "changeTo"; variantId: string; transition: Transition }
-  | { type: "setEmbedInput"; targetId: string; input: string; value?: number | boolean };
+  | { type: "setEmbedInput"; targetId: string; input: string; value?: number | boolean | string };
 
 export type Interaction = { id: string; trigger: Trigger; actions: Action[] };
 
@@ -189,7 +192,7 @@ export function cleanTrigger(input: unknown): Trigger {
     const name = typeof input.name === "string" ? input.name : "";
     if (!name || name.length > 200)
       throw new PrototypeError(
-        'An embedEvent trigger needs the event\'s name, as the Rive file reports it ("playbackEvent").',
+        'An embedEvent trigger needs the event\'s name, as the Rive file reports it ("playbackEvent"), or a Spline event ("mouseDown", or "mouseDown:Cube" for one object).',
       );
     return { type, name };
   }
@@ -279,16 +282,27 @@ export function cleanAction(input: unknown): Action {
         throw new PrototypeError("A setEmbedInput action needs a targetId: the layer holding the embed.");
       const name = input.input;
       if (typeof name !== "string" || !name || name.length > 200)
-        throw new PrototypeError("A setEmbedInput action needs the input's name, as the Rive file names it.");
+        throw new PrototypeError(
+          "A setEmbedInput action needs the input's name, as the Rive file names it, or a Spline variable or event.",
+        );
       const action: Action = { type, targetId, input: name };
       const value = input.value;
       if (value === undefined || value === null) return action;
       if (typeof value === "boolean" || value === "true" || value === "false")
         return { ...action, value: value === true || value === "true" };
-      const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
-      if (typeof number !== "number" || !Number.isFinite(number))
-        throw new PrototypeError("A setEmbedInput value is a number or true or false; leave it out to fire a trigger.");
-      return { ...action, value: number };
+      if (typeof value === "number") {
+        if (!Number.isFinite(value)) throw new PrototypeError("A setEmbedInput value must be a finite number.");
+        return { ...action, value };
+      }
+      // Text: a number written as text is one (as forms send it); anything else is text, for a Spline variable.
+      if (typeof value === "string") {
+        if (value.trim() !== "" && Number.isFinite(Number(value))) return { ...action, value: Number(value) };
+        if (value.length > 2000) throw new PrototypeError("A setEmbedInput text value is up to 2000 characters.");
+        return { ...action, value };
+      }
+      throw new PrototypeError(
+        "A setEmbedInput value is a number, true or false, or text for a Spline variable; leave it out to fire a trigger or emit an event.",
+      );
     }
   }
 }
