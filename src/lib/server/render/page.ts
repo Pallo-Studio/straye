@@ -27,6 +27,8 @@ export type PageScript = string | ((...args: never[]) => unknown);
  * not change the page.
  */
 export interface RenderPage {
+  /** Whether this is a live tab (Renderer.live): a script that changes the page runs once, and reads see it. */
+  readonly live: boolean;
   setViewport(viewport: Viewport): Promise<void>;
   /** Loads the HTML and waits for the network to go quiet. */
   setContent(html: string): Promise<void>;

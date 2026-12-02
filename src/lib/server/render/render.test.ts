@@ -161,6 +161,42 @@ describe("the Cloudflare REST backend", () => {
     expect(() => readMark("<html></html>")).toThrow(/never finished/);
     expect(pageProgram([], "1")).toContain("document.fonts.ready");
   });
+
+  it("replays the Rive embed draw in the screenshot call, after the runtime it needs", async () => {
+    const origin = "https://cf-embeds.example.test";
+    vi.stubEnv("SITE_URL", origin);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("/* rive */ var RuntimeLoader;")),
+    );
+    try {
+      const calls: CloudflareCall[] = [];
+      const placed = { rect: { x: 0, y: 0, width: 100, height: 100 }, imagesPending: false };
+      const renderer = cloudflareRenderer(async (call) => {
+        calls.push(call);
+        if (call.action === "content") {
+          const mark = `<div id="${DONE_ID}" data-out="${encodeURIComponent(JSON.stringify(placed))}"></div>`;
+          return {
+            ok: true,
+            bytes: new TextEncoder().encode(JSON.stringify({ success: true, result: mark })),
+            contentType: "application/json",
+          };
+        }
+        return { ok: true, bytes: new Uint8Array([9]), contentType: "image/jpeg" };
+      });
+      const html = `<html><body><div data-node-id="n1"><canvas data-embed-layer data-rive='{"asset":"x.riv"}'></canvas></div></body></html>`;
+      await screenshot({ renderer }, html, "n1", 1);
+      const shot = calls.find((call) => call.action === "screenshot") as CloudflareCall;
+      const script = (shot.body.addScriptTag as { content: string }[])[0]?.content ?? "";
+      const install = script.indexOf("var RuntimeLoader;");
+      const draw = script.indexOf("canvas[data-embed-layer][data-rive]");
+      expect(install).toBeGreaterThan(-1);
+      expect(draw).toBeGreaterThan(install);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("page scripts from bundled code", () => {

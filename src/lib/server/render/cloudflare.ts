@@ -115,6 +115,7 @@ export function readMark(html: string): unknown {
 const DEFAULT_VIEWPORT: Viewport = { width: 1600, height: 1200, deviceScaleFactor: 1 };
 
 class CloudflarePage implements RenderPage {
+  readonly live = false;
   private html = "<!doctype html><html><body></body></html>";
   private viewport: Viewport = DEFAULT_VIEWPORT;
   private steps: string[] = [];

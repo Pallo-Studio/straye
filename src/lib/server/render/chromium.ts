@@ -29,6 +29,7 @@ export async function debuggerUrl(url: string): Promise<string> {
 }
 
 class ChromiumPage implements RenderPage {
+  readonly live = true;
   private intercepting = false;
   private html = "";
 

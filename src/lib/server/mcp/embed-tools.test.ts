@@ -264,7 +264,7 @@ describe("the render page's Rive runtime", () => {
     expect(await riveRuntimeSource(origin, fetcher)).toContain("RuntimeLoader");
     await riveRuntimeSource(origin, fetcher);
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher).toHaveBeenCalledWith(`${origin}${RIVE_RUNTIME_PATH}/rive.js`);
+    expect(fetcher).toHaveBeenCalledWith(`${origin}${RIVE_RUNTIME_PATH}/rive.js`, expect.anything());
     const page = vi.fn(async () => new Response("<!doctype html><title>App</title>")) as unknown as typeof fetch;
     await expect(riveRuntimeSource("https://spa.example.test", page)).rejects.toThrow(/isn't the Rive runtime/);
     await expect(riveRuntimeSource("", page)).rejects.toThrow(/SITE_URL isn't set/);
@@ -278,5 +278,26 @@ describe("the render page's Rive runtime", () => {
     const draw = embedPageScript("https://app.example.test", 2, true, null);
     expect(() => new Function(draw)).not.toThrow();
     expect(draw).toContain(`"https://app.example.test${RIVE_RUNTIME_PATH}"`);
+  });
+
+  it("leaves an embed blank, rather than holding the picture, when the wasm never arrives", async () => {
+    vi.useFakeTimers();
+    const loader = {
+      setWasmUrl() {},
+      setWasmFallbackUrl() {},
+      setWasmThreadsUrl() {},
+      awaitInstance: () => new Promise(() => {}),
+    };
+    vi.stubGlobal("window", { rive: { RuntimeLoader: loader } });
+    vi.stubGlobal("document", { querySelectorAll: () => [{}] });
+    try {
+      const draw = new Function(`return ${embedPageScript("https://app.example.test", 2, false, null)}`);
+      const drawing = draw() as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await drawing).toEqual({ layers: 1, drawn: 0, errors: ["the Rive runtime's wasm took too long"] });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

@@ -26,7 +26,7 @@ export function riveRuntimeSource(origin: string, fetcher: typeof fetch = fetch)
     source = (async () => {
       if (!origin) throw new Error("SITE_URL isn't set, so the Rive runtime can't be fetched from this deployment");
       const url = `${origin}${RIVE_RUNTIME_PATH}/rive.js`;
-      const response = await fetcher(url);
+      const response = await fetcher(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) throw new Error(`the Rive runtime at ${url} answered ${response.status}`);
       const text = await response.text();
       // The UMD bundle names its loader; an HTML page (a fallback route) doesn't.
@@ -85,10 +85,23 @@ async function drawEmbeds(
     result.errors.push("the Rive runtime isn't in the page");
     return result;
   }
+  // A wasm or .riv that never arrives leaves its embed blank instead of holding the picture: on a REST renderer this
+  // runs inside every call, which waits only so long for the page.
+  const within = <T>(work: Promise<T>, what: string) =>
+    Promise.race([
+      work,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} took too long`)), 10_000)),
+    ]);
   page.rive.RuntimeLoader.setWasmUrl(`${wasm}/rive.wasm`);
   page.rive.RuntimeLoader.setWasmFallbackUrl(`${wasm}/rive_fallback.wasm`);
   page.rive.RuntimeLoader.setWasmThreadsUrl(null);
-  const runtime = await page.rive.RuntimeLoader.awaitInstance();
+  let runtime: Runtime;
+  try {
+    runtime = await within(page.rive.RuntimeLoader.awaitInstance(), "the Rive runtime's wasm");
+  } catch (error) {
+    result.errors.push(error instanceof Error ? error.message : String(error));
+    return result;
+  }
   page.__strayeRiveFiles ??= new Map();
   page.__strayeRivePlaying ??= new Map();
   const files = page.__strayeRiveFiles;
@@ -108,7 +121,7 @@ async function drawEmbeds(
     try {
       const embed = JSON.parse(canvas.getAttribute("data-rive") ?? "null");
       if (!embed?.asset) continue;
-      const file = await fileOf(embed.asset);
+      const file = await within(fileOf(embed.asset), "the Rive file");
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       if (seconds === null) {
@@ -165,8 +178,8 @@ export function embedPageScript(origin: string, ratio: number, toPictures: boole
 
 /**
  * Draws the render page's embeds at their poster time, at `ratio` device pixels per CSS pixel (`toPictures` swaps
- * each for an <img> of itself, for printing). Pages without embeds cost nothing. Answers what was drawn, and why
- * anything wasn't; embeds that can't be drawn stay blank rather than failing the picture.
+ * each for an <img> of itself, for printing). Pages without embeds cost nothing. On a live tab it answers what was
+ * drawn, and why anything wasn't; embeds that can't be drawn stay blank rather than failing the picture.
  */
 export async function drawPageEmbeds(
   page: RenderPage,
@@ -178,7 +191,12 @@ export async function drawPageEmbeds(
   if (!hasEmbeds(html)) return null;
   try {
     await page.run(runtimeInstallScript(await riveRuntimeSource(origin)));
-    return await page.evaluate<EmbedPageResult>(embedPageScript(origin, ratio, toPictures, null));
+    const draw = embedPageScript(origin, ratio, toPictures, null);
+    if (page.live) return await page.evaluate<EmbedPageResult>(draw);
+    // A REST renderer replays only what was run for its later screenshot or print: a read would draw in a page of
+    // its own and leave the picture without the embeds.
+    await page.run(draw);
+    return null;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.warn(`Rive embeds weren't drawn (runtime ${RIVE_RUNTIME_VERSION}): ${message}`);
