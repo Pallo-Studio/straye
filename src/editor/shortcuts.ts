@@ -30,6 +30,7 @@ import { copySelection, type PasteMode, pasteFrom, pasteFromClipboard, placeImag
 import type { Collab } from "./collab";
 import { createComponentFromSelection, detachSelection, placeComponent } from "./component-actions";
 import { isRiveFile, placeRive } from "./embeds/place";
+import { trackFocusModality } from "./focus-modality";
 import { COMPONENT_DRAG } from "./panels/assets-panel";
 import { copyAsPng, copyAsReact, copyAsTailwind, describeError, exportLayer } from "./panels/export-section";
 import { PLACE_IMAGE } from "./panels/tool-rail";
@@ -228,18 +229,14 @@ const BOOLEAN_KEYS: Record<string, BooleanOp> = {
 };
 
 /**
- * Whether the key's target is a button-like control reached from the keyboard (it shows its focus ring). One that
- * was clicked keeps focus without the ring, and the canvas keys still work after it, as they always have.
+ * Whether the key's target is a button-like control the keyboard brought focus to (focus-modality.ts). One that was
+ * clicked keeps focus, and the canvas keys still work after it, as they always have.
  */
-function isControl(target: EventTarget | null): boolean {
+function isControl(target: EventTarget | null, modality: ReturnType<typeof trackFocusModality>): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (!target.matches("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab]"))
     return false;
-  try {
-    return target.matches(":focus-visible");
-  } catch {
-    return false;
-  }
+  return modality.byKeyboard(target);
 }
 
 export function useShortcuts(store: EditorStore, interactions: Interactions, collab?: Collab) {
@@ -247,6 +244,7 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
     let zoomReturn: Tool | null = null;
     /** A paste shortcut waiting for the browser's paste event, which carries the clipboard. */
     let pendingPaste: { mode: PasteMode; at: number } | null = null;
+    const modality = trackFocusModality(window);
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTyping(event.target)) return;
       // The pen and path edit mode take Enter, Escape, Delete and arrows while they are in use.
@@ -256,7 +254,7 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
       const key = event.key;
       // A button, checkbox or radio in a panel or popup that has focus takes Tab and Enter as the browser means
       // them, moving focus on and pressing it; the canvas keeps them while nothing outside it has focus.
-      if ((key === "Tab" || key === "Enter") && !mod && isControl(event.target)) return;
+      if ((key === "Tab" || key === "Enter") && !mod && isControl(event.target, modality)) return;
       const lower = key.toLowerCase();
       const readOnly = store.view.readOnly;
       const handled = () => event.preventDefault();
@@ -663,6 +661,7 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("drop", onDrop);
     return () => {
+      modality.stop();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
