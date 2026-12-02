@@ -1214,15 +1214,14 @@ const handlers: Record<string, Handler> = {
           errors.push({ nodeId, error: short(nodeId) });
           continue;
         }
+        // Checked before anything is written, so a refused layer is left as it was.
+        if (scenePatch && node.type !== "frame") {
+          errors.push({ nodeId, error: "Only frames take scene3d: put the camera on the frame holding the layers." });
+          continue;
+        }
         doc.updateStyles(nodeId, styles);
         if (transformPatch) doc.setTransform([nodeId], transformPatch);
-        if (scenePatch) {
-          if (node.type !== "frame") {
-            errors.push({ nodeId, error: "Only frames take scene3d: put the camera on the frame holding the layers." });
-            continue;
-          }
-          doc.setScene3d([nodeId], scenePatch);
-        }
+        if (scenePatch) doc.setScene3d([nodeId], scenePatch);
         if (shader !== undefined) {
           if (node.type === "text" && shader) {
             errors.push({ nodeId, error: "Text layers can't take a shader fill; put it on a frame behind the text." });

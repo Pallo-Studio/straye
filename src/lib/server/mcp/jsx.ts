@@ -159,6 +159,8 @@ function element(doc: CanvasDoc, id: string, depth: number, root: boolean, proto
   delete styles.shader;
   delete styles.video;
   delete styles.runs;
+  delete styles.transform3d;
+  delete styles.scene3d;
   if (root) {
     const placesChildren = doc.childIds(id).some((child) => doc.node(child)?.styles.position === "absolute");
     for (const prop of ["top", "left", "right", "bottom", "inset"]) delete styles[prop];
