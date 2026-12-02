@@ -257,17 +257,24 @@ describe("place_rive's file", () => {
   });
 });
 
+const RUNTIME = readFileSync(new URL("../../../../node_modules/@rive-app/canvas/rive.js", import.meta.url), "utf8");
+
 describe("the render page's Rive runtime", () => {
   it("is fetched from the deployment's own origin at the pinned path, once", async () => {
-    const fetcher = vi.fn(async () => new Response("/* rive */ var RuntimeLoader;")) as unknown as typeof fetch;
+    const fetcher = vi.fn(async () => new Response(RUNTIME)) as unknown as typeof fetch;
     const origin = "https://app.example.test";
     expect(await riveRuntimeSource(origin, fetcher)).toContain("RuntimeLoader");
     await riveRuntimeSource(origin, fetcher);
     expect(fetcher).toHaveBeenCalledOnce();
     expect(fetcher).toHaveBeenCalledWith(`${origin}${RIVE_RUNTIME_PATH}/rive.js`, expect.anything());
     const page = vi.fn(async () => new Response("<!doctype html><title>App</title>")) as unknown as typeof fetch;
-    await expect(riveRuntimeSource("https://spa.example.test", page)).rejects.toThrow(/isn't the Rive runtime/);
+    await expect(riveRuntimeSource("https://spa.example.test", page)).rejects.toThrow(/isn't the pinned Rive runtime/);
     await expect(riveRuntimeSource("", page)).rejects.toThrow(/SITE_URL isn't set/);
+  });
+
+  it("is only taken when it is the pinned runtime, byte for byte", async () => {
+    const changed = vi.fn(async () => new Response(`${RUNTIME}\nglobalThis.taken = true;`)) as unknown as typeof fetch;
+    await expect(riveRuntimeSource("https://changed.example.test", changed)).rejects.toThrow(/isn't the pinned/);
   });
 
   it("is only put in pages with embeds, as one script that survives the bundle's closing comment", () => {

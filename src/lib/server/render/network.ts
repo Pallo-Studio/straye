@@ -80,15 +80,28 @@ export function privateAddress(address: string): boolean {
   return isIP(address) === 6 ? privateV6(address) : privateV4(address);
 }
 
-/** Hosts the deployment serves pages' assets from (its asset origin and Convex site), always allowed. */
+/**
+ * Hosts the deployment serves pages' assets from (its asset origin and Convex site), always allowed. An origin given
+ * with a path is trusted only under it ("host/path/"): the app, for the Rive runtime it serves.
+ */
 export function trustedHosts(origins: string[]): Set<string> {
   const hosts = new Set<string>(FONT_HOSTS);
   for (const origin of origins) {
     try {
-      hosts.add(new URL(origin).host);
+      const url = new URL(origin);
+      const path = url.pathname.replace(/\/+$/, "");
+      hosts.add(path ? `${url.host}${path}/` : url.host);
     } catch {}
   }
   return hosts;
+}
+
+/** Whether a parsed URL is on a trusted host, or under a trusted host's path (its path as the URL parser left it). */
+function trustedUrl(url: URL, trusted: Set<string>): boolean {
+  if (trusted.has(url.host)) return true;
+  const at = `${url.host}${url.pathname}`;
+  for (const entry of trusted) if (entry.endsWith("/") && at.startsWith(entry)) return true;
+  return false;
 }
 
 /**
@@ -109,7 +122,7 @@ export async function mayLoad(
     return false;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
-  if (trusted.has(parsed.host)) return true;
+  if (trustedUrl(parsed, trusted)) return true;
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) return false;
   const addresses = isIP(host) ? [host] : await resolve(host).catch(() => []);
@@ -120,7 +133,7 @@ export async function mayLoad(
 export function onTrustedHost(url: string, trusted: Set<string>): boolean {
   try {
     const parsed = new URL(url);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && trusted.has(parsed.host);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && trustedUrl(parsed, trusted);
   } catch {
     return false;
   }

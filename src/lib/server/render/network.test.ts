@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { mayLoad, privateAddress, publicFetch, trustedHosts } from "./network";
+import { mayLoad, onTrustedHost, privateAddress, publicFetch, trustedHosts } from "./network";
 
 const resolveTo = (addresses: string[]) => async () => addresses;
 
@@ -14,6 +14,23 @@ describe("what a render page may load", () => {
     expect(await mayLoad("https://fonts.gstatic.com/s/inter.woff2", trusted, resolveTo([]))).toBe(true);
     expect(await mayLoad("data:image/png;base64,AAAA", trusted)).toBe(true);
     expect(await mayLoad("blob:http://render.localhost/1", trusted)).toBe(true);
+  });
+
+  it("trusts an origin given with a path only under that path", async () => {
+    // The app (SITE_URL) is trusted for the Rive runtime it serves, and for nothing else it answers.
+    const runtime = trustedHosts(["http://app.internal:3000/vendor/rive/2.54.0"]);
+    const inside = resolveTo(["10.0.0.7"]);
+    expect(await mayLoad("http://app.internal:3000/vendor/rive/2.54.0/rive.wasm", runtime, inside)).toBe(true);
+    expect(onTrustedHost("http://app.internal:3000/vendor/rive/2.54.0/rive.wasm", runtime)).toBe(true);
+    for (const url of [
+      "http://app.internal:3000/api/auth/session",
+      "http://app.internal:3000/vendor/rive/2.54.0.evil/x",
+      "http://app.internal:3000/vendor/rive/2.54.0/../../../api/auth/session",
+      "http://app.internal:3000/vendor/rive/2.54.0/%2e%2e/%2e%2e/%2e%2e/api",
+    ]) {
+      expect(await mayLoad(url, runtime, inside), url).toBe(false);
+      expect(onTrustedHost(url, runtime), url).toBe(false);
+    }
   });
 
   it("allows public hosts and refuses anything that resolves into a private, loopback or metadata range", async () => {

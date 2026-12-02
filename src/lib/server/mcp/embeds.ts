@@ -1,4 +1,4 @@
-import { RIVE_RUNTIME_PATH, RIVE_RUNTIME_VERSION } from "@straye/doc";
+import { RIVE_RUNTIME_PATH, RIVE_RUNTIME_VERSION, RIVE_SCRIPT_INTEGRITY } from "@straye/doc";
 import { riveScene, riveStill } from "../../rive-scene";
 import { nameShim, type RenderPage } from "../render/page";
 
@@ -28,10 +28,12 @@ export function riveRuntimeSource(origin: string, fetcher: typeof fetch = fetch)
       const url = `${origin}${RIVE_RUNTIME_PATH}/rive.js`;
       const response = await fetcher(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) throw new Error(`the Rive runtime at ${url} answered ${response.status}`);
-      const text = await response.text();
-      // The UMD bundle names its loader; an HTML page (a fallback route) doesn't.
-      if (!text.includes("RuntimeLoader")) throw new Error(`${url} isn't the Rive runtime`);
-      return text;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      // It runs in every render page, so only the pinned build is taken: its hash is the one copied HTML pins too.
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-384", bytes));
+      if (`sha384-${btoa(String.fromCharCode(...digest))}` !== RIVE_SCRIPT_INTEGRITY)
+        throw new Error(`${url} isn't the pinned Rive runtime ${RIVE_RUNTIME_VERSION}`);
+      return new TextDecoder().decode(bytes);
     })();
     sources.set(origin, source);
     source.catch(() => sources.delete(origin));

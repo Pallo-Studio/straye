@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { screenshot } from "../mcp/browser";
 import { ToolError } from "../mcp/results";
@@ -165,9 +166,10 @@ describe("the Cloudflare REST backend", () => {
   it("replays the Rive embed draw in the screenshot call, after the runtime it needs", async () => {
     const origin = "https://cf-embeds.example.test";
     vi.stubEnv("SITE_URL", origin);
+    const runtime = readFileSync(new URL("../../../../node_modules/@rive-app/canvas/rive.js", import.meta.url), "utf8");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("/* rive */ var RuntimeLoader;")),
+      vi.fn(async () => new Response(runtime)),
     );
     try {
       const calls: CloudflareCall[] = [];
@@ -188,7 +190,7 @@ describe("the Cloudflare REST backend", () => {
       await screenshot({ renderer }, html, "n1", 1);
       const shot = calls.find((call) => call.action === "screenshot") as CloudflareCall;
       const script = (shot.body.addScriptTag as { content: string }[])[0]?.content ?? "";
-      const install = script.indexOf("var RuntimeLoader;");
+      const install = script.indexOf(runtime.slice(0, 200));
       const draw = script.indexOf("canvas[data-embed-layer][data-rive]");
       expect(install).toBeGreaterThan(-1);
       expect(draw).toBeGreaterThan(install);
