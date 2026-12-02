@@ -1093,8 +1093,21 @@ export function stylesheetsIn(html: string): string {
   if (!/<style/i.test(html)) return "";
   // Read from the source as the tokenizer reads raw text (parseHtml keeps no <style> content): everything up to the
   // first closing tag, or the end.
+  // Scanned by hand, not with one regex: `<style\b[^>]*>` backtracks over every later character for each "<style " that
+  // never closes its tag, which is quadratic in input a server reads from write_html.
   const out: string[] = [];
-  for (const match of html.matchAll(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi)) out.push(match[1] ?? "");
+  const open = /<style\b/gi;
+  const close = /<\/style\s*>/gi;
+  for (let match = open.exec(html); match; match = open.exec(html)) {
+    const tagEnd = html.indexOf(">", open.lastIndex);
+    // No ">" after this tag means none after any later one either.
+    if (tagEnd === -1) break;
+    close.lastIndex = tagEnd + 1;
+    const end = close.exec(html);
+    out.push(html.slice(tagEnd + 1, end ? end.index : html.length));
+    if (!end) break;
+    open.lastIndex = close.lastIndex;
+  }
   return out.join("\n");
 }
 

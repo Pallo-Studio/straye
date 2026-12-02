@@ -55,6 +55,14 @@ describe("pasting HTML with keyframes", () => {
     expect(stylesheetsIn("<div>no style</div>")).toBe("");
   });
 
+  it("reads many unclosed <style tags in linear time", () => {
+    const html = "<style ".repeat(80_000);
+    const started = performance.now();
+    expect(stylesheetsIn(html)).toBe("");
+    expect(stylesheetsIn(`${html}><style>a</style>`)).toBe("<style>a");
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
   it("copies carry the file's own keyframes their layers play, and nothing else", () => {
     const doc = new CanvasDoc();
     const pageId = doc.ensurePage();
