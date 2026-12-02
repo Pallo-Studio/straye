@@ -3,12 +3,14 @@ import { CanvasDoc, RIVE_RUNTIME_PATH } from "@straye/doc";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { RiveContents } from "../../rive-scene";
+import type { Identity } from "./convex";
 import { decodeRiveData, fetchRive, resolveRive, riveBytesProblem } from "./embed-place";
 import { EMBED_TOOL_DEFINITIONS } from "./embed-tool-definitions";
 import { embedPageScript, hasEmbeds, riveRuntimeSource, runtimeInstallScript } from "./embeds";
 import { ToolError } from "./results";
 import { type RoomCall, type RoomOutcome, runRoomTool } from "./room-tools";
 import type { ToolDefinition } from "./tool-definitions";
+import { callTool, type ToolHost } from "./tools";
 
 // Rive embeds over MCP (@straye/doc embed.ts): place_rive (its file stored and read first, embed-place.ts), set_embed_inputs,
 // get_node_info and write_html's data-rive, checked in the doc's data; and the render page's runtime (embeds.ts).
@@ -320,5 +322,36 @@ describe("place_rive's description", () => {
     expect(tool.description).toContain("5 MiB");
     expect(tool.description).toMatch(/larger one at an https url, or upload it in the editor and give it as asset/);
     expect(file?.description).toMatch(/3\.5 MB at most.*use url or asset/);
+  });
+});
+
+describe("place_rive's stored file after a failed call", () => {
+  const placing = async (failure: Error) => {
+    const deleteAsset = vi.fn(async () => {});
+    const host = {
+      op: async () => ({ id: "file1", name: "Embeds", updatedAt: 0, createdAt: 0, focus: null }),
+      docOp: async () => {
+        throw failure;
+      },
+      storeAsset: async () => ASSET,
+      deleteAsset,
+      readAsset: async () => null,
+      renderer: null,
+      appOrigin: "https://app.example.test",
+      siteOrigin: "https://convex.test",
+    } as unknown as ToolHost;
+    const identity = { kind: "key", keyId: "k1", keyName: "Laptop", role: "editor" } as Identity;
+    const context = { host, identity, hash: "h", origin: "https://app.example.test" };
+    const file = Buffer.from(RIV).toString("base64");
+    await expect(callTool(context, "place_rive", { fileId: "file1", file })).rejects.toBe(failure);
+    return deleteAsset;
+  };
+
+  it("is deleted when the page refused the call", async () => {
+    expect(await placing(new ToolError("Node not found: x"))).toHaveBeenCalledWith(ASSET);
+  });
+
+  it("stays when the transport failed, since the page may have taken the call", async () => {
+    expect(await placing(new Error("fetch failed"))).not.toHaveBeenCalled();
   });
 });

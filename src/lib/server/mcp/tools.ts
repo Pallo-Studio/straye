@@ -640,7 +640,9 @@ export async function callTool(context: Context, name: string, args: Record<stri
   try {
     outcome = await roomCall(context, file, name, placing?.args ?? args);
   } catch (error) {
-    await discard();
+    // A refusal means the page took nothing. Any other failure (the transport) may come after the page took the
+    // call, with the new layer already pointing at the file, so the file stays.
+    if (error instanceof ToolError) await discard();
     throw error;
   }
   if (outcome.result?.isError) await discard();
