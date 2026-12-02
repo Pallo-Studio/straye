@@ -2,6 +2,7 @@ import { type Animation, animationLonghands, isAnimationStyle } from "./animatio
 import type { AnimationOutput } from "./animation-code";
 import { applyStyles, findMain, PATH_SEP, PLACEMENT_PROPS, parseRef, qualifyRef, stripPlacement } from "./components";
 import { CanvasDoc } from "./doc";
+import { RIVE_EMBED_COMPONENT, RIVE_IMPORT } from "./embed";
 import { effectiveStyles, iconElementJsx, shaderElementJsx, styleObject, svgNodeJsx } from "./export";
 import { type IconRef, iconImports, unmodifiedIcon } from "./icon";
 import { PrototypeCode, textLinkWriter, withPrototypeHeader } from "./prototype-code";
@@ -106,6 +107,8 @@ class Generator {
   private names = new Set<string>();
   /** Every shader fill the code draws, for its imports. */
   readonly shaders: ShaderFill[] = [];
+  /** Whether a layer drew an embed, so the code needs the Rive import and RiveEmbed (embed.ts). */
+  embeds = false;
   /** Every unmodified library icon the code draws with its package's component, for its imports. */
   readonly icons: IconRef[] = [];
   /** Nested instances whose component is a link, given their href as a prop (rootSemantics). */
@@ -741,6 +744,7 @@ class Generator {
     if (node.type === "text") return "";
     // The shader and the video in their place in the fill stack, with the fills over each (export.ts).
     if (node.shader && !props?.shader) this.shaders.push(node.shader);
+    if (node.embed) this.embeds = true;
     return shaderElementJsx(doc, node, depth, node.styles, {
       ...(this.format === "tailwind" ? { tailwind: stylesToTailwind } : {}),
       ...(props ? { props } : {}),
@@ -900,10 +904,16 @@ export function componentCode(
   const definitions = generator.definitions();
   const body =
     usage.length === 1 ? (usage[0] as string) : `<>\n${usage.map((line) => line.replace(/^/gm, "  ")).join("\n")}\n</>`;
-  const imports = [shaderImports(generator.shaders), iconImports(generator.icons), generator.typeImports(definitions)]
+  const imports = [
+    shaderImports(generator.shaders),
+    iconImports(generator.icons),
+    generator.embeds ? RIVE_IMPORT : "",
+    generator.typeImports(definitions),
+  ]
     .filter(Boolean)
     .join("\n");
-  return `${imports ? `${imports}\n\n` : ""}${withPrototypeHeader(generator.proto, `${definitions}\n\n${body}`)}\n`;
+  const helpers = generator.embeds ? `${RIVE_EMBED_COMPONENT}\n\n` : "";
+  return `${imports ? `${imports}\n\n` : ""}${withPrototypeHeader(generator.proto, `${helpers}${definitions}\n\n${body}`)}\n`;
 }
 
 /** An animation list as the longhands it draws; an empty list as animation-name none, which stops the main's. */
