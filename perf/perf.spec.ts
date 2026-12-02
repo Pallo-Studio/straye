@@ -1,4 +1,4 @@
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, expect, type Page, type TestInfo, test } from "@playwright/test";
 import { authFile, budgets, dragMs, marks, network4g, readSeed, runs, type Seed, warmups } from "./config";
 import { attach, median, metric, quantile, timeNavigation } from "./measure";
 import { installProbe, type ProbeArgs, startFrames, stopFrames } from "./probe";
@@ -13,7 +13,7 @@ const settleMs = Number(process.env.PERF_SETTLE_MS ?? 1000);
 
 const probeArgs = (seed: Seed): ProbeArgs => ({
   dashboardNames: seed.dashboard.map((file) => file.name),
-  canvasNodeIds: [...seed.artboards.artboardIds, seed.layers.artboardId],
+  canvasNodeIds: [...seed.artboards.artboardIds, seed.layers.artboardId, seed.animated.artboardId],
   signInSelector: "#email",
 });
 
@@ -124,14 +124,25 @@ test("first visit on 4G", async ({ browser }, testInfo) => {
   expect(result.value, "median first visit on 4G").toBeLessThanOrEqual(result.budget);
 });
 
-test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
+/**
+ * Drags a layer on a 5,000-layer page and times the frames. Run on the plain page, and again on the same page with 50
+ * of the drag artboard's layers playing endless animations (motion must not cost the drag its frames).
+ */
+async function dragTest(
+  browser: Browser,
+  testInfo: TestInfo,
+  file: Seed["layers"],
+  id: string,
+  title: string,
+  extraInfo: Record<string, unknown> = {},
+) {
   const seed = readSeed();
   const { context, page } = await signedIn(browser, seed);
-  await timeNavigation(page, `/file/${seed.layers.fileId}`, marks.canvas);
-  const target = page.locator(`[data-world] [data-node-id="${seed.layers.dragId}"]`);
+  await timeNavigation(page, `/file/${file.fileId}`, marks.canvas);
+  const target = page.locator(`[data-world] [data-node-id="${file.dragId}"]`);
   // The file opens fitted, below the zoom where artboards are drawn as pictures (canvas/board-plan.ts): its artboard
   // is live only once the pointer goes over it, as it is for someone about to drag a layer in it.
-  const board = seed.layers.artboardId;
+  const board = file.artboardId;
   const asDrawn = page.locator(`[data-board-picture="${board}"], [data-board-placeholder="${board}"]`);
   if (!(await target.isVisible()) && (await asDrawn.count())) await asDrawn.first().hover();
   await expect(target).toBeVisible();
@@ -152,7 +163,7 @@ test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
     const y = box.y + box.height / 2;
     const amplitude = swing * (box.width / 640);
     await page.mouse.move(x, y);
-    await page.evaluate(startFrames, seed.layers.dragId);
+    await page.evaluate(startFrames, file.dragId);
     await page.mouse.down();
     // Two swings right and left over dragMs, a move every 16 ms on the clock like a real hand, whether or not the
     // page has caught up: each move is sent without waiting for the last to be handled, so a slow frame doesn't slow
@@ -180,11 +191,11 @@ test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
     await page.waitForTimeout(settleMs);
   }
   await context.close();
-  const extra = { layers: seed.layers.nodeCount, dragMs, perRun };
+  const extra = { layers: file.nodeCount, dragMs, perRun, ...extraInfo };
   const results = [
     metric({
-      id: "drag.5000.median-frame",
-      title: `Drag on ${seed.layers.nodeCount} layers, median frame time`,
+      id: `${id}.median-frame`,
+      title: `${title}, median frame time`,
       unit: "ms",
       budget: budgets.dragMedianMs,
       samples: medians,
@@ -192,8 +203,8 @@ test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
       extra,
     }),
     metric({
-      id: "drag.5000.p95-frame",
-      title: `Drag on ${seed.layers.nodeCount} layers, p95 frame time`,
+      id: `${id}.p95-frame`,
+      title: `${title}, p95 frame time`,
       unit: "ms",
       budget: budgets.dragP95Ms,
       samples: p95s,
@@ -203,4 +214,21 @@ test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
   ];
   await attach(testInfo, results);
   for (const result of results) expect.soft(result.value, result.title).toBeLessThanOrEqual(result.budget);
+}
+
+test(`60 fps drag on a 5,000-layer page`, async ({ browser }, testInfo) => {
+  const seed = readSeed();
+  await dragTest(browser, testInfo, seed.layers, "drag.5000", `Drag on ${seed.layers.nodeCount} layers`);
+});
+
+test(`60 fps drag on a 5,000-layer page with 50 animated layers`, async ({ browser }, testInfo) => {
+  const seed = readSeed();
+  await dragTest(
+    browser,
+    testInfo,
+    seed.animated,
+    "drag.5000.animated50",
+    `Drag on ${seed.animated.nodeCount} layers, ${seed.animated.animatedCount} animated`,
+    { animated: seed.animated.animatedCount },
+  );
 });

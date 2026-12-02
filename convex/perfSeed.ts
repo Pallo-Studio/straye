@@ -1,7 +1,7 @@
 "use node";
 
 import { deflateSync } from "node:zlib";
-import { CanvasDoc, type NodeSpec, ShellDoc } from "@straye/doc";
+import { type Animation, CanvasDoc, type NodeSpec, presetAnimation, ShellDoc } from "@straye/doc";
 import { v } from "convex/values";
 import * as Y from "yjs";
 import { internal } from "./_generated/api";
@@ -24,6 +24,9 @@ import { THUMBNAIL_FORMAT } from "./lib/thumbnails";
 const DASHBOARD_PREFIX = "Perf dashboard";
 const ARTBOARDS_FILE = "Perf artboards";
 const LAYERS_FILE = "Perf 5000 layers";
+/** The same page with 50 of the drag artboard's layers animated (spin, pulse, float, fade loops), playing. */
+const ANIMATED_FILE = "Perf 5000 layers, 50 animated";
+const ANIMATED_LAYERS = 50;
 const DRAG_TARGET = "Perf drag target";
 
 /**
@@ -48,17 +51,20 @@ export const setupInvite = internalAction({
   },
 });
 
+const layersSeed = v.object({
+  fileId: v.id("files"),
+  pageId: v.string(),
+  nodeCount: v.number(),
+  artboardId: v.string(),
+  dragId: v.string(),
+});
+
 const seeded = v.object({
   teamId: v.id("teams"),
   dashboard: v.array(v.object({ fileId: v.id("files"), name: v.string() })),
   artboards: v.object({ fileId: v.id("files"), pageId: v.string(), artboardIds: v.array(v.string()) }),
-  layers: v.object({
-    fileId: v.id("files"),
-    pageId: v.string(),
-    nodeCount: v.number(),
-    artboardId: v.string(),
-    dragId: v.string(),
-  }),
+  layers: layersSeed,
+  animated: v.object({ ...layersSeed.fields, animatedCount: v.number() }),
 });
 
 export const seed = internalAction({
@@ -80,7 +86,7 @@ export const seed = internalAction({
       internal.perfSeedData.filesNamed,
       {
         teamId,
-        names: [...names, ARTBOARDS_FILE, LAYERS_FILE],
+        names: [...names, ARTBOARDS_FILE, LAYERS_FILE, ANIMATED_FILE],
       },
     );
     const found = (name: string) => existing.find((file) => file.name === name);
@@ -113,49 +119,88 @@ export const seed = internalAction({
       },
     );
 
-    // Laid out 5 across so a zoom to fit still shows the drag target big enough to grab.
-    const perArtboard = 250;
-    const count = Math.max(1, Math.round(layers / perArtboard));
-    const big = await ensureFile(ctx, { teamId, userId }, found(LAYERS_FILE), LAYERS_FILE, (doc, pageId) => {
-      const ids: string[] = [];
-      for (let i = 0; i < count; i++) {
-        const id = doc.createArtboard(pageId, {
-          name: `Perf artboard ${i + 1}`,
-          styles: { display: "block", left: (i % 5) * 1520, top: Math.floor(i / 5) * 980 },
-        });
-        const children = artboardContent(i, perArtboard - 1);
-        // The last child is drawn on top, so a press at its centre lands on it.
-        if (i === 0)
-          children[children.length - 1] = {
-            type: "rectangle",
-            name: DRAG_TARGET,
-            styles: { position: "absolute", left: 400, top: 250, width: 640, height: 400, backgroundColor: "#3F6BFF" },
-          };
-        doc.insertSpecs(children, { parentId: id });
-        ids.push(id);
-      }
-      return ids;
-    });
-
-    const dragId = big.doc.allNodes().find((node) => node.name === DRAG_TARGET)?.id;
-    // Every run drags the target and lets go where it started, but snapping at low zoom can leave it a little off,
-    // and over many runs it walks away (once under the tool rail, where a press can't reach it). Put it back.
-    const home = { left: "400px", top: "250px" };
-    const at = dragId ? big.doc.node(dragId)?.styles : undefined;
-    if (dragId && big.page && at && (at.left !== home.left || at.top !== home.top)) {
-      big.doc.updateStyles(dragId, home);
-      await saveDocs(ctx, big.fileId, [big.page], { by: "system", quiet: true });
-    }
-    const artboardId = big.artboardIds[0];
-    if (!dragId || !artboardId) throw new Error("The 5,000-layer file has no drag target.");
+    const big = await layersFile(ctx, { teamId, userId }, found(LAYERS_FILE), LAYERS_FILE, layers, 0);
+    const animated = await layersFile(
+      ctx,
+      { teamId, userId },
+      found(ANIMATED_FILE),
+      ANIMATED_FILE,
+      layers,
+      ANIMATED_LAYERS,
+    );
     return {
       teamId,
       dashboard,
       artboards: { fileId: artboards.fileId, pageId: artboards.pageId, artboardIds: artboards.artboardIds },
-      layers: { fileId: big.fileId, pageId: big.pageId, nodeCount: big.doc.allNodes().length, artboardId, dragId },
+      layers: big,
+      animated: { ...animated, animatedCount: ANIMATED_LAYERS },
     };
   },
 });
+
+/** Endless animations for the animated perf file, taken in turn: what a busy landing page plays. */
+const LOOPS: Animation[] = [
+  presetAnimation("spin"),
+  presetAnimation("pulse"),
+  presetAnimation("float"),
+  { name: "fade", duration: 1200, easing: "easeInOut", iterations: "infinite", direction: "alternate" },
+];
+
+/**
+ * The layers file: `layers` layers in artboards of 250, laid out 5 across so a zoom to fit still shows the drag
+ * target big enough to grab. The first `animated` boxes of the drag target's artboard play endless animations.
+ */
+async function layersFile(
+  ctx: ActionCtx,
+  owner: { teamId: Id<"teams">; userId: string },
+  had: { fileId: Id<"files">; name: string; hasThumbnail: boolean } | undefined,
+  name: string,
+  layers: number,
+  animated: number,
+) {
+  const perArtboard = 250;
+  const count = Math.max(1, Math.round(layers / perArtboard));
+  const big = await ensureFile(ctx, owner, had, name, (doc, pageId) => {
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const id = doc.createArtboard(pageId, {
+        name: `Perf artboard ${i + 1}`,
+        styles: { display: "block", left: (i % 5) * 1520, top: Math.floor(i / 5) * 980 },
+      });
+      const children = artboardContent(i, perArtboard - 1);
+      // The last child is drawn on top, so a press at its centre lands on it.
+      if (i === 0) {
+        children[children.length - 1] = {
+          type: "rectangle",
+          name: DRAG_TARGET,
+          styles: { position: "absolute", left: 400, top: 250, width: 640, height: 400, backgroundColor: "#3F6BFF" },
+        };
+        let playing = 0;
+        for (const child of children) {
+          if (playing >= animated || child.type !== "rectangle" || child.name === DRAG_TARGET) continue;
+          child.animation = [LOOPS[playing % LOOPS.length] as Animation];
+          playing++;
+        }
+      }
+      doc.insertSpecs(children, { parentId: id });
+      ids.push(id);
+    }
+    return ids;
+  });
+
+  const dragId = big.doc.allNodes().find((node) => node.name === DRAG_TARGET)?.id;
+  // Every run drags the target and lets go where it started, but snapping at low zoom can leave it a little off,
+  // and over many runs it walks away (once under the tool rail, where a press can't reach it). Put it back.
+  const home = { left: "400px", top: "250px" };
+  const at = dragId ? big.doc.node(dragId)?.styles : undefined;
+  if (dragId && big.page && at && (at.left !== home.left || at.top !== home.top)) {
+    big.doc.updateStyles(dragId, home);
+    await saveDocs(ctx, big.fileId, [big.page], { by: "system", quiet: true });
+  }
+  const artboardId = big.artboardIds[0];
+  if (!dragId || !artboardId) throw new Error(`"${name}" has no drag target.`);
+  return { fileId: big.fileId, pageId: big.pageId, nodeCount: big.doc.allNodes().length, artboardId, dragId };
+}
 
 /** A grid of rectangles and labels inside an artboard, `n` layers in all, 16 across, none overlapping. */
 function artboardContent(seed: number, n: number): NodeSpec[] {
