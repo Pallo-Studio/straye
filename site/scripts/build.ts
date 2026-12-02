@@ -9,6 +9,7 @@ import { CLIENT, type DocPage, CSS as INTERACTIVE_CSS, interact, slugify } from 
 
 const root = new URL("../", import.meta.url).pathname;
 const APP = "https://app.straye.dev";
+const REPO = "https://github.com/Pallo-Studio/straye";
 
 type Route = { path: string; desktop: string; phone: string; title: string; description: string; doc?: DocPage };
 const ROUTES: Route[] = [
@@ -129,8 +130,8 @@ const LINKS: Record<string, string> = {
   Docs: "/docs",
   "Self-host": "/self-host",
   "Self-host guide": "/self-host",
-  "Self-host on GitHub": "/self-host",
-  "Get it on GitHub": "/self-host",
+  "Self-host on GitHub": REPO,
+  "Get it on GitHub": REPO,
   "Read the guide": "/self-host",
   "Self-host, free under AGPL-3.0": "/self-host",
   Changelog: "/changelog",
