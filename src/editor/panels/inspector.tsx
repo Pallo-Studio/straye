@@ -17,6 +17,7 @@ import { BreakpointOverridesSection, BreakpointsSection } from "./breakpoint-sec
 import { ColorField } from "./color-picker";
 import { ComponentSections } from "./component-sections";
 import { Section } from "./controls";
+import { EmbedSection } from "./embed-section";
 import { ExportSection } from "./export-section";
 import {
   ConstraintsSection,
@@ -110,6 +111,9 @@ function NodeSections() {
       <TransformSection />
       <SceneSection />
       <AnimationSection />
+      <Conflicted on={preserve}>
+        <EmbedSection />
+      </Conflicted>
       <GridItemSection />
       {!inInstance && <ConstraintsSection />}
       {!inInstance && <BooleanSection />}
