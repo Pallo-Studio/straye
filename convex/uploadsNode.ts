@@ -6,12 +6,14 @@ import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, action } from "./_generated/server";
 import { publicFunction } from "./lib/access";
 import {
+  assetLimit,
   bareType,
   IMAGE_TYPES,
-  MAX_ASSET_BYTES,
   MAX_THUMBNAIL_BYTES,
   MAX_VIDEO_BYTES,
   newAssetKey,
+  RIVE_TYPES,
+  sniffRive,
   sniffVideo,
   THUMBNAIL_TYPES,
   VIDEO_TYPES,
@@ -120,12 +122,13 @@ async function keepWithRoom(
 }
 
 const NOT_EDITOR = "Viewers can open files but not change them.";
-const UNSUPPORTED = "That isn't an image or video Straye can place (PNG, JPG, WebP, GIF, AVIF, SVG, MP4 or WebM).";
+const UNSUPPORTED =
+  "That isn't an image, video or Rive file Straye can place (PNG, JPG, WebP, GIF, AVIF, SVG, MP4, WebM or .riv).";
 
 /**
- * Takes in an image, clip or thumbnail the editor uploaded for a file: checks the type it was sent as, its size and
- * (for video) its container, then records it under assets/<fileId>/ or thumbnails/<fileId>/. A thumbnail becomes the
- * file's card picture. Editors only. Refused uploads are deleted, and only them.
+ * Takes in an image, clip, Rive file or thumbnail the editor uploaded for a file: checks the type it was sent as, its
+ * size and (for video and Rive) its first bytes, then records it under assets/<fileId>/ or thumbnails/<fileId>/. A
+ * thumbnail becomes the file's card picture. Editors only. Refused uploads are deleted, and only them.
  */
 export const finishAsset = publicFunction(
   action({
@@ -160,18 +163,25 @@ export const finishAsset = publicFunction(
       const got = await arrived(ctx, claim, MAX_VIDEO_BYTES);
       if (!got) return fail("The upload didn't arrive. Try again.");
       const type = bareType(got.contentType);
-      const extension = args.kind === "thumbnail" ? THUMBNAIL_TYPES[type] : (IMAGE_TYPES[type] ?? VIDEO_TYPES[type]);
-      if (!extension) return fail(args.kind === "thumbnail" ? "Thumbnails are images." : UNSUPPORTED);
+      const extension =
+        args.kind === "thumbnail"
+          ? THUMBNAIL_TYPES[type]
+          : (IMAGE_TYPES[type] ?? VIDEO_TYPES[type] ?? RIVE_TYPES[type]);
       const limit =
         args.kind === "thumbnail"
           ? { bytes: MAX_THUMBNAIL_BYTES, message: "Thumbnails can be up to 2 MB." }
-          : VIDEO_TYPES[type]
-            ? { bytes: MAX_VIDEO_BYTES, message: "Videos can be up to 50 MB." }
-            : { bytes: MAX_ASSET_BYTES, message: "Images can be up to 25 MB." };
+          : assetLimit(type);
+      if (!extension || !limit) return fail(args.kind === "thumbnail" ? "Thumbnails are images." : UNSUPPORTED);
       if (got.size > limit.bytes) return fail(limit.message);
-      if (got.size === 0) return fail(VIDEO_TYPES[type] ? "The video is empty." : "The image is empty.");
+      if (got.size === 0)
+        return fail(
+          VIDEO_TYPES[type] ? "The video is empty." : RIVE_TYPES[type] ? "The file is empty." : "The image is empty.",
+        );
       if (VIDEO_TYPES[type] && !sniffVideo(type, got.head))
         return fail(`That file isn't a playable ${extension.toUpperCase()} video.`);
+      // A Rive file is checked by its fingerprint and format version, whatever it was sent as.
+      const riveProblem = RIVE_TYPES[type] ? sniffRive(got.head) : null;
+      if (riveProblem) return fail(riveProblem);
       const key = newAssetKey(args.kind === "thumbnail" ? "thumbnails" : "assets", access.fileId, extension);
       await keepWithRoom(ctx, key, got.size, fail, () =>
         keep(ctx, claim, got, key, type, { fileId: access.fileId, uploadedBy: access.userId }),

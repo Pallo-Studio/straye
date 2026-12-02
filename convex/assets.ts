@@ -4,14 +4,16 @@ import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, internalAction, mutation } from "./_generated/server";
 import { publicFunction } from "./lib/access";
 import {
+  assetLimit,
   assetUrl,
   assetUrlFor,
   bareType,
   IMAGE_TYPES,
   MAX_ASSET_BYTES,
   MAX_THUMBNAIL_BYTES,
-  MAX_VIDEO_BYTES,
   newAssetKey,
+  RIVE_TYPES,
+  sniffRive,
   THUMBNAIL_TYPES,
   VIDEO_TYPES,
 } from "./lib/assets";
@@ -22,7 +24,8 @@ import { canEdit } from "./lib/roomToken";
 import { syncAccess } from "./lib/syncAccess";
 import { createUpload } from "./uploads";
 
-// A file's uploads, straight from the browser to storage: images and video clips the editor places (assets/<fileId>/)
+// A file's uploads, straight from the browser to storage: images, video clips and Rive files the editor places
+// (assets/<fileId>/)
 // and the dashboard thumbnail it draws (thumbnails/<fileId>/). The editor asks `uploadUrl` for a target with its room
 // pass, sends the bytes there, then `finishUpload` checks what arrived (type, size, a video's container) and records
 // it under its key. Editors only. Served at assetUrl(key) (lib/assets.ts, http.ts /assets/).
@@ -37,7 +40,8 @@ const refuse = (message: string, code = "invalid"): never => {
 };
 
 const NOT_EDITOR = "Viewers can open files but not change them.";
-const UNSUPPORTED = "That isn't an image or video Straye can place (PNG, JPG, WebP, GIF, AVIF, SVG, MP4 or WebM).";
+const UNSUPPORTED =
+  "That isn't an image, video or Rive file Straye can place (PNG, JPG, WebP, GIF, AVIF, SVG, MP4, WebM or .riv).";
 
 /**
  * Where the browser sends an image, clip or thumbnail for a file (finished by uploadsNode.finishAsset, which checks
@@ -55,7 +59,10 @@ export const uploadUrl = publicFunction(
       const access = await syncAccess(ctx, args.pass);
       if (!canEdit(access.claims.role)) refuse(NOT_EDITOR, "not_allowed");
       const type = bareType(args.type);
-      const known = args.kind === "thumbnail" ? THUMBNAIL_TYPES[type] : (IMAGE_TYPES[type] ?? VIDEO_TYPES[type]);
+      const known =
+        args.kind === "thumbnail"
+          ? THUMBNAIL_TYPES[type]
+          : (IMAGE_TYPES[type] ?? VIDEO_TYPES[type] ?? RIVE_TYPES[type]);
       if (!known) refuse(args.kind === "thumbnail" ? "Thumbnails are images." : UNSUPPORTED);
       return createUpload(ctx, { kind: args.kind, fileId: access.fileId, by: access.claims.userId });
     },
@@ -72,10 +79,14 @@ export async function storeBytes(
   bytes: Uint8Array,
   type: string,
 ): Promise<string> {
-  const extension = IMAGE_TYPES[type] ?? VIDEO_TYPES[type];
-  if (!extension) refuse(UNSUPPORTED);
-  if (bytes.byteLength > (VIDEO_TYPES[type] ? MAX_VIDEO_BYTES : MAX_ASSET_BYTES))
-    refuse(VIDEO_TYPES[type] ? "Videos can be up to 50 MB." : "Images can be up to 25 MB.");
+  const extension = IMAGE_TYPES[type] ?? VIDEO_TYPES[type] ?? RIVE_TYPES[type];
+  const limit = assetLimit(type);
+  if (!extension || !limit) return refuse(UNSUPPORTED);
+  if (bytes.byteLength > limit.bytes) refuse(limit.message);
+  if (RIVE_TYPES[type]) {
+    const problem = sniffRive(bytes.subarray(0, 16));
+    if (problem) refuse(problem);
+  }
   const key = newAssetKey("assets", fileId, extension as string);
   await ctx.runQuery(internal.blobs.requireRoom, { key, bytes: bytes.byteLength });
   await blobStore(ctx).put(key, bytes, {

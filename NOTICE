@@ -50,3 +50,11 @@ Geist and Geist Mono (@fontsource-variable/geist, @fontsource-variable/geist-mon
 https://github.com/vercel/geist-font
 Copyright 2024 The Geist Project Authors. Licensed under the SIL Open Font License, Version 1.1
 (https://openfontlicense.org). The fonts are bundled unmodified.
+
+Rive web runtime (@rive-app/canvas), and Rive's example file (src/editor/embeds/fixtures/digital_music_player.riv)
+https://github.com/rive-app/rive-wasm
+Licensed under the MIT License, Copyright (c) 2020-2021 Rive. Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated documentation files, to deal in the Software without
+restriction, subject to the condition that the above copyright notice and this permission notice are included in all
+copies or substantial portions of the Software. The runtime is used unmodified: the app serves its script and wasm from
+its own origin (scripts/rive-runtime.ts). The example file is a test fixture, unmodified.
