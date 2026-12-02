@@ -87,6 +87,13 @@ describe("sanitizeKeyframes", () => {
     }
   });
 
+  it("says so when text follows the end of a whole @keyframes rule", () => {
+    const out = sanitizeKeyframes("@keyframes pop { to { scale: 1 } } @import url(x.css)");
+    expect(out.steps).toHaveLength(1);
+    expect(out.errors).toEqual(['"@import url(x.css)" comes after the end of the keyframes rule.']);
+    expect(sanitizeKeyframes("@keyframes pop { to { scale: 1 } }\n").errors).toEqual([]);
+  });
+
   it("refuses expressions, escapes, image-set and denied properties", () => {
     const bad = [
       "from { width: expression(alert(1)) }",

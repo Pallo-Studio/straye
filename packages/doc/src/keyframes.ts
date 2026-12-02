@@ -282,6 +282,8 @@ export function sanitizeKeyframes(input: string): SanitizedKeyframes & { name?: 
   if (rule) {
     name = (rule[1] as string).replace(/^["']|["']$/g, "");
     const close = text.lastIndexOf("}");
+    const after = close > rule[0].length ? text.slice(close + 1).trim() : "";
+    if (after) errors.push(`"${clip(after)}" comes after the end of the keyframes rule.`);
     text = text.slice(rule[0].length, close > rule[0].length ? close : text.length);
   }
   const steps: KeyframeStep[] = [];
