@@ -487,6 +487,13 @@ export class EditorStore {
     if (this.source) {
       this.unsubscribeSource = this.source.subscribe(this.onSource);
       this.onSource();
+      // The editor is made once its room is ready, so the open page's doc is usually taken in the constructor and
+      // onSource finds nothing new to show: the page is open, and moved into the fields here. After the current task's
+      // work, since the constructor attaches while React renders the editor, and the write would update other
+      // components in the middle of that render.
+      queueMicrotask(() => {
+        if (this.attached) this.migrateTransforms(this.view.pageId);
+      });
     }
     this.queueEmit();
   }
@@ -819,6 +826,8 @@ export class EditorStore {
     this.view = { ...this.view, ...next };
     this.viewMoved(before, this.view);
     this.emit();
+    // Someone made an editor while the page was open (their role changed, or the window grew past a phone's).
+    if (before.readOnly && !this.view.readOnly) this.migrateTransforms(this.view.pageId);
   }
 
   /**

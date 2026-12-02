@@ -211,6 +211,69 @@ describe("the editor's store on a file stored per page", () => {
     store.detach();
   });
 
+  describe("moves a page's transform CSS into the fields when it opens", () => {
+    /** A file whose first page's frame still holds a rotate() string written before the fields existed. */
+    function legacyFile() {
+      const server = fileOnServer(2);
+      const page = server.page("p1");
+      const [frame] = page.childIds(null, "p1") as [string];
+      // Straight into the map: updateStyles would lift it into the fields itself.
+      ((page.nodesMap.get(frame) as Y.Map<unknown>).get("styles") as Y.Map<string>).set("transform", "rotate(30deg)");
+      return { server, frame, stored: () => server.page("p1").node(frame) };
+    }
+
+    async function openAs(server: ReturnType<typeof fileOnServer>, readOnly: boolean, built: "after" | "before") {
+      const room = new PagedRoom("f1", server.connect());
+      // The editor is made once the room is ready (routes/file.$fileId.tsx), so the open page is usually loaded first.
+      if (built === "after") await settle();
+      const store = new EditorStore(null, { readOnly, source: room });
+      store.attach();
+      await settle();
+      return store;
+    }
+
+    for (const built of ["after", "before"] as const)
+      it(`for an editor, with the store made ${built} the page loaded, as nobody's undo step`, async () => {
+        const { server, frame, stored } = legacyFile();
+        const store = await openAs(server, false, built);
+        expect(store.node(frame)?.styles.transform).toBeUndefined();
+        expect(store.node(frame)?.transform).toEqual({ rotate: 30 });
+        // Synced to the page's room like any edit.
+        expect(stored()?.styles.transform).toBeUndefined();
+        expect(stored()?.transform).toEqual({ rotate: 30 });
+        expect((store.undo as UndoCoordinator).canUndo).toBe(false);
+        store.detach();
+      });
+
+    it("never for a viewer, and once they can edit, then", async () => {
+      const { server, stored } = legacyFile();
+      const store = await openAs(server, true, "after");
+      expect(stored()?.styles.transform).toBe("rotate(30deg)");
+      expect(stored()?.transform).toBeUndefined();
+      store.set({ readOnly: false });
+      await settle();
+      expect(stored()?.transform).toEqual({ rotate: 30 });
+      expect((store.undo as UndoCoordinator).canUndo).toBe(false);
+      store.detach();
+    });
+
+    it("once per page in a session", async () => {
+      const { server, frame } = legacyFile();
+      const store = await openAs(server, false, "after");
+      const styles = (store.doc.nodesMap.get(frame) as Y.Map<unknown>).get("styles") as Y.Map<string>;
+      // A string a client without the fields writes later stays until something writes to that layer.
+      styles.set("transform", "rotate(45deg)");
+      store.set({ readOnly: true });
+      store.set({ readOnly: false });
+      store.setPage("p2");
+      await settle();
+      store.setPage("p1");
+      await settle();
+      expect(store.node(frame)?.styles.transform).toBe("rotate(45deg)");
+      store.detach();
+    });
+  });
+
   it("undoes a token rename on the log too: the inverse goes on it, so pages not open follow the undo", async () => {
     const { server, store } = await open();
     store.edit((doc) => doc.createTokens([{ name: "color-a", type: "color", light: "#111111" }]));
