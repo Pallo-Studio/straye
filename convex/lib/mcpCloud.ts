@@ -26,8 +26,11 @@ installDocEngines();
 
 export const NEEDS_NODE = Symbol("needs node");
 
-/** Tools that draw with the renderer, which only the Node action has. */
-const DRAWING_TOOLS = new Set(["get_screenshot", "get_fill_image", "export", "export_combined_pdf"]);
+/**
+ * Tools that draw with the renderer, which only the Node action has. place_rive reads the file with it (and fetches
+ * URLs, which only Node can check).
+ */
+const DRAWING_TOOLS = new Set(["get_screenshot", "get_fill_image", "export", "export_combined_pdf", "place_rive"]);
 
 /**
  * Whether a call goes straight to the Node action: a tool that draws, decided before it runs, since some write first

@@ -8,6 +8,7 @@
 import { ANIMATION_TOOL_DEFINITIONS } from "./animation-tool-definitions";
 import { BREAKPOINT_TOOL_DEFINITIONS } from "./breakpoint-tool-definitions";
 import { COMPONENT_TOOL_DEFINITIONS } from "./component-tool-definitions";
+import { EMBED_TOOL_DEFINITIONS } from "./embed-tool-definitions";
 import { ICON_TOOL_DEFINITIONS } from "./icon-tools";
 import { PROTOTYPE_TOOL_DEFINITIONS } from "./prototype-tool-definitions";
 import { SEO_TOOL_DEFINITIONS } from "./seo-tool-definitions";
@@ -1535,6 +1536,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   ...ICON_TOOL_DEFINITIONS,
   ...SEO_TOOL_DEFINITIONS,
   ...ANIMATION_TOOL_DEFINITIONS,
+  ...EMBED_TOOL_DEFINITIONS,
 ];
 
 /** A tool that only reads: the ones a viewer's agent may see and call. */

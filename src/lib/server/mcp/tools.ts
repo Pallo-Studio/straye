@@ -14,6 +14,7 @@ import {
 } from "./browser";
 import { pinnedNodeIds, shapeCommentResult } from "./comments";
 import type { FileRef, Identity } from "./convex";
+import { RIVE_TYPE, readRiveContents, resolveRive } from "./embed-place";
 import { fontFamilyInfo } from "./fonts";
 import { GUIDES, IMAGE_GENERATION_OFF } from "./guides";
 import { searchIconsTool } from "./icon-tools";
@@ -78,6 +79,8 @@ export type ToolHost = {
   readAsset(url: string): Promise<{ bytes: Uint8Array; contentType: string } | "missing" | null>;
   /** What draws screenshots and exports, or null when the deployment has none. */
   renderer: Renderer | null;
+  /** Whether the server may fetch a URL an agent gave (public internet only, render/network.ts). Node only. */
+  mayFetch?: (url: string) => Promise<boolean>;
   /** The app's origin (SITE_URL), for file URLs. */
   appOrigin: string;
   /** The Convex site (CONVEX_SITE_URL), where render pages resolve relative URLs. */
@@ -421,6 +424,43 @@ async function runJob(context: Context, file: FileRef, job: RenderJob, located: 
   };
 }
 
+/**
+ * place_rive's arguments for the page: its .riv stored with the file (embed-place.ts) and named by its asset URL,
+ * and what the file holds as the deployment's renderer reads it (artboards, state machines, inputs), for sizing the
+ * frame and checking the names given. A file the renderer can't read still places; the result says why.
+ */
+async function placeRiveArgs(
+  context: Context,
+  file: FileRef,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const resolved = await resolveRive(file.id, args, {
+    store: (bytes) => context.host.storeAsset(file.id, context.identity.keyId, bytes, RIVE_TYPE),
+    read: async (url) => {
+      const stored = await context.host.readAsset(url);
+      return stored === "missing" || stored === null ? stored : { bytes: stored.bytes };
+    },
+    ...(context.host.mayFetch ? { mayFetch: context.host.mayFetch } : {}),
+  });
+  let contents: unknown = null;
+  let unread: string | null = null;
+  if (context.host.renderer) {
+    try {
+      contents = await readRiveContents({ renderer: context.host.renderer }, resolved.asset, context.host.appOrigin);
+    } catch (error) {
+      unread = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const { file: _bytes, url: _url, ...rest } = args;
+  return {
+    ...rest,
+    asset: resolved.asset,
+    ...(resolved.name ? { fileName: resolved.name } : {}),
+    ...(contents ? { contents } : {}),
+    ...(unread ? { unread } : {}),
+  };
+}
+
 /** An image fill's bytes as a data: URL: uploads straight from storage, anything else fetched. */
 async function fetchImage(context: Context, url: string): Promise<{ dataUrl: string } | null> {
   if (url.startsWith("data:")) return { dataUrl: url };
@@ -579,7 +619,12 @@ export async function callTool(context: Context, name: string, args: Record<stri
     }
   }
 
-  const outcome = await roomCall(context, file, name, args);
+  const outcome = await roomCall(
+    context,
+    file,
+    name,
+    name === "place_rive" ? await placeRiveArgs(context, file, args) : args,
+  );
   if (outcome.result)
     return {
       content: [outcome.header, ...outcome.result.content],

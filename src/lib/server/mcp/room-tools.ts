@@ -7,6 +7,7 @@ import {
   componentCode,
   createComponent,
   createInstance,
+  describeEmbed,
   htmlToSpecs,
   iconSpec,
   insertDetached,
@@ -46,6 +47,7 @@ import {
 } from "@straye/doc";
 import { animationTools } from "./animation-tools";
 import { breakpointTools } from "./breakpoint-tools";
+import { embedTools } from "./embed-tools";
 import { resolveIcon } from "./icon-tools";
 import { absoluteAssetUrls, computedStyles, jsxFor } from "./jsx";
 import { colorFragments, glob, isColor, parseColor, propMatches, sameColor } from "./match";
@@ -409,6 +411,8 @@ function nodeInfo(doc: CanvasDoc, id: string) {
     ...(node.scene3d && Object.keys(node.scene3d).length ? { scene3d: node.scene3d } : {}),
     // The animations it plays (@straye/doc animation.ts), as set_animation takes them.
     ...(node.animation?.length ? { animation: node.animation } : {}),
+    // Its Rive embed (@straye/doc embed.ts), as place_rive and set_embed_inputs take it.
+    ...(node.embed ? { embed: node.embed, embedSummary: describeEmbed(node.embed) } : {}),
     ...(listed.truncated ? { truncated: true, truncatedMessage: listed.truncatedMessage } : {}),
   };
 }
@@ -2081,6 +2085,9 @@ Object.assign(handlers, seoTools);
 
 // Shared keyframes and layers' animations (animation-tools.ts).
 Object.assign(handlers, animationTools);
+
+// Rive embeds (embed-tools.ts).
+Object.assign(handlers, embedTools);
 
 /**
  * The most layers one page's doc may hold before tools that add layers are refused. A doc costs about 5 KB a layer

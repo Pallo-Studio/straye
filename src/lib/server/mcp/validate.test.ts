@@ -182,6 +182,24 @@ const VALID: [string, Record<string, unknown>][] = [
     },
   ],
   ["set_animation", { fileId: F, nodeIds: ["uqgirl0iv8ke"], preset: "flip3d", duration: 900, trigger: "inView" }],
+  [
+    "place_rive",
+    {
+      fileId: F,
+      url: "https://example.com/player.riv",
+      parentId: "uqgirl0iv8ke",
+      artboard: "V2",
+      stateMachine: "State Machine 1",
+      fit: "cover",
+      alignment: "topLeft",
+      inputs: { volume: 60, isPlaying: true, knob: null },
+      posterTime: 1500,
+      width: 500,
+      height: 500,
+    },
+  ],
+  ["place_rive", { fileId: F, asset: "assets/f1/0123456789abcdef01234567.riv", nodeId: "uqgirl0iv8ke" }],
+  ["set_embed_inputs", { fileId: F, nodeIds: ["uqgirl0iv8ke"], inputs: { volume: 10 }, replace: true }],
 ];
 
 describe("tool argument validation", () => {
