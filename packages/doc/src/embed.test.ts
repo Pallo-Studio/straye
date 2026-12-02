@@ -237,6 +237,26 @@ describe("embeds in instances and breakpoints", () => {
     expect(doc.node(twin)?.embed?.alignment).toBe("bottomRight");
   });
 
+  it("write an instance's own embed into component code, as a prop that defaults to the main's", () => {
+    const { doc, main, layer, instance, pageId } = setup();
+    doc.setEmbed([layer], rive({ asset: OTHER }));
+    // And one on a root, over its main's, and one taken off a root.
+    doc.setEmbed([main], rive({ fit: "cover" }));
+    const root = createInstance(doc, main, { parentId: null, pageId });
+    doc.setEmbed([root], rive({ asset: OTHER, artboard: "Mine" }));
+    const bare = createInstance(doc, main, { parentId: null, pageId });
+    doc.setEmbed([bare], null);
+    const code = componentCode(doc, [instance, root, bare], "inline") ?? "";
+    // The main draws its embed through the props, its own file by default.
+    expect(code).toMatch(/artEmbed = \(?\s*<RiveEmbed\s+src=\{"[^"]*0123456789abcdef01234567\.riv"\}/);
+    expect(code).toContain("{artEmbed}");
+    expect(code).toMatch(/cardEmbed = \(?\s*<RiveEmbed/);
+    // Each usage hands over what it draws.
+    expect(code).toMatch(/artEmbed=\{<RiveEmbed\s+src=\{"[^"]*89abcdef0123456789abcdef\.riv"\}/);
+    expect(code).toMatch(/cardEmbed=\{<RiveEmbed\s+src=\{"[^"]*89abcdef0123456789abcdef\.riv"\}\s+artboard=\{"Mine"\}/);
+    expect(code).toContain("cardEmbed={null}");
+  });
+
   it("carry a detached instance's embed into the plain frame it becomes", () => {
     const { doc, layer, instance } = setup();
     doc.setEmbed([layer], rive({ asset: OTHER }));

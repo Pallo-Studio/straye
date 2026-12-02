@@ -115,8 +115,8 @@ export function shaderElementJsx(
   styles: Styles = node.styles,
   options: {
     tailwind?: (styles: Styles) => { classes: string[]; rest: Styles };
-    /** Expressions (component props) drawn in place of the shader or the video, in its place in the stack. */
-    props?: { shader?: string; video?: string };
+    /** Expressions (component props) drawn in place of the shader, the video or the embed, in its place in the stack. */
+    props?: { shader?: string; video?: string; embed?: string };
   } = {},
 ): string {
   // A frame keeping nested layers 3D draws no fill layers (transform.ts).
@@ -129,9 +129,11 @@ export function shaderElementJsx(
     shader: node.shader ?? (props.shader ? ({ shader: "", params: {} } as ShaderFill) : undefined),
     video: node.video ?? (props.video ? { ...VIDEO_DEFAULTS, src: "" } : undefined),
   };
-  const embed = node.embed
-    ? riveJsx(node.embed, pad, options.tailwind ? { className: embedTailwindClasses() } : {})
-    : "";
+  const embed = props.embed
+    ? `${pad}{${props.embed}}`
+    : node.embed
+      ? riveJsx(node.embed, pad, options.tailwind ? { className: embedTailwindClasses() } : {})
+      : "";
   const layers = mediaStack(stacked, styles)
     .layers.flatMap(({ kind, overlay }) => {
       const out: string[] = [];
