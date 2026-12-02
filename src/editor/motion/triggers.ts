@@ -48,6 +48,10 @@ type Box = { left: number; top: number; right: number; bottom: number; width: nu
  * when the pointer came in, before it started to move: an animation that slides or shrinks the layer out from under a
  * resting pointer would otherwise end the hover, snap back under the pointer and start again, many times a second.
  * `view` is the window, where the pointer is followed while it is over that box but off the moved layer.
+ *
+ * That grace is for a mouse only: a touch or pen lifted off the layer ends the hover at once. Leaving the window
+ * (pointerout with nothing to go to), the window losing focus, and a wheel pan or zoom, which moves the layer so the
+ * saved box no longer says where it rests, end it too.
  */
 export function watchHover(
   element: EventTarget & { getBoundingClientRect(): Box },
@@ -55,6 +59,7 @@ export function watchHover(
   onChange: (on: boolean) => void,
 ): () => void {
   let rest: Box | null = null;
+  let following = false;
   const inside = (event: Pointer) =>
     !!rest &&
     rest.width > 0 &&
@@ -62,30 +67,56 @@ export function watchHover(
     event.clientX <= rest.right &&
     event.clientY >= rest.top &&
     event.clientY <= rest.bottom;
-  const off = () => {
+  const unfollow = () => {
+    following = false;
     view.removeEventListener("pointermove", follow);
+  };
+  const off = () => {
+    unfollow();
+    view.removeEventListener("pointerout", out);
+    view.removeEventListener("blur", off);
+    view.removeEventListener("wheel", wheel, true);
+    if (!rest) return;
     rest = null;
     onChange(false);
   };
   const follow = (event: Event) => {
     if (!inside(event as unknown as Pointer)) off();
   };
+  // pointerout bubbles to the window from whatever the pointer was over: no relatedTarget means it left the page.
+  const out = (event: Event) => {
+    if ((event as PointerEvent).relatedTarget === null) off();
+  };
+  // While the pointer is still on the layer, the pan moves the layer out from under it and pointerleave follows; the
+  // saved box is stale by then, so it is forgotten and that leave ends the hover. Off the layer, it ends now.
+  const wheel = () => {
+    if (following) off();
+    else if (rest) rest = { ...rest, width: 0 };
+  };
   const enter = () => {
-    view.removeEventListener("pointermove", follow);
+    unfollow();
     if (rest) return;
     rest = element.getBoundingClientRect();
+    view.addEventListener("pointerout", out);
+    view.addEventListener("blur", off);
+    view.addEventListener("wheel", wheel, { capture: true, passive: true });
     onChange(true);
   };
   const leave = (event: Event) => {
-    if (inside(event as unknown as Pointer)) view.addEventListener("pointermove", follow);
-    else if (rest) off();
+    if ((event as PointerEvent).pointerType === "mouse" && inside(event as unknown as Pointer)) {
+      following = true;
+      view.addEventListener("pointermove", follow);
+    } else off();
   };
   element.addEventListener("pointerenter", enter);
   element.addEventListener("pointerleave", leave);
   return () => {
     element.removeEventListener("pointerenter", enter);
     element.removeEventListener("pointerleave", leave);
-    view.removeEventListener("pointermove", follow);
+    unfollow();
+    view.removeEventListener("pointerout", out);
+    view.removeEventListener("blur", off);
+    view.removeEventListener("wheel", wheel, true);
   };
 }
 
