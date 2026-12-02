@@ -189,7 +189,8 @@ class SplinePlayer {
     const live = planLiveScenes(candidates);
     for (const layer of this.layers) {
       const wanted = live.has(layer.id);
-      if (!wanted && layer.app) this.stop(layer, true);
+      // A scene still waiting for its runtime has a canvas and no app yet: stopping it stops it starting.
+      if (!wanted && (layer.app || layer.canvas)) this.stop(layer, true);
       if (wanted && !layer.app && layer.embed) void this.start(layer);
       const capped = !!layer.embed && layer.visible && !wanted && !layer.state.error;
       if (capped !== layer.state.capped) this.setState(layer, { capped });
