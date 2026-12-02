@@ -736,10 +736,12 @@ describe("working indicator", () => {
     expect(video.outcome.job).toMatchObject({
       kind: "export",
       items: [{ nodeId: board, format: "webm", scale: "1x", durationSeconds: 4, background: "#101012" }],
-      errors: [{ nodeId: board, error: "Video exports are mp4 or webm, not png." }],
+      errors: [{ nodeId: board, error: "Video exports are mp4, webm or gif, not png." }],
     });
     const plain = await run(doc, "export", { type: "video", nodes: { [board]: [] } });
     expect(plain.outcome.job).toMatchObject({ items: [{ nodeId: board, format: "mp4", scale: "1x" }] });
+    const gif = await run(doc, "export", { type: "video", nodes: { [board]: [{ format: "gif", scale: "0.5x" }] } });
+    expect(gif.outcome.job).toMatchObject({ items: [{ nodeId: board, format: "gif", background: "#101012" }] });
     const image = await run(doc, "export", { nodes: { [board]: [{ format: "mp4", scale: "1x" }] } });
     expect(image.outcome.job).toMatchObject({
       items: [],

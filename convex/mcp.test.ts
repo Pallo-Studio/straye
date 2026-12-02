@@ -179,7 +179,7 @@ describe("the /mcp HTTP action", () => {
     expect(preflight.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
   });
 
-  it("lists all 55 tools for an editor's key and only the read tools for a viewer's", async () => {
+  it("lists all 58 tools for an editor's key and only the read tools for a viewer's", async () => {
     const t = setup();
     const { users } = await team(t, people);
     const editor = await keyFor(t, users["soren@straye.dev"].as);
@@ -190,12 +190,12 @@ describe("the /mcp HTTP action", () => {
     });
     expect(init.body.result.serverInfo).toMatchObject({ name: "straye" });
     const listed = await mcp(t, editor.secret, { method: "tools/list" });
-    expect(listed.body.result.tools).toHaveLength(55);
+    expect(listed.body.result.tools).toHaveLength(58);
     const read = await mcp(t, viewer.secret, { method: "tools/list" });
     const names = (read.body.result.tools as { name: string; annotations: { readOnlyHint?: boolean } }[]).map(
       (tool) => tool.annotations.readOnlyHint,
     );
-    expect(names.length).toBeLessThan(55);
+    expect(names.length).toBeLessThan(58);
     expect(names.every(Boolean)).toBe(true);
     const refused = await call(t, viewer.secret, "create_file", { name: "Nope" });
     expect(refused).toMatchObject({ isError: true, texts: [expect.stringMatching(/belongs to a viewer/)] });

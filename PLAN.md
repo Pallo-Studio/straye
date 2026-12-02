@@ -24,7 +24,7 @@ backend, loading path, self-hosting and billing are being rebuilt.
   tokens with light and dark values, pen tool and booleans, shaders and video fills, Figma paste.
 - Export PNG, JPG, WebP, SVG, PDF, and code (JSX plus Tailwind, HTML with SEO semantics and head tags).
 - No hosted websites: code export is the way out.
-- MCP server with 55 tools over Streamable HTTP, signed in with a Straye account or an access key.
+- MCP server with 58 tools over Streamable HTTP, signed in with a Straye account or an access key.
 
 ## Plans
 
