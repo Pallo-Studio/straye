@@ -200,6 +200,22 @@ const VALID: [string, Record<string, unknown>][] = [
   ],
   ["place_rive", { fileId: F, asset: "assets/f1/0123456789abcdef01234567.riv", nodeId: "uqgirl0iv8ke" }],
   ["set_embed_inputs", { fileId: F, nodeIds: ["uqgirl0iv8ke"], inputs: { volume: 10 }, replace: true }],
+  [
+    "place_spline",
+    {
+      fileId: F,
+      url: "https://prod.spline.design/6Wq1Q7YGyM-iab9i/scene.splinecode",
+      parentId: "uqgirl0iv8ke",
+      name: "Hero scene",
+      variables: { cubeScale: 3, title: "Hello", on: true, gone: null },
+      zoom: 1.5,
+      posterTime: 1200,
+      width: 640,
+      height: 480,
+    },
+  ],
+  ["place_spline", { fileId: F, asset: "assets/f1/0123456789abcdef01234567.splinecode", nodeId: "uqgirl0iv8ke" }],
+  ["set_embed_inputs", { fileId: F, nodeIds: ["uqgirl0iv8ke"], inputs: { title: "Hello", count: 2 } }],
 ];
 
 describe("tool argument validation", () => {

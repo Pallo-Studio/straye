@@ -1,3 +1,4 @@
+import { SPLINE_TYPE } from "@straye/doc";
 import { type DocOp, pagedHost, type StoreImage } from "../paged-host";
 import { type PagedOutcome, pagedCommentContext, renderGroups, runPagedCall } from "../paged-mcp";
 import { NO_RENDERER, type Renderer } from "../render/page";
@@ -22,6 +23,7 @@ import { joinRenderHtml } from "./render-html";
 import { type Content, data, errorResult, fileHeader, ToolError, type ToolResult, text } from "./results";
 import type { RenderFont } from "./room-rpc";
 import type { ExportItem, RenderJob, RoomOutcome } from "./room-tools";
+import { readSplineContents, resolveSpline } from "./spline-place";
 import { readOnly, TOOL_DEFINITIONS, TOOL_TIMEOUT_MS } from "./tool-definitions";
 import { invalidArgsMessage, validateArgs } from "./validate";
 import { renderVideo } from "./video";
@@ -472,6 +474,47 @@ async function placeRiveArgs(
   };
 }
 
+/**
+ * place_spline's arguments for the page: its scene kept with the file (spline-place.ts) and named by its asset URL,
+ * with its code export URL as sourceUrl, and what the scene holds as the deployment's renderer reads it (variables,
+ * events), for checking the variables given. A scene the renderer can't read still places; the result says why.
+ */
+async function placeSplineArgs(
+  context: Context,
+  file: FileRef,
+  args: Record<string, unknown>,
+): Promise<{ args: Record<string, unknown>; stored: string | null }> {
+  const resolved = await resolveSpline(file.id, args, {
+    store: (bytes) => context.host.storeAsset(file.id, context.identity.keyId, bytes, SPLINE_TYPE),
+    read: async (url) => {
+      const stored = await context.host.readAsset(url);
+      return stored === "missing" || stored === null ? stored : { bytes: stored.bytes };
+    },
+    ...(context.host.mayFetch ? { mayFetch: context.host.mayFetch } : {}),
+    ...(context.host.fetcher ? { fetcher: context.host.fetcher } : {}),
+  });
+  let contents: unknown = null;
+  let unread: string | null = null;
+  if (context.host.renderer) {
+    try {
+      contents = await readSplineContents({ renderer: context.host.renderer }, resolved.scene, context.host.appOrigin);
+    } catch (error) {
+      unread = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const { url: _url, asset: _asset, ...rest } = args;
+  return {
+    args: {
+      ...rest,
+      scene: resolved.scene,
+      ...(resolved.sourceUrl ? { sourceUrl: resolved.sourceUrl } : {}),
+      ...(contents ? { contents } : {}),
+      ...(unread ? { unread } : {}),
+    },
+    stored: resolved.stored ? resolved.scene : null,
+  };
+}
+
 /** An image fill's bytes as a data: URL: uploads straight from storage, anything else fetched. */
 async function fetchImage(context: Context, url: string): Promise<{ dataUrl: string } | null> {
   if (url.startsWith("data:")) return { dataUrl: url };
@@ -630,9 +673,14 @@ export async function callTool(context: Context, name: string, args: Record<stri
     }
   }
 
-  // place_rive stores its file first, so the page can read it; a call that then fails deletes it again, rather
-  // than leave a file nothing uses counted against the workspace's storage.
-  const placing = name === "place_rive" ? await placeRiveArgs(context, file, args) : null;
+  // place_rive and place_spline store their file first, so the page can read it; a call that then fails deletes it
+  // again, rather than leave a file nothing uses counted against the workspace's storage.
+  const placing =
+    name === "place_rive"
+      ? await placeRiveArgs(context, file, args)
+      : name === "place_spline"
+        ? await placeSplineArgs(context, file, args)
+        : null;
   const discard = async () => {
     if (placing?.stored) await context.host.deleteAsset?.(placing.stored).catch(() => {});
   };

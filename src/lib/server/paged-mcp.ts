@@ -114,6 +114,7 @@ export function nodeIdsOf(tool: string, args: Record<string, unknown>, focus: Mc
       out.push(str(args.parentId));
       break;
     case "place_rive":
+    case "place_spline":
       out.push(str(args.nodeId), str(args.parentId));
       break;
     case "set_instance_overrides":

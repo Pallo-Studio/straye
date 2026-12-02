@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { CanvasDoc, RIVE_RUNTIME_PATH } from "@straye/doc";
+import { CanvasDoc, RIVE_RUNTIME_PATH, type RiveEmbed } from "@straye/doc";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { RiveContents } from "../../rive-scene";
@@ -130,7 +130,7 @@ describe("place_rive on the page", () => {
     expect(artboard.text).toMatch(/no artboard "V9". Its artboards: V2/);
     const text = doc.createNode({ type: "text", text: "Hi" }, { parentId: null, pageId });
     const onText = await run(doc, "place_rive", { asset: ASSET, nodeId: text });
-    expect(onText.text).toMatch(/Rive embeds go on frames and rectangles/);
+    expect(onText.text).toMatch(/embeds go on frames and rectangles/);
     const bad = await run(doc, "place_rive", { asset: ASSET, nodeId: board, fit: "stretch" });
     expect(bad.text).toMatch(/fit is one of/);
     expect(doc.requireNode(board).embed).toBeUndefined();
@@ -145,13 +145,13 @@ describe("set_embed_inputs", () => {
     const merged = await run(doc, "set_embed_inputs", { nodeIds: [id, board], inputs: { isPlaying: true } });
     expect(merged.json?.updates).toEqual([{ nodeId: id, inputs: { volume: 60, isPlaying: true } }]);
     expect(merged.json?.errors).toEqual([
-      { nodeId: board, error: '"Board" has no embed. Put one on it with place_rive.' },
+      { nodeId: board, error: '"Board" has no embed. Put one on it with place_rive or place_spline.' },
     ]);
-    expect(doc.requireNode(id).embed?.inputs).toEqual({ volume: 60, isPlaying: true });
+    expect((doc.requireNode(id).embed as RiveEmbed | undefined)?.inputs).toEqual({ volume: 60, isPlaying: true });
     await run(doc, "set_embed_inputs", { nodeIds: [id], inputs: { volume: null } });
-    expect(doc.requireNode(id).embed?.inputs).toEqual({ isPlaying: true });
+    expect((doc.requireNode(id).embed as RiveEmbed | undefined)?.inputs).toEqual({ isPlaying: true });
     await run(doc, "set_embed_inputs", { nodeIds: [id], inputs: { volume: 5 }, replace: true });
-    expect(doc.requireNode(id).embed?.inputs).toEqual({ volume: 5 });
+    expect((doc.requireNode(id).embed as RiveEmbed | undefined)?.inputs).toEqual({ volume: 5 });
     const wrong = await run(doc, "set_embed_inputs", { nodeIds: [id], inputs: { volume: "loud" } });
     expect(wrong.text).toMatch(/takes a number or true or false/);
   });

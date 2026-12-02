@@ -1,8 +1,8 @@
 import { RIVE_ALIGNMENTS, RIVE_FITS } from "@straye/doc";
 import type { ToolDefinition } from "./tool-definitions";
 
-// Tools for Rive embeds (packages/doc embed.ts), in the style of the core tools: snake_case, a fileId on every
-// call, JSON results.
+// Tools for Rive and Spline embeds (packages/doc embed.ts), in the style of the core tools: snake_case, a fileId on
+// every call, JSON results.
 
 const FILE_ID = { type: "string", description: "Which file to act on (its ID, as list_files or open_file give it)." };
 const SCHEMA = "https://json-schema.org/draft/2020-12/schema";
@@ -12,6 +12,13 @@ const INPUTS = {
   additionalProperties: { type: ["number", "boolean", "null"] },
   description:
     'Starting values for the state machine\'s number and boolean inputs, by name, like {"volume":60,"isPlaying":true}. Triggers have none: fire them from a prototype (set_interactions, setEmbedInput).',
+};
+
+const VARIABLES = {
+  type: "object",
+  additionalProperties: { type: ["number", "boolean", "string", "null"] },
+  description:
+    'Starting values for the Spline scene\'s variables, by name, like {"count":3,"title":"Hello"}. Spline casts each to the variable\'s own type.',
 };
 
 export const EMBED_TOOL_DEFINITIONS: ToolDefinition[] = [
@@ -69,15 +76,68 @@ export const EMBED_TOOL_DEFINITIONS: ToolDefinition[] = [
     annotations: { destructiveHint: false },
   },
   {
-    name: "set_embed_inputs",
+    name: "place_spline",
     description:
-      "Set the starting values of a Rive embed's state machine inputs on layers (place_rive), merged into what each has: a number or boolean per input name, null to go back to the file's own value. replace: true sets the list whole. The canvas plays the change at once, and screenshots show it. Answers with each layer's inputs after the change.",
+      "Put a Spline 3D scene on the canvas: a new frame (800 by 600 by default), or on an existing frame or rectangle (nodeId), where it draws behind the layer's content and plays live.\n- The scene: give url, its code export URL (in Spline: Export, then Code, the URL ending in scene.splinecode, https://prod.spline.design/<id>/scene.splinecode), fetched once and kept with the file (up to 25 MB, counted against the workspace's storage; the export URL is kept as sourceUrl so the editor can refresh it), or asset, a scene this file kept already. Viewer links (my.spline.design) and editor links don't work: they aren't the scene.\n- variables gives the scene's variables their starting values (number, boolean or text, by name). zoom sets the camera zoom (1 is the scene's own). posterTime (ms after the scene loads, 1000 by default) is the moment screenshots, exports and thumbnails show.\n- Answers with the layer, the embed as stored and, where the deployment can read the scene, its variables (with their values) and events. Wire them to a prototype with set_interactions: a setEmbedInput action sets a variable (input: its name, value) or emits an event (input: \"mouseDown:<object>\", no value); an embedEvent trigger listens for one (name: \"mouseDown\", or \"mouseDown:<object>\"). Spline's own hosted MCP builds and edits the scene; publish its code export there and place it here.",
     inputSchema: {
       $schema: SCHEMA,
       type: "object",
       properties: {
-        nodeIds: { type: "array", items: { type: "string" }, minItems: 1, description: "Layers with a Rive embed." },
-        inputs: INPUTS,
+        url: {
+          type: "string",
+          description: "The scene's code export URL, https://prod.spline.design/<id>/scene.splinecode.",
+        },
+        asset: {
+          type: "string",
+          description: "A scene this file kept already: its asset URL or key (assets/<fileId>/<id>.splinecode).",
+        },
+        nodeId: {
+          type: "string",
+          description: "Optional. A frame or rectangle to put the embed on. Leave out to make a new frame.",
+        },
+        parentId: {
+          type: "string",
+          description:
+            "Optional, for a new frame: the frame it goes in (or a page's root node ID). Leave out for a new top-level frame on the page.",
+        },
+        pageId: { type: "string", description: "Optional. The page for a new top-level frame." },
+        name: { type: "string", description: "Optional. The new frame's name (Spline scene by default)." },
+        width: { type: "number", exclusiveMinimum: 0, description: "Optional. The new frame's width; 800 by default." },
+        height: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description: "Optional. The new frame's height; 600 by default.",
+        },
+        variables: VARIABLES,
+        zoom: { type: "number", minimum: 0.05, maximum: 20, description: "Optional. The camera zoom, 1 by default." },
+        posterTime: { type: "number", minimum: 0, maximum: 600000 },
+        fileId: FILE_ID,
+      },
+      required: ["fileId"],
+      additionalProperties: false,
+    },
+    annotations: { destructiveHint: false },
+  },
+  {
+    name: "set_embed_inputs",
+    description:
+      "Set the starting values of embeds' inputs on layers, merged into what each has: a Rive embed's state machine inputs (place_rive: a number or boolean per input name) or a Spline embed's variables (place_spline: a number, boolean or text per variable name). null goes back to the file's own value. replace: true sets the list whole. The canvas plays the change at once, and screenshots show it. Answers with each layer's values after the change.",
+    inputSchema: {
+      $schema: SCHEMA,
+      type: "object",
+      properties: {
+        nodeIds: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          description: "Layers with a Rive or Spline embed.",
+        },
+        inputs: {
+          type: "object",
+          additionalProperties: { type: ["number", "boolean", "string", "null"] },
+          description:
+            'Values by name, like {"volume":60,"isPlaying":true} for Rive inputs, or {"count":3,"title":"Hello"} for Spline variables. Rive inputs take numbers and booleans only.',
+        },
         replace: { type: "boolean", description: "Optional. Replace the starting values instead of merging." },
         fileId: FILE_ID,
       },
