@@ -22,14 +22,22 @@ function setOn(element: HTMLElement, trigger: AnimationTrigger, on: boolean) {
   else element.removeAttribute("data-anim-on");
 }
 
-/** Back to the start for the layer's animations with this trigger: its CSS animations are in the list's order. */
-function restart(element: HTMLElement, animations: Animation[], trigger: AnimationTrigger) {
+/**
+ * Back to the start for the layer's animations with this trigger. The n-th running animation of a name plays the
+ * n-th entry of that name in the list: an entry whose keyframes are missing runs nothing, so places in the list
+ * and among the running ones don't line up.
+ */
+export function restart(element: HTMLElement, animations: Animation[], trigger: AnimationTrigger) {
   if (typeof element.getAnimations !== "function") return;
-  const own = element.getAnimations().filter((animation) => "animationName" in animation);
-  animations.forEach((animation, i) => {
-    const running = own[i];
-    if ((animation.trigger ?? "load") === trigger && running) running.currentTime = 0;
-  });
+  const seen = new Map<string, number>();
+  for (const running of element.getAnimations()) {
+    if (!("animationName" in running)) continue;
+    const name = String(running.animationName);
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    const entry = animations.filter((animation) => animation.name === name)[n];
+    if (entry && (entry.trigger ?? "load") === trigger) running.currentTime = 0;
+  }
 }
 
 /**

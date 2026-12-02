@@ -18,16 +18,25 @@ export function freezeAnimations(root: Element | Document, time?: number | null)
     animation.pause();
     let at = typeof time === "number" && Number.isFinite(time) ? Math.max(0, time) : null;
     if (at === null) {
-      // The entry's poster: its place among its element's CSS animations is its place in the longhand lists.
+      // The entry's poster: the n-th running animation of a name is the n-th entry of that name in the longhand
+      // lists. Its place among the element's animations won't do: a name with no keyframes runs nothing, which
+      // shifts every later one.
       const target = effect.target as HTMLElement | null;
       const name = (animation as Animation & { animationName?: string }).animationName;
       if (target && name !== undefined) {
-        const own = target
-          .getAnimations()
-          .filter((candidate) => (candidate as Animation & { animationName?: string }).animationName !== undefined);
-        const posters = (target.style?.getPropertyValue("--straye-poster") ?? "").split(",").map((p) => p.trim());
-        const poster = Number(posters[own.indexOf(animation)]);
-        if (posters[own.indexOf(animation)] && Number.isFinite(poster)) at = Math.max(0, poster);
+        let seen = 0;
+        for (const candidate of target.getAnimations()) {
+          if (candidate === animation) break;
+          if ((candidate as Animation & { animationName?: string }).animationName === name) seen++;
+        }
+        const list = (prop: string) =>
+          (target.style?.getPropertyValue(prop) ?? "").split(",").map((p) => p.trim().replace(/^["']|["']$/g, ""));
+        const names = list("animation-name");
+        const posters = list("--straye-poster");
+        let entry = -1;
+        for (let i = 0, n = 0; i < names.length && entry < 0; i++) if (names[i] === name && n++ === seen) entry = i;
+        const poster = Number(posters[entry]);
+        if (entry >= 0 && posters[entry] && Number.isFinite(poster)) at = Math.max(0, poster);
       }
     }
     if (at === null) {
