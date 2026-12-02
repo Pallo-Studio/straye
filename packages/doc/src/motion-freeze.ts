@@ -33,8 +33,9 @@ export function freezeAnimations(root: Element | Document, time?: number | null)
     if (at === null) {
       const timing = effect.getComputedTiming();
       const end = Number(timing.endTime);
-      // An endless animation's end state is the end of its first run.
-      at = Number.isFinite(end) ? end : Number(timing.delay ?? 0) + Number(timing.duration ?? 0);
+      // An endless animation's end state is the end of its first run, just before it: at delay + duration exactly,
+      // the second run has begun, and shows its first keyframe.
+      at = Number.isFinite(end) ? end : Math.max(0, Number(timing.delay ?? 0) + Number(timing.duration ?? 0) - 0.01);
     }
     animation.currentTime = at;
     frozen++;
