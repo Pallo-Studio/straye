@@ -53,3 +53,5 @@ Both kinds wire into `set_interactions`:
   in copied JSX only.
 - Straye serves both runtimes from its own origin. A Spline scene can still reach Spline's or Google's servers by
   itself: Google Fonts for its text, and Spline's AI voice, webhook and API features when the scene uses them.
+  Straye does not block those requests, so a scene that uses webhooks or AI voice reaches Spline's hosts wherever it
+  plays, in the editor and on the render page alike.
