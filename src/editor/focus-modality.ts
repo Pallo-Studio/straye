@@ -9,26 +9,33 @@
 export function trackFocusModality(view: EventTarget) {
   let keyboard = false;
   let reached: EventTarget | null = null;
+  let stopped = false;
   const onPointerDown = () => {
+    if (stopped) return;
     keyboard = false;
   };
   const onKeyDown = (event: Event) => {
+    if (stopped) return;
     if ((event as KeyboardEvent).key === "Tab") keyboard = true;
   };
   const onFocusIn = (event: Event) => {
+    if (stopped) return;
     reached = keyboard ? event.target : null;
   };
   // Capture, so the mode is set before the press or key reaches anything that might stop it or move focus.
-  view.addEventListener("pointerdown", onPointerDown, true);
-  view.addEventListener("keydown", onKeyDown, true);
-  view.addEventListener("focusin", onFocusIn, true);
+  // One signal removes all three. Node before 26 ignores a bare `true` passed to removeEventListener and looks for a
+  // listener without capture, so removing them one by one left these in place.
+  const listening = new AbortController();
+  const options = { capture: true, signal: listening.signal };
+  view.addEventListener("pointerdown", onPointerDown, options);
+  view.addEventListener("keydown", onKeyDown, options);
+  view.addEventListener("focusin", onFocusIn, options);
   return {
     /** Whether `target` has focus because the keyboard moved it there, and no pointer has been pressed since. */
     byKeyboard: (target: EventTarget | null) => keyboard && target !== null && target === reached,
     stop: () => {
-      view.removeEventListener("pointerdown", onPointerDown, true);
-      view.removeEventListener("keydown", onKeyDown, true);
-      view.removeEventListener("focusin", onFocusIn, true);
+      stopped = true;
+      listening.abort();
     },
   };
 }
