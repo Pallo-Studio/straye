@@ -79,6 +79,8 @@ async function drawEmbeds(
     };
     __strayeRiveFiles?: Map<string, Promise<RiveFile>>;
     __strayeRivePlaying?: Map<HTMLCanvasElement, Playing>;
+    __strayeRiveDeadline?: Promise<void>;
+    __strayeRiveLate?: Set<string>;
   };
   const layers = Array.from(document.querySelectorAll<HTMLCanvasElement>("canvas[data-embed-layer][data-rive]"));
   const result: EmbedPageResult = { layers: layers.length, drawn: 0, errors: [] };
@@ -88,18 +90,38 @@ async function drawEmbeds(
     return result;
   }
   // A wasm or .riv that never arrives leaves its embed blank instead of holding the picture: on a REST renderer this
-  // runs inside every call, which waits only so long for the page.
-  const within = <T>(work: Promise<T>, what: string) =>
-    Promise.race([
-      work,
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} took too long`)), 10_000)),
+  // runs inside every call, which waits only so long for the page (30 s, two image waits of up to 5 s included). So
+  // the page has one deadline for all of it, set by its first draw, and whatever missed it is skipped at once by a
+  // later draw in the same page (a PDF's, a larger export's) rather than waited on again. Work that had finished
+  // (a live page's next video frame) still wins the race after the deadline.
+  page.__strayeRiveDeadline ??= new Promise((resolve) => setTimeout(resolve, 12_000));
+  page.__strayeRiveLate ??= new Set();
+  const deadline = page.__strayeRiveDeadline;
+  const late = page.__strayeRiveLate;
+  const within = <T>(work: () => Promise<T>, key: string, what: string): Promise<T> => {
+    const tooLong = () => new Error(`${what} took too long`);
+    if (late.has(key)) return Promise.reject(tooLong());
+    const working = work();
+    let settled = false;
+    working.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    return Promise.race([
+      working,
+      deadline.then(() => {
+        if (!settled) late.add(key);
+        throw tooLong();
+      }),
     ]);
+  };
   page.rive.RuntimeLoader.setWasmUrl(`${wasm}/rive.wasm`);
   page.rive.RuntimeLoader.setWasmFallbackUrl(`${wasm}/rive_fallback.wasm`);
   page.rive.RuntimeLoader.setWasmThreadsUrl(null);
+  const loader = page.rive.RuntimeLoader;
   let runtime: Runtime;
   try {
-    runtime = await within(page.rive.RuntimeLoader.awaitInstance(), "the Rive runtime's wasm");
+    runtime = await within(() => loader.awaitInstance(), "wasm", "the Rive runtime's wasm");
   } catch (error) {
     result.errors.push(error instanceof Error ? error.message : String(error));
     return result;
@@ -116,14 +138,25 @@ async function drawEmbeds(
         return runtime.load(new Uint8Array(await response.arrayBuffer()), undefined, false);
       });
       files.set(asset, file);
+      // Awaited below, maybe only after it fails: that is no unhandled rejection.
+      file.catch(() => {});
     }
     return file;
   };
+  // Every file is asked for before any is waited on, so they arrive together within the one deadline.
+  for (const canvas of layers) {
+    try {
+      const asset = JSON.parse(canvas.getAttribute("data-rive") ?? "null")?.asset;
+      if (asset && !late.has(asset)) fileOf(asset);
+    } catch {
+      // Said below, for its layer.
+    }
+  }
   for (const canvas of layers) {
     try {
       const embed = JSON.parse(canvas.getAttribute("data-rive") ?? "null");
       if (!embed?.asset) continue;
-      const file = await within(fileOf(embed.asset), "the Rive file");
+      const file = await within(() => fileOf(embed.asset), embed.asset, "the Rive file");
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       if (seconds === null) {

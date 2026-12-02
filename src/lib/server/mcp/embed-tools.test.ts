@@ -3,10 +3,11 @@ import { CanvasDoc, RIVE_RUNTIME_PATH } from "@straye/doc";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { RiveContents } from "../../rive-scene";
+import { DONE_ID, pageProgram } from "../render/cloudflare";
 import type { Identity } from "./convex";
 import { decodeRiveData, fetchRive, resolveRive, riveBytesProblem } from "./embed-place";
 import { EMBED_TOOL_DEFINITIONS } from "./embed-tool-definitions";
-import { embedPageScript, hasEmbeds, riveRuntimeSource, runtimeInstallScript } from "./embeds";
+import { type EmbedPageResult, embedPageScript, hasEmbeds, riveRuntimeSource, runtimeInstallScript } from "./embeds";
 import { ToolError } from "./results";
 import { type RoomCall, type RoomOutcome, runRoomTool } from "./room-tools";
 import type { ToolDefinition } from "./tool-definitions";
@@ -304,8 +305,66 @@ describe("the render page's Rive runtime", () => {
     try {
       const draw = new Function(`return ${embedPageScript("https://app.example.test", 2, false, null)}`);
       const drawing = draw() as Promise<unknown>;
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(12_000);
       expect(await drawing).toEqual({ layers: 1, drawn: 0, errors: ["the Rive runtime's wasm took too long"] });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for hung files once, together, within one deadline a replayed draw doesn't wait on again", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+    const marks: { id: string; attributes: Record<string, string> }[] = [];
+    const freshPage = () => {
+      const loader = {
+        setWasmUrl() {},
+        setWasmFallbackUrl() {},
+        setWasmThreadsUrl() {},
+        awaitInstance: async () => ({}),
+      };
+      vi.stubGlobal("window", { rive: { RuntimeLoader: loader } });
+    };
+    const layer = (asset: string) => ({ getAttribute: () => JSON.stringify({ asset }) });
+    vi.stubGlobal("fetch", fetcher);
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [layer("https://app.example.test/one.riv"), layer("https://app.example.test/two.riv")],
+      fonts: { ready: Promise.resolve() },
+      images: [],
+      createElement: () => {
+        const mark = { id: "", style: {}, attributes: {} as Record<string, string> };
+        return { ...mark, setAttribute: (name: string, value: string) => (mark.attributes[name] = value), mark };
+      },
+      body: {
+        appendChild: (element: { id: string; mark: { attributes: Record<string, string> } }) =>
+          marks.push({ id: element.id, attributes: element.mark.attributes }),
+      },
+    });
+    const watch = <T>(promise: Promise<T>) => {
+      const state: { value?: T } = {};
+      void promise.then((value) => (state.value = value));
+      return state;
+    };
+    const draw = embedPageScript("https://app.example.test", 2, false, null);
+    try {
+      freshPage();
+      const first = watch(new Function(`return ${draw}`)() as Promise<EmbedPageResult>);
+      await vi.advanceTimersByTimeAsync(12_000);
+      // Both files were asked for at once and missed the page's one deadline together, not 10 s each in turn.
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      const late = "the Rive file took too long";
+      expect(first.value).toEqual({ layers: 2, drawn: 0, errors: [late, late] });
+      // A replay in the same page gives up on them at once, without asking again.
+      const replay = watch(new Function(`return ${draw}`)() as Promise<EmbedPageResult>);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(replay.value).toEqual({ layers: 2, drawn: 0, errors: [late, late] });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      // A REST call replays the draw (a PDF draws twice), and its page is marked done within the same 12 s.
+      freshPage();
+      new Function(pageProgram([draw, draw]))();
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(marks).toEqual([{ id: DONE_ID, attributes: {} }]);
     } finally {
       vi.unstubAllGlobals();
       vi.useRealTimers();
