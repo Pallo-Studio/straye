@@ -421,12 +421,15 @@ function useBoardPlan(ids: string[]): BoardPlan {
   return plan;
 }
 
-/** Whether an artboard holds a shader or video fill, which moves and so is never drawn as a picture. */
+/** Whether an artboard holds a shader or video fill, which moves, or a transformed layer: never drawn as a picture. */
 function hasMedia(store: EditorStore, id: string): boolean {
   const stack = [id];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const node = store.node(next);
     if (node?.shader || node?.video) return true;
+    // A turned or 3D layer has no box until it is drawn, so where the artboard paints is only known while it is live:
+    // swapped for a still, it would lose that box, come back live to measure it, and swap again, every frame.
+    if (node?.transform || node?.scene3d || node?.styles.transform) return true;
     for (const child of store.childIds(next)) stack.push(child);
   }
   return false;
