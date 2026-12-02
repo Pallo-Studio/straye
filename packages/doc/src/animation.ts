@@ -167,6 +167,39 @@ export function readAnimations(value: unknown): Animation[] | undefined {
 
 export const copyAnimations = (animations: Animation[]): Animation[] => animations.map((entry) => ({ ...entry }));
 
+/** The field each animation longhand tunes (the shorthand and animationName replace the list instead). */
+const LONGHAND_FIELDS: Record<string, keyof Animation> = {
+  animationDuration: "duration",
+  animationDelay: "delay",
+  animationTimingFunction: "easing",
+  animationIterationCount: "iterations",
+  animationDirection: "direction",
+  animationFillMode: "fillMode",
+};
+
+/**
+ * The animations with the fields those longhands tune set back to their defaults, entry by entry: what a fresh
+ * animation of the same name would have (a preset's own timing, else ANIMATION_DEFAULTS). Every other field stays.
+ */
+export function resetAnimationLonghands(animations: Animation[], props: Iterable<string>): Animation[] {
+  const fields = [...props].map((prop) => LONGHAND_FIELDS[prop]).filter((field) => !!field) as (keyof Animation)[];
+  if (!fields.length) return copyAnimations(animations);
+  return animations.map((entry) => {
+    let fresh: Animation;
+    try {
+      fresh = normalizeAnimation({ name: entry.name });
+    } catch {
+      return { ...entry };
+    }
+    const out: Record<string, unknown> = { ...entry };
+    for (const field of fields) {
+      if (fresh[field] === undefined) delete out[field];
+      else out[field] = fresh[field];
+    }
+    return out as Animation;
+  });
+}
+
 /** Milliseconds from an animation's start to its end state: delay plus every iteration (one, for infinite). */
 export function animationEnd(animation: Animation): number {
   const iterations = animation.iterations === "infinite" ? 1 : (animation.iterations ?? 1);

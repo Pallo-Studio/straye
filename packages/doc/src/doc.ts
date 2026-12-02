@@ -7,6 +7,7 @@ import {
   keyframesCss,
   liftAnimationStyles,
   readAnimations,
+  resetAnimationLonghands,
 } from "./animation";
 import {
   type BooleanOp,
@@ -1174,10 +1175,18 @@ export class CanvasDoc {
           this.setAnimation(list, liftAnimationStyles(css).animations);
           return;
         }
+        // A longhand set to null or "" goes back to its default on each entry; it never takes the animations off.
+        const cleared = animationKeys.filter((key) => !(key in css));
+        const tuned = Object.keys(css).length > 0;
         for (const id of list) {
           const playing = this.node(id)?.animation;
-          if (playing?.length) this.setAnimation([id], liftAnimationStyles(css, playing).animations);
-          else for (const key of animationKeys) ignored.add(key);
+          if (!playing?.length) {
+            for (const key of animationKeys) ignored.add(key);
+            continue;
+          }
+          const reset = resetAnimationLonghands(playing, cleared);
+          const next = tuned ? liftAnimationStyles(css, reset).animations : reset;
+          if (next.length) this.setAnimation([id], next);
         }
       });
       return [...ignored];

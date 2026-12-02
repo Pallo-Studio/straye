@@ -130,6 +130,36 @@ describe("animation in the doc", () => {
     expect(doc.node(id)?.animation).toBeUndefined();
   });
 
+  it("resets a longhand set to null or empty on each entry, and only a cleared name takes the animations off", () => {
+    const { doc, pageId } = fresh();
+    const insert = () =>
+      doc.insertSpecs(
+        [
+          {
+            type: "frame",
+            styles: { width: 100, height: 100, animation: "orbit 2s linear 200ms infinite, glow 1s ease-in alternate" },
+          },
+        ],
+        { parentId: null, pageId },
+      )[0] as string;
+    const id = insert();
+    expect(doc.updateStyles([id], { animationDuration: null })).toEqual([]);
+    expect(doc.node(id)?.animation).toEqual([
+      { name: "orbit", duration: 600, delay: 200, easing: "linear", iterations: "infinite" },
+      { name: "glow", duration: 600, easing: "ease-in", direction: "alternate" },
+    ]);
+    doc.updateStyles([id], { animationTimingFunction: "", animationDelay: "50ms" });
+    expect(doc.node(id)?.animation).toEqual([
+      { name: "orbit", duration: 600, delay: 50, iterations: "infinite" },
+      { name: "glow", duration: 600, delay: 50, direction: "alternate" },
+    ]);
+    doc.updateStyles([id], { animation: null });
+    expect(doc.node(id)?.animation).toBeUndefined();
+    const other = insert();
+    doc.updateStyles([other], { animationName: "", animationDuration: "3s" });
+    expect(doc.node(other)?.animation).toBeUndefined();
+  });
+
   it("keeps keyframes on the shell, sanitized, and renames the animations that play them", () => {
     const shell = new ShellDoc();
     const doc = new CanvasDoc(new Y.Doc(), { origin: "test", shell, pageId: "p1" });
