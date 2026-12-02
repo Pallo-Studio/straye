@@ -47,7 +47,11 @@ export async function fetchRive(
   for (let hop = 0; hop < 4; hop++) {
     if (!/^https:\/\//i.test(current)) throw new ToolError("url must be an https URL.");
     if (!(await mayFetch(current))) throw new ToolError(`Straye can't fetch ${current}.`);
-    const response = await fetcher(current, { redirect: "manual" });
+    // A connection the fetcher refuses (publicFetch: an address inside) reads as the refusal above, whatever the
+    // reason, so failures say nothing about what answers inside.
+    const response = await fetcher(current, { redirect: "manual" }).catch(() => {
+      throw new ToolError(`Straye can't fetch ${current}.`);
+    });
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location) {
       await response.body?.cancel();

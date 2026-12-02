@@ -5,7 +5,7 @@ import { ConvexError, v } from "convex/values";
 import { KeyRefused } from "../src/lib/server/mcp/convex";
 import { errorResult, ToolError } from "../src/lib/server/mcp/results";
 import { callTool, type ToolHost } from "../src/lib/server/mcp/tools";
-import { mayLoad } from "../src/lib/server/render/network";
+import { mayLoad, publicFetch } from "../src/lib/server/render/network";
 import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, internalAction } from "./_generated/server";
 import { storeBytes, storeDataUrlImage, storeExportFile } from "./assets";
@@ -57,6 +57,8 @@ function hostFor(ctx: ActionCtx, renderer: ToolHost["renderer"]): ToolHost {
     renderer,
     // URLs agents hand over (place_rive's url) are fetched only from the public internet.
     mayFetch: (url) => mayLoad(url, new Set()),
+    // And fetched through connections that check each address they dial, so a name can't rebind between the two.
+    fetcher: publicFetch,
     appOrigin: siteUrl(),
     siteOrigin: siteOrigin(),
   };

@@ -1,5 +1,7 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { mayLoad, privateAddress, trustedHosts } from "./network";
+import { mayLoad, privateAddress, publicFetch, trustedHosts } from "./network";
 
 const resolveTo = (addresses: string[]) => async () => addresses;
 
@@ -45,5 +47,24 @@ describe("what a render page may load", () => {
     expect(privateAddress("100.64.0.1")).toBe(true);
     expect(privateAddress("::ffff:10.0.0.1")).toBe(true);
     expect(privateAddress("8.8.8.8")).toBe(false);
+  });
+
+  it("fetches agents' URLs only from addresses checked as it connects, so a name that rebinds can't reach inside", async () => {
+    // mayLoad resolves a name, and fetch resolves it again: a name answering a public address first and a private
+    // one next passes the check and connects inside. Here the connection itself checks the address it dials.
+    let reached = 0;
+    const server = createServer((_request, response) => {
+      reached++;
+      response.end("inside");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      await expect(publicFetch(`http://localhost:${port}/`)).rejects.toThrow();
+      await expect(publicFetch(`http://127.0.0.1:${port}/`)).rejects.toThrow();
+      expect(reached).toBe(0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

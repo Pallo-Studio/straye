@@ -81,6 +81,11 @@ export type ToolHost = {
   renderer: Renderer | null;
   /** Whether the server may fetch a URL an agent gave (public internet only, render/network.ts). Node only. */
   mayFetch?: (url: string) => Promise<boolean>;
+  /**
+   * What fetches those URLs: one that checks every address it connects to (render/network.ts publicFetch), since
+   * mayFetch's own lookup can answer differently from the fetch's. Node only.
+   */
+  fetcher?: typeof fetch;
   /** The app's origin (SITE_URL), for file URLs. */
   appOrigin: string;
   /** The Convex site (CONVEX_SITE_URL), where render pages resolve relative URLs. */
@@ -441,6 +446,7 @@ async function placeRiveArgs(
       return stored === "missing" || stored === null ? stored : { bytes: stored.bytes };
     },
     ...(context.host.mayFetch ? { mayFetch: context.host.mayFetch } : {}),
+    ...(context.host.fetcher ? { fetcher: context.host.fetcher } : {}),
   });
   let contents: unknown = null;
   let unread: string | null = null;

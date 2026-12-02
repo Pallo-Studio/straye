@@ -1,5 +1,7 @@
+import { type LookupAddress, lookup as lookupCallback } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 
 // What a render page may load. The page holds HTML an agent wrote, so the renderer is treated like any browser
 // opening untrusted content: no page scripts (a CSP on the document), and no requests into the network the
@@ -123,3 +125,30 @@ export function onTrustedHost(url: string, trusted: Set<string>): boolean {
     return false;
   }
 }
+
+/** A DNS lookup for sockets that fails when the name resolves to any address `privateAddress` refuses. */
+export const publicLookup: LookupFunction = (hostname, options, callback) => {
+  lookupCallback(hostname, { ...options, all: true }, (error, addresses: LookupAddress[]) => {
+    if (error) return callback(error, "", 4);
+    if (!addresses.length || addresses.some((entry) => privateAddress(entry.address)))
+      return callback(Object.assign(new Error(`${hostname} isn't on the public internet`), { code: "EACCES" }), "", 4);
+    const first = addresses[0] as LookupAddress;
+    if (options.all) (callback as unknown as (error: null, all: LookupAddress[]) => void)(null, addresses);
+    else callback(null, first.address, first.family);
+  });
+};
+
+/** Connections whose every address is checked as it is dialled: a name can't answer one address to a check and another to the fetch. */
+const publicAgent = new Agent({ connect: { lookup: publicLookup } });
+
+/**
+ * fetch for URLs agents hand over (place_rive's url), Node only: it reaches the public internet and nothing else. A
+ * literal address is checked here, a name as its connection resolves it (publicLookup), so the address checked is
+ * the address dialled.
+ */
+export const publicFetch = ((input: string | URL, init?: RequestInit) => {
+  const url = new URL(String(input));
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && privateAddress(host)) return Promise.reject(new Error(`${host} isn't on the public internet`));
+  return undiciFetch(url, { ...(init as object), dispatcher: publicAgent });
+}) as unknown as typeof fetch;
