@@ -335,6 +335,9 @@ describe("the render page's Spline runtime", () => {
     const csp = renderCsp([`${origin}${SPLINE_RUNTIME_PATH}`]);
     expect(csp).toContain(`script-src 'wasm-unsafe-eval' ${origin}${SPLINE_RUNTIME_PATH}/;`);
     expect(csp).toContain("default-src 'none'");
+    // The runtime starts its Draco decoder, splat sorter and navmesh as blob workers, which script-src would refuse.
+    expect(csp).toContain("worker-src blob:");
+    expect(RENDER_CSP).not.toContain("worker-src");
     // Nothing that isn't a plain URL prefix gets in.
     expect(renderCsp(["'unsafe-inline'", "https://a.test/x; script-src *"])).toBe(RENDER_CSP);
   });

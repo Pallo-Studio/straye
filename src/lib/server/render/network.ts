@@ -31,6 +31,9 @@ export const RENDER_CSP =
  * RENDER_CSP, letting scripts load from `scripts` too: URL prefixes on the deployment's own origin, where it serves a
  * pinned runtime (the Spline runtime, mcp/spline-embeds.ts, which is too large to hand over inline). The page's own
  * markup gains nothing it could use: the only scripts there are that runtime's files, each served as published.
+ * Workers may start from blob: URLs, as the runtime starts its Draco decoder, splat sorter and navmesh: with no
+ * worker-src they would fall back to script-src, which has no blob:. The page's markup still runs no script that
+ * could make one.
  */
 export function renderCsp(scripts: string[] = []): string {
   const sources = scripts
@@ -38,7 +41,7 @@ export function renderCsp(scripts: string[] = []): string {
     .filter((prefix) => /^https?:\/\/[^\s;,'"]+$/.test(prefix))
     .map((prefix) => (prefix.endsWith("/") ? prefix : `${prefix}/`));
   if (!sources.length) return RENDER_CSP;
-  return RENDER_CSP.replace("script-src 'wasm-unsafe-eval'", `script-src 'wasm-unsafe-eval' ${sources.join(" ")}`);
+  return `${RENDER_CSP.replace("script-src 'wasm-unsafe-eval'", `script-src 'wasm-unsafe-eval' ${sources.join(" ")}`)}; worker-src blob:`;
 }
 
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
