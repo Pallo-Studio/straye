@@ -157,6 +157,16 @@ const VALID: [string, Record<string, unknown>][] = [
     },
   ],
   ["set_semantics", { fileId: F, updates: [{ nodeIds: ["uqgirl0iv8ke"], semantics: { tag: "a", href: "/pricing" } }] }],
+  [
+    "set_transform_3d",
+    {
+      fileId: F,
+      nodeIds: ["uqgirl0iv8ke"],
+      transform: { rotateY: 30, origin: [0, 0.5], backface: "hidden", flipX: null },
+      scene3d: { perspective: 800, mode: "preserve" },
+      relative: false,
+    },
+  ],
   ["audit_page", { fileId: F, nodeId: "7usz065c8qm2", minSeverity: "warning" }],
 ];
 

@@ -2,6 +2,7 @@ import {
   type CanvasDoc,
   mediaStack,
   type NodeData,
+  nodeStyles,
   PrototypeCode,
   runsJsx,
   type Styles,
@@ -48,7 +49,8 @@ export function absoluteAssetUrls(value: string, base = assetBase()): string {
 export function computedStyles(doc: CanvasDoc, node: NodeData): Styles {
   const tokens = doc.tokenDeclarations("light");
   const out: Styles = {};
-  for (const [prop, value] of Object.entries(node.styles)) {
+  // The transform and camera fields compile in as the CSS they render (@straye/doc transform.ts).
+  for (const [prop, value] of Object.entries(nodeStyles(node))) {
     if (node.parentId === null && (prop === "left" || prop === "top")) continue;
     out[prop] = resolveTokens(value, tokens);
   }
@@ -68,6 +70,9 @@ export function computedStyles(doc: CanvasDoc, node: NodeData): Styles {
     out.video = JSON.stringify(node.video);
   }
   if (node.hidden) out.display = "none";
+  // Not CSS: the structured fields, as update_styles and set_transform_3d take them.
+  if (node.transform && Object.keys(node.transform).length) out.transform3d = JSON.stringify(node.transform);
+  if (node.scene3d && Object.keys(node.scene3d).length) out.scene3d = JSON.stringify(node.scene3d);
   // Not CSS: formatted text (@straye/doc rich-text.ts), the runs with what each sets over these styles and their
   // links, tokens resolved, in the form set_text_content takes them.
   if (node.runs)
