@@ -99,3 +99,7 @@ A file is a shell doc plus one Yjs doc per page:
 3. **Instant load and canvas performance**, plus the Playwright perf suite.
 4. **Self-serve sign-up, personal workspaces, Creem billing, quotas, rate limits.**
 5. **Self-host** with docker compose, docs, then the open-source pass.
+
+## Feature plans
+
+- [3D transforms, live animation, Rive and Spline](plans/3d-motion-embeds.md)
