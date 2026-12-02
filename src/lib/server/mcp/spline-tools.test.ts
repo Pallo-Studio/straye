@@ -323,7 +323,7 @@ describe("the render page's Spline runtime", () => {
     expect(install).toContain(JSON.stringify(SPLINE_SCRIPT_INTEGRITY));
     // A few hundred bytes, against the runtime's 2.3 MB: what a REST renderer sends with every call.
     expect(install.length).toBeLessThan(3000);
-    const draw = splinePageScript(origin, false);
+    const draw = splinePageScript(origin);
     expect(draw).toContain("canvas[data-embed-layer][data-spline]");
     expect(draw).toContain(JSON.stringify(`${origin}${SPLINE_RUNTIME_PATH}`));
     expect(draw).toContain("preserveDrawingBuffer: true");

@@ -237,7 +237,7 @@ export async function drawPageEmbeds(
   if (!hasEmbeds(html)) return null;
   const results = [
     hasRiveEmbeds(html) ? await drawPageRives(page, ratio, toPictures, origin) : null,
-    await drawPageSplines(page, html, toPictures, origin),
+    await drawPageSplines(page, html, origin),
   ].filter((result): result is EmbedPageResult => result !== null);
   if (!results.length) return null;
   return {

@@ -12,7 +12,8 @@ import { nameShim, type RenderPage } from "../render/page";
 //     renderCsp), and fetches them itself, as it does every file of the deployment's.
 //   - drawing: the runtime runs its own clock, so a scene can't be stepped to a moment. Each scene loads (its load
 //     event: the load() promise), runs for its poster time, then holds (stop), with preserveDrawingBuffer so the
-//     held frame stays on the canvas for the screenshot and can be read for printing.
+//     held frame can be read. The canvas then becomes an <img> of that frame and the scene is disposed, so a live
+//     tab doesn't keep a WebGL context for every scene it has drawn.
 // Every embed shares the page's one deadline with Rive's (12 s from the first draw), and whatever misses it is left
 // blank: a scene that doesn't load never fails the picture.
 
@@ -61,14 +62,16 @@ async function installSpline(url: string, integrity: string): Promise<boolean> {
 
 /**
  * Runs in the render page, with the runtime in it as `__strayeSpline`: draws every Spline layer at its poster time
- * after its scene loads, four at a time (each is a WebGL context). A canvas drawn already keeps its picture: a
- * scene can't be drawn again at another density or moment. `toPictures` swaps each for an <img>, for printing.
+ * after its scene loads, four at a time (each is a WebGL context while it draws). Each drawn canvas becomes an
+ * <img> of its frame and its scene is disposed, giving its context back. A layer drawn already keeps its picture: a
+ * scene can't be drawn again at another density or moment.
  */
-async function drawSplines(wasm: string, toPictures: boolean): Promise<SplinePageResult> {
+async function drawSplines(wasm: string): Promise<SplinePageResult> {
   type App = {
     load(url: string, variables?: Record<string, unknown>): Promise<void>;
     setZoom(zoom: number): void;
     stop(): void;
+    dispose(): void;
   };
   const page = window as unknown as {
     __strayeSpline?: { Application: new (canvas: HTMLCanvasElement, options: Record<string, unknown>) => App };
@@ -135,6 +138,13 @@ async function drawSplines(wasm: string, toPictures: boolean): Promise<SplinePag
     await within(new Promise((resolve) => setTimeout(resolve, poster)), embed.scene, "the Spline scene's poster time");
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     app.stop();
+    const picture = document.createElement("img");
+    picture.setAttribute("data-embed-layer", "");
+    picture.style.cssText = canvas.style.cssText;
+    picture.src = canvas.toDataURL("image/png");
+    await picture.decode().catch(() => {});
+    canvas.replaceWith(picture);
+    app.dispose();
   };
   const queue = [...layers];
   const worker = async () => {
@@ -147,14 +157,6 @@ async function drawSplines(wasm: string, toPictures: boolean): Promise<SplinePag
       try {
         await work;
         result.drawn++;
-        if (toPictures) {
-          const picture = document.createElement("img");
-          picture.setAttribute("data-embed-layer", "");
-          picture.style.cssText = canvas.style.cssText;
-          picture.src = canvas.toDataURL("image/png");
-          await picture.decode().catch(() => {});
-          canvas.replaceWith(picture);
-        }
       } catch (error) {
         result.errors.push(error instanceof Error ? error.message : String(error));
       }
@@ -172,8 +174,8 @@ export function splineInstallScript(origin: string): string {
 }
 
 /** The expression that draws the page's Spline embeds (drawSplines). */
-export function splinePageScript(origin: string, toPictures: boolean): string {
-  const args = [`${origin}${SPLINE_RUNTIME_PATH}`, toPictures].map((value) => JSON.stringify(value));
+export function splinePageScript(origin: string): string {
+  const args = [`${origin}${SPLINE_RUNTIME_PATH}`].map((value) => JSON.stringify(value));
   const source = drawSplines.toString();
   return `(() => { ${nameShim(source)} return (${source})(${args.join(", ")}); })()`;
 }
@@ -185,7 +187,6 @@ export function splinePageScript(origin: string, toPictures: boolean): string {
 export async function drawPageSplines(
   page: RenderPage,
   html: string,
-  toPictures: boolean,
   origin: string,
 ): Promise<SplinePageResult | null> {
   if (!hasSplineEmbeds(html)) return null;
@@ -193,7 +194,7 @@ export async function drawPageSplines(
     if (!origin) throw new Error("SITE_URL isn't set, so the Spline runtime can't be loaded from this deployment");
     // Once per page: a later draw (a larger export's, a PDF's) finds it in.
     await page.runOnce("spline-runtime", splineInstallScript(origin));
-    const draw = splinePageScript(origin, toPictures);
+    const draw = splinePageScript(origin);
     if (page.live) return await page.evaluate<SplinePageResult>(draw);
     await page.run(draw);
     return null;
