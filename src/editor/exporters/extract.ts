@@ -8,6 +8,7 @@ import {
   type FontSpec,
   insetRadii,
   type Matrix,
+  matrixDepth,
   multiply,
   type Paint,
   parseRgba,
@@ -737,6 +738,15 @@ function walk(element: HTMLElement, ctx: Context): SceneItem | null {
   const cs = getComputedStyle(element);
   if (cs.display === "none") return null;
   const b = box(element, ctx.origin);
+  // Real 3D can't be vectors: a perspective of the layer's own, or a camera or a shared 3D space over layers that
+  // leave the plane. That subtree becomes one picture, drawn by the browser. A tilt under no camera flattens to an
+  // exact 2D matrix (readMatrix), so it stays vector, as flat turns and flips do.
+  const own = matrixDepth(element.dataset.exportTransform ?? "");
+  if (own?.back && cs.backfaceVisibility === "hidden") return null;
+  const holds3d =
+    (cs.perspective !== "none" || cs.transformStyle === "preserve-3d") &&
+    element.querySelector("[data-export-depth]") !== null;
+  if (own?.projective || holds3d) return raster3d(element, b, ctx, !!own?.projective);
   const r = radii(cs, b.width, b.height);
   const children: SceneItem[] = [];
   const visible = cs.visibility !== "hidden";
@@ -946,6 +956,68 @@ function walk(element: HTMLElement, ctx: Context): SceneItem | null {
 }
 
 /**
+ * A subtree drawn in 3D, as one high-DPI picture in the vector file. Its layers get their transforms back (they were
+ * lifted to measure layout boxes), the picture covers everything they project to, and the browser draws it through
+ * modern-screenshot, which keeps each layer's computed styles. A transform of the layer's own goes into the picture
+ * when it is projective (`ownInPicture`); an affine one stays the group's matrix, as for any layer.
+ */
+function raster3d(element: HTMLElement, b: Box, ctx: Context, ownInPicture: boolean): SceneItem {
+  const own = element.dataset.exportTransform ?? "";
+  const inner = Array.from(element.querySelectorAll<HTMLElement>("[data-node-id]"));
+  for (const node of inner) if (node.dataset.exportTransform) node.style.transform = node.dataset.exportTransform;
+  if (ownInPicture) element.style.transform = own;
+  // What it draws over: its projected box with its own transform, else its layout box, and wherever its layers
+  // project to unless it clips them.
+  let area: Box = ownInPicture ? box(element, ctx.origin) : b;
+  const clips = ["hidden", "clip"].includes(getComputedStyle(element).overflow);
+  if (!clips) {
+    for (const node of inner) {
+      const r = box(node, ctx.origin);
+      if (!r.width && !r.height) continue;
+      const x = Math.min(area.x, r.x);
+      const y = Math.min(area.y, r.y);
+      area = {
+        x,
+        y,
+        width: Math.max(area.x + area.width, r.x + r.width) - x,
+        height: Math.max(area.y + area.height, r.y + r.height) - y,
+      };
+    }
+  }
+  element.style.transform = "none";
+  const slot: SceneItem & { kind: "raster" } = { kind: "raster", href: "", ...area };
+  // The picture's corner is the area's; the layer's layout box sits inside it at this offset.
+  const dx = b.x - area.x;
+  const dy = b.y - area.y;
+  const moved = `translate(${dx}px, ${dy}px)${ownInPicture && own ? ` ${own}` : ""}`;
+  ctx.tasks.push(
+    domToPng(element, {
+      scale: ctx.options.rasterScale,
+      width: area.width,
+      height: area.height,
+      style: { transform: moved, margin: "0", left: "0", top: "0", position: "relative" },
+    })
+      .then((href) => {
+        slot.href = href;
+      })
+      .catch(() => {
+        // The browser couldn't draw it: the export goes without this subtree rather than failing.
+      }),
+  );
+  const group: SceneItem & { kind: "group" } = {
+    kind: "group",
+    children: [slot],
+    name: ctx.names.get(element.dataset.nodeId ?? ""),
+  };
+  const matrix = ownInPicture ? null : readMatrix(own);
+  if (matrix) {
+    const [ox = 0, oy = 0] = (element.dataset.exportOrigin ?? "0 0").split(" ").map(px);
+    group.transform = multiply(multiply(translate(b.x + ox, b.y + oy), matrix), translate(-b.x - ox, -b.y - oy));
+  }
+  return group;
+}
+
+/**
  * Measures a node into a Scene. Every node's transform is lifted off first (and remembered), so the boxes read
  * are layout boxes; the scene puts the transforms back as matrices.
  */
@@ -974,6 +1046,8 @@ async function extractSceneMounted(store: EditorStore, id: string, options: Extr
       if (element !== copy && cs.transform && cs.transform !== "none") {
         element.dataset.exportTransform = cs.transform;
         element.dataset.exportOrigin = cs.transformOrigin;
+        // Leaves the plane: a camera or a 3D space above it makes that subtree a picture (raster3d).
+        if (matrixDepth(cs.transform)) element.dataset.exportDepth = "";
       }
       element.style.transform = "none";
     }

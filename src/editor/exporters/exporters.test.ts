@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { blendColor, fromOklab, gradientPaint, parseBoxShadows, toOklab } from "./css-paint";
 import { inUnicodeRange, parseFontFaces } from "./fonts";
 import { helveticaWidth, pathOps, scenesToPdf } from "./pdf";
-import { clampRadii, parseRgba, rectPath, type Scene } from "./scene";
+import { clampRadii, matrixDepth, parseRgba, rectPath, type Scene } from "./scene";
 import { sceneToSvg } from "./svg";
 
 const black = { r: 0, g: 0, b: 0, a: 1 };
@@ -337,5 +337,68 @@ describe("font faces", () => {
     expect(inUnicodeRange(faces[0]?.unicodeRange ?? null, "Ж".charCodeAt(0))).toBe(false);
     expect(inUnicodeRange(faces[1]?.unicodeRange ?? null, "Ж".charCodeAt(0))).toBe(true);
     expect(inUnicodeRange("U+4??", 0x4af)).toBe(true);
+  });
+});
+
+describe("3D in vector exports", () => {
+  // Computed values as Chromium serializes them.
+  const rotateY60 = "matrix3d(0.5, 0, -0.866025, 0, 0, 1, 0, 0, 0.866025, 0, 0.5, 0, 0, 0, 0, 1)";
+  const rotateY180 = "matrix3d(-1, 0, -1.22465e-16, 0, 0, 1, 0, 0, 1.22465e-16, 0, -1, 0, 0, 0, 0, 1)";
+  const ownPerspective = "matrix3d(0.5, 0, -0.866025, 0.00108253, 0, 1, 0, 0, 0.866025, 0, 0.5, -0.000625, 0, 0, 0, 1)";
+
+  it("treats 2D matrices, and a matrix3d that only says one, as flat", () => {
+    expect(matrixDepth("none")).toBeNull();
+    expect(matrixDepth("matrix(0.866, 0.5, -0.5, 0.866, 0, 0)")).toBeNull();
+    expect(matrixDepth("matrix(1, 0, 0, -1, 0, 0)")).toBeNull();
+    expect(matrixDepth("matrix3d(0.866, 0.5, 0, 0, -0.5, 0.866, 0, 0, 0, 0, 1, 0, 10, 20, 0, 1)")).toBeNull();
+  });
+
+  it("finds tilts and depths, which leave the plane but flatten to an exact 2D matrix", () => {
+    expect(matrixDepth(rotateY60)).toEqual({ depth: true, projective: false, back: false });
+    expect(matrixDepth("matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 40, 1)")).toEqual({
+      depth: true,
+      projective: false,
+      back: false,
+    });
+  });
+
+  it("finds a perspective of the layer's own, which no vector format can draw", () => {
+    expect(matrixDepth(ownPerspective)?.projective).toBe(true);
+  });
+
+  it("knows a layer turned to show its back face", () => {
+    expect(matrixDepth(rotateY180)?.back).toBe(true);
+    expect(matrixDepth(rotateY60)?.back).toBe(false);
+  });
+
+  it("draws a 3D subtree as an embedded picture, while a flat turn stays vector", () => {
+    const picture = "data:image/png;base64,iVBORw0KGgo=";
+    const svg = sceneToSvg({
+      width: 300,
+      height: 200,
+      name: "Cube",
+      items: [
+        {
+          kind: "group",
+          name: "Scene",
+          children: [{ kind: "raster", href: picture, x: -20, y: -10, width: 240, height: 220 }],
+        },
+        {
+          kind: "group",
+          name: "Turned",
+          transform: [0.866, 0.5, -0.5, 0.866, 0, 0],
+          children: [
+            {
+              kind: "shape",
+              shape: { kind: "rect", x: 0, y: 0, width: 40, height: 40 },
+              fill: { kind: "color", color: black },
+            },
+          ],
+        },
+      ],
+    });
+    expect(svg).toContain(`<image href="${picture}" x="-20" y="-10" width="240" height="220"`);
+    expect(svg).toMatch(/<g[^>]*transform="matrix\(0\.866 0\.5 -0\.5 0\.866 0 0\)"/);
+    expect(svg).toContain("<rect");
   });
 });
