@@ -84,7 +84,7 @@ import {
 import type { Semantics } from "./semantics";
 import type { PageSeo } from "./seo";
 import type { ShaderFill, ShaderParamValue } from "./shader";
-import type { ShellDoc } from "./shell";
+import type { RenameKind, ShellDoc } from "./shell";
 import {
   type PathStyle,
   padBox,
@@ -239,7 +239,7 @@ export class CanvasDoc {
 
   private shellListeners: (() => void) | null = null;
   /** See the constructor's `onTokenRename`. */
-  onTokenRename: ((from: string, to: string) => void) | null;
+  onTokenRename: ((from: string, to: string, kind?: RenameKind) => void) | null;
 
   constructor(
     ydoc: Y.Doc = new Y.Doc(),
@@ -247,8 +247,11 @@ export class CanvasDoc {
       origin?: unknown;
       shell?: ShellDoc;
       pageId?: string;
-      /** Called for each token renamed through setTokens, inside its transaction. */
-      onTokenRename?: (from: string, to: string) => void;
+      /**
+       * Called for each token renamed through setTokens, and with kind "keyframes" for each keyframes renamed through
+       * setKeyframes, inside its transaction.
+       */
+      onTokenRename?: (from: string, to: string, kind?: RenameKind) => void;
     } = {},
   ) {
     this.ydoc = ydoc;
@@ -1837,6 +1840,8 @@ export class CanvasDoc {
         if (!existing && clean === null) throw new Refusal(`There are no keyframes named "${name}".`);
         this.keyframesMap.delete(name);
         this.renameAnimations(name, to);
+        // Other pages play them too: with a shell, the rename goes on its log (paged.ts), as a token rename does.
+        this.onTokenRename?.(name, to, "keyframes");
         if (clean === null && existing) this.keyframesMap.set(to, { css: existing.css });
       }
       if (clean !== null) this.keyframesMap.set(target, { css: clean });
@@ -2372,10 +2377,11 @@ export class CanvasDoc {
   /**
    * Makes this doc's styles, shaders, formatted text, overrides and token values that use token `from` use `to`:
    * a rename made elsewhere (another page, through the shell's log) reaching this page's nodes. The token itself
-   * isn't touched.
+   * isn't touched. With kind "keyframes", the animations that play keyframes `from` play `to` instead.
    */
-  applyTokenRename(from: string, to: string): void {
-    this.transact(() => this.replaceTokenRefs(cleanTokenName(from), cleanTokenName(to)));
+  applyTokenRename(from: string, to: string, kind?: RenameKind): void {
+    if (kind === "keyframes") this.transact(() => this.renameAnimations(from, to));
+    else this.transact(() => this.replaceTokenRefs(cleanTokenName(from), cleanTokenName(to)));
   }
 
   private replaceTokenRefs(from: string, to: string) {

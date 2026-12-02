@@ -16,6 +16,7 @@ import {
   type Page,
   parentKey,
   presented,
+  type RenameKind,
   readNode,
   recordRename,
   type ShellDoc,
@@ -580,9 +581,9 @@ export class EditorStore {
     // they belong to (followRenameUndo).
     followRenames(doc);
     const logged = doc.onTokenRename;
-    doc.onTokenRename = (from, to) => {
-      logged?.(from, to);
-      this.stepRenames.push({ pageId, from, to });
+    doc.onTokenRename = (from, to, kind) => {
+      logged?.(from, to, kind);
+      this.stepRenames.push({ pageId, from, to, ...(kind ? { kind } : {}) });
     };
     const undo = new Y.UndoManager([doc.nodesMap], {
       trackedOrigins: new Set([this.origin]),
@@ -597,7 +598,7 @@ export class EditorStore {
   }
 
   /** Token renames made in the edit going on now, for the shell's undo step (followRenameUndo). */
-  private stepRenames: { pageId: string; from: string; to: string }[] = [];
+  private stepRenames: { pageId: string; from: string; to: string; kind?: RenameKind }[] = [];
 
   /**
    * A token rename undone puts its inverse on the shell's rename log, and redone puts it there again: the log only
@@ -606,7 +607,7 @@ export class EditorStore {
    * manager's stack item, and move to the item Yjs pushes for the way back.
    */
   private followRenameUndo(shell: ShellDoc, undo: Y.UndoManager) {
-    type Renamed = { pageId: string; from: string; to: string };
+    type Renamed = { pageId: string; from: string; to: string; kind?: RenameKind };
     const remember = (event: { stackItem: { meta: Map<string, unknown> }; type: "undo" | "redo" }) => {
       if (event.type !== "undo" || undo.undoing || undo.redoing || !this.stepRenames.length) return;
       const before = (event.stackItem.meta.get("renames") as Renamed[] | undefined) ?? [];
@@ -622,8 +623,8 @@ export class EditorStore {
       for (const rename of undoing ? [...renames].reverse() : renames) {
         const [from, to] = undoing ? [rename.to, rename.from] : [rename.from, rename.to];
         const writer = this.pageDocs.get(rename.pageId)?.writer;
-        if (writer) logAppliedRename(writer, from, to);
-        else recordRename(shell, from, to);
+        if (writer) logAppliedRename(writer, from, to, rename.kind);
+        else recordRename(shell, from, to, undefined, rename.kind);
       }
       const back = undoing ? undo.redoStack : undo.undoStack;
       back[back.length - 1]?.meta.set("renames", renames);

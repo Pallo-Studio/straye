@@ -12,7 +12,7 @@ import { ANIMATION_PRESETS, presetAnimation } from "./animation-presets";
 import { createComponent, createInstance, resetOverrides } from "./component-ops";
 import { CanvasDoc } from "./doc";
 import { sanitizeKeyframes } from "./keyframes";
-import { joinSnapshot, shellFromSnapshot, splitSnapshot } from "./paged";
+import { catchUpRenames, followRenames, joinSnapshot, shellFromSnapshot, splitSnapshot } from "./paged";
 import { renderDocumentHtml, renderStyle } from "./render";
 import { ShellDoc } from "./shell";
 import { docFromSnapshot, restoreSnapshot, toSnapshot } from "./snapshot";
@@ -150,6 +150,39 @@ describe("animation in the doc", () => {
     expect(html).toContain("@keyframes fade {");
     doc.setKeyframes("lift", null);
     expect(doc.keyframes()).toEqual([]);
+  });
+
+  it("moves the animations on every page of a paged file when keyframes are renamed", () => {
+    const shell = new ShellDoc();
+    for (const id of ["p1", "p2"]) shell.pagesArray.push([new Y.Map(Object.entries({ id, name: id, background: "" }))]);
+    const pages = ["p1", "p2"].map((pageId) => {
+      const doc = new CanvasDoc(new Y.Doc(), { origin: "test", shell, pageId });
+      followRenames(doc);
+      return doc;
+    });
+    const [one, two] = pages as [CanvasDoc, CanvasDoc];
+    one.setKeyframes("rise", "from { opacity: 0 }");
+    const play = (doc: CanvasDoc, pageId: string) =>
+      doc.insertSpecs([{ type: "frame", animation: [{ name: "rise", duration: 500 }] }], {
+        parentId: null,
+        pageId,
+      })[0] as string;
+    const first = play(one, "p1");
+    const second = play(two, "p2");
+    // set_keyframes over MCP runs on a scratch doc that holds no page (page-ops.ts runShellMcp).
+    const scratch = new CanvasDoc(new Y.Doc(), { origin: "agent", shell });
+    followRenames(scratch);
+    scratch.setKeyframes("rise", null, { rename: "lift" });
+    expect(shell.renames()).toMatchObject([{ from: "rise", to: "lift", kind: "keyframes" }]);
+    for (const doc of pages) catchUpRenames(doc);
+    expect(one.node(first)?.animation?.[0]?.name).toBe("lift");
+    expect(two.node(second)?.animation?.[0]?.name).toBe("lift");
+    // Renamed in the Edit CSS drawer on the open page, the other pages follow.
+    one.setKeyframes("lift", null, { rename: "soar" });
+    expect(one.node(first)?.animation?.[0]?.name).toBe("soar");
+    expect(catchUpRenames(one)).toBe(0);
+    expect(catchUpRenames(two)).toBe(1);
+    expect(two.node(second)?.animation?.[0]?.name).toBe("soar");
   });
 
   it("resolves instance roots and layers: inherit, override, remove and reset", () => {

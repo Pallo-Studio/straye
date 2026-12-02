@@ -282,7 +282,7 @@ export {
   type UniformSpec,
 } from "./shader";
 export { SHADER_VERTEX } from "./shader-vertex";
-export { type MainEntry, type PageFrame, type PageMeta, ShellDoc } from "./shell";
+export { type MainEntry, type PageFrame, type PageMeta, type RenameKind, ShellDoc } from "./shell";
 export {
   docFromNodes,
   docFromSnapshot,

@@ -48,8 +48,12 @@ export type PageMeta = {
  * One token rename on the shell's log (`renames`, a synced Y.Array). A page's styles follow renames made on other
  * pages by applying the log past the mark it stored (paged.ts catchUpRenames), in order, so a rename of a rename
  * lands where it should. `id` tells apart two renames given the same seq by people renaming at the same moment.
+ * `kind` "keyframes" marks a rename of shared keyframes, which the animations on every page follow the same way.
  */
-export type TokenRename = { seq: number; from: string; to: string; id?: string };
+export type TokenRename = { seq: number; from: string; to: string; id?: string; kind?: RenameKind };
+
+/** What a rename on the log renames: a token (absent) or shared keyframes. */
+export type RenameKind = "keyframes";
 
 type TokenValue = Omit<Token, "name">;
 
