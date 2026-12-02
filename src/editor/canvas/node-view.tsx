@@ -25,6 +25,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { RiveLayer } from "../embeds/rive-layer";
 import { MotionClock } from "../motion/motion-clock";
 import { MotionPrototype, useAnimationTriggers } from "../motion/triggers";
 import { type Peer, usePresenceValue } from "../presence";
@@ -128,6 +129,7 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
   return (
     <div ref={register} data-node-id={id} style={style}>
       {(node.shader || node.video) && !preserves3d(node) && <FillLayers node={node} />}
+      {node.embed && !preserves3d(node) && <RiveLayer node={node} />}
       {childIds.map((child) => (
         <NodeView key={child} id={child} />
       ))}
@@ -434,14 +436,14 @@ function useBoardPlan(ids: string[]): BoardPlan {
 }
 
 /**
- * Whether an artboard holds a shader or video fill or an animated layer, which move, or a layer drawn in 3D (or
- * through transform CSS the fields can't say), which a picture flattens: never drawn as a picture.
+ * Whether an artboard holds a shader or video fill, an embed or an animated layer, which move, or a layer drawn in 3D
+ * (or through transform CSS the fields can't say), which a picture flattens: never drawn as a picture.
  */
 function hasMedia(store: EditorStore, id: string): boolean {
   const stack = [id];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const node = store.node(next);
-    if (node?.shader || node?.video || node?.animation?.length || needsProjection(node)) return true;
+    if (node?.shader || node?.video || node?.embed || node?.animation?.length || needsProjection(node)) return true;
     for (const child of store.childIds(next)) stack.push(child);
   }
   return false;

@@ -11,6 +11,7 @@ import {
   WebMOutputFormat,
 } from "mediabunny";
 import { createContext, destroyContext, domToCanvas } from "modern-screenshot";
+import { rivePlayer } from "./embeds/rive-player";
 import { isolateForExport } from "./export";
 import { videoFrames, videoSize } from "./export-sizes";
 import { drawShaderFrame, shaderPlayer } from "./shaders/scheduler";
@@ -105,7 +106,24 @@ async function recordVideoMounted(store: EditorStore, id: string, options: Video
     const frames = new ClipFrames(fill.src, source.clientWidth * ratio, source.clientHeight * ratio, fill.fit);
     return [{ fill, picture, frames }];
   });
-  const animated = layers.some((layer) => layer.draw.speed !== 0) || clips.length > 0;
+  // And its Rive embeds, each a scene of its own stepped from the start to every frame's moment.
+  const embedSources = Array.from(element.querySelectorAll<HTMLCanvasElement>("canvas[data-embed-layer]"));
+  const embedTargets = Array.from(copy.querySelectorAll<HTMLCanvasElement>("canvas[data-embed-layer]"));
+  const embeds = (
+    await Promise.all(
+      embedSources.map(async (source, i) => {
+        const target = embedTargets[i];
+        const stepper = target ? await rivePlayer.stepper(source, ratio) : null;
+        if (!target || !stepper) return [];
+        const picture = document.createElement("img");
+        picture.setAttribute("data-embed-layer", "");
+        picture.style.cssText = target.style.cssText;
+        target.replaceWith(picture);
+        return [{ stepper, picture }];
+      }),
+    )
+  ).flat();
+  const animated = layers.some((layer) => layer.draw.speed !== 0) || clips.length > 0 || embeds.length > 0;
 
   const frame = document.createElement("canvas");
   frame.width = width;
@@ -160,6 +178,12 @@ async function recordVideoMounted(store: EditorStore, id: string, options: Video
             await clip.picture.decode().catch(() => {});
           }),
         );
+        await Promise.all(
+          embeds.map(async (embed) => {
+            embed.picture.src = embed.stepper.at(seconds).toDataURL("image/png");
+            await embed.picture.decode().catch(() => {});
+          }),
+        );
         still = await domToCanvas(shot);
       }
       context.clearRect(0, 0, width, height);
@@ -178,6 +202,7 @@ async function recordVideoMounted(store: EditorStore, id: string, options: Video
   } finally {
     destroyContext(shot);
     for (const clip of clips) clip.frames.dispose();
+    for (const embed of embeds) embed.stepper.dispose();
     dispose();
     shaderPlayer.gl()?.trim();
   }

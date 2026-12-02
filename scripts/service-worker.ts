@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
+import { holdsLazyRuntime } from "./route-preload";
 
 // The app's service worker, written to dist/sw.js by `vite build` (never in `bun run dev`; src/lib/service-worker.ts
 // registers it). It keeps the app shell in the browser so a repeat load renders without waiting on the network:
@@ -18,6 +19,8 @@ const PRECACHE_TYPES = /\.(js|css|woff2|svg|png|webp)$/;
 
 export function serviceWorker(build: string): Plugin {
   const sizes = new Map<string, number>();
+  /** Chunks of runtimes loaded only when a file needs one (the Rive runtime): kept on first use, never at install. */
+  const lazy = new Set<string>();
   let outDir = "dist";
   return {
     name: "straye-service-worker",
@@ -29,12 +32,13 @@ export function serviceWorker(build: string): Plugin {
       for (const [fileName, output] of Object.entries(bundle)) {
         const size = output.type === "chunk" ? Buffer.byteLength(output.code) : output.source.length;
         sizes.set(fileName, size);
+        if (output.type === "chunk" && holdsLazyRuntime(output)) lazy.add(fileName);
       }
     },
     writeBundle() {
       const precache = [...sizes]
         .filter(([fileName]) => fileName.startsWith("assets/") && PRECACHE_TYPES.test(fileName))
-        .filter(([, size]) => size <= PRECACHE_MAX_BYTES)
+        .filter(([fileName, size]) => size <= PRECACHE_MAX_BYTES && !lazy.has(fileName))
         .map(([fileName]) => `/${fileName}`)
         .sort();
       writeFileSync(join(outDir, "sw.js"), workerSource(build, precache));

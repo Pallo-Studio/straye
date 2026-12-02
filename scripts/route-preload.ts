@@ -16,7 +16,24 @@ const EDITOR = "src/editor/editor.tsx";
 const SIGN_IN = ["sign-in.tsx"];
 const PUBLIC = ["/join/", "/f/", "/proto/", "/setup", "/reset-password", "/oauth/", "/add-passkey"];
 
-type Chunk = { fileName: string; imports: string[]; facadeModuleId: string | null; isEntry: boolean };
+type Chunk = {
+  fileName: string;
+  imports: string[];
+  facadeModuleId: string | null;
+  isEntry: boolean;
+  moduleIds?: string[];
+};
+
+/**
+ * Runtimes loaded only when a page needs one (the Rive runtime, src/editor/embeds/rive-runtime.ts, about 200 KB of
+ * script and 2 MB of wasm): never preloaded, even should a static import ever reach them.
+ */
+const LAZY_RUNTIMES = /[\\/]node_modules[\\/](?:.*[\\/])?@rive-app[\\/]/;
+
+/** Whether a chunk holds a lazy runtime's code. */
+export function holdsLazyRuntime(chunk: Pick<Chunk, "moduleIds">): boolean {
+  return (chunk.moduleIds ?? []).some((id) => LAZY_RUNTIMES.test(id));
+}
 
 export function routePreload(): Plugin {
   return {
@@ -32,6 +49,8 @@ export function routePreload(): Plugin {
         const initial = new Set<string>();
         const walk = (fileName: string, into: Set<string>) => {
           if (into.has(fileName)) return;
+          const chunk = byName.get(fileName);
+          if (chunk && holdsLazyRuntime(chunk)) return;
           into.add(fileName);
           for (const next of byName.get(fileName)?.imports ?? []) walk(next, into);
         };

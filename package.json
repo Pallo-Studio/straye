@@ -43,6 +43,7 @@
     "@modelcontextprotocol/server": "^2.2.0",
     "@paper-design/shaders": "0.0.81",
     "@paper-design/shaders-react": "0.0.81",
+    "@rive-app/canvas": "2.54.0",
     "@straye/doc": "workspace:*",
     "@straye/ui": "workspace:*",
     "@tanstack/query-persist-client-core": "^5.108.4",

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { rivePlayer } from "../embeds/rive-player";
 import { shaderPlayer } from "../shaders/scheduler";
 import { useKeyframesStylesheet, useView } from "../store";
 import { motionClock, useMotionPlaying } from "./clock";
@@ -17,6 +18,7 @@ export function MotionClock() {
   const stylesheet = useKeyframesStylesheet();
   useEffect(() => motionClock.configure({ play, overrideReducedMotion: override }), [play, override]);
   useEffect(() => shaderPlayer.setZoom(zoom), [zoom]);
+  useEffect(() => rivePlayer.setZoom(zoom), [zoom]);
   useEffect(() => shaderPlayer.setPaused(!playing), [playing]);
   return <style data-straye-keyframes="">{stylesheet}</style>;
 }
