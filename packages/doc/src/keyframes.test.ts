@@ -62,6 +62,31 @@ describe("sanitizeKeyframes", () => {
     }
   });
 
+  it("refuses asset paths that percent escapes or dot segments lead out of the assets", () => {
+    const escapes = [
+      "url(/assets/%2e%2e/api/logout)",
+      "url(/assets/%252e%252e/x)",
+      "url(/assets/..%2fx)",
+      "url(/assets/%2E%2E/x)",
+      "url(/assets/a%2fb.png)",
+      "url(/assets/.%2e/x)",
+    ];
+    for (const value of escapes)
+      expect(sanitizeKeyframes(`from { background: ${value} }`).errors[0], value).toMatch(/assets/);
+    setKeyframeAssetBases(["https://api.example.com/assets"]);
+    try {
+      expect(sanitizeKeyframes("from { background: url(https://api.example.com/assets/f/a.png) }").errors).toEqual([]);
+      for (const value of [
+        "url(https://api.example.com/assets/%2e%2e/api/logout)",
+        "url(https://api.example.com/assets/%252e%252e/x)",
+        "url(https://api.example.com/assets/..%2fx)",
+      ])
+        expect(sanitizeKeyframes(`from { background: ${value} }`).errors[0], value).toMatch(/assets/);
+    } finally {
+      setKeyframeAssetBases([]);
+    }
+  });
+
   it("refuses expressions, escapes, image-set and denied properties", () => {
     const bad = [
       "from { width: expression(alert(1)) }",

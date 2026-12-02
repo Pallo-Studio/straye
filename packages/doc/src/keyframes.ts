@@ -126,8 +126,22 @@ export function setKeyframeAssetBases(bases: string[]): void {
 /** Whether url() may load this: an inline raster picture, or one of this deployment's assets. */
 export function keyframeAssetAllowed(url: string): boolean {
   if (RASTER_DATA.test(url)) return true;
-  if (/^\/assets\/[\w./%-]+$/.test(url) && !url.includes("..")) return true;
-  return assetBases.some((base) => url.startsWith(`${base}/`) && !url.slice(base.length).includes(".."));
+  // Asset keys are letters, digits, -, _ and dots (convex/lib/assets.ts ASSET_KEY), so a path never needs a percent
+  // escape. One is refused outright: the URL parser reads %2e%2e as .., and a server may decode %252e%252e twice.
+  if (url.includes("%") || url.includes("..") || url.includes("\\")) return false;
+  if (/^\/assets\/[\w./-]+$/.test(url)) return resolvesUnder(url, "/assets/");
+  return assetBases.some((base) => url.startsWith(`${base}/`) && resolvesUnder(url, `${base}/`));
+}
+
+/** Whether a URL, once the URL parser has resolved its dot segments, still sits under a prefix. */
+function resolvesUnder(url: string, prefix: string): boolean {
+  const origin = "https://straye.invalid";
+  try {
+    const at = (text: string) => new URL(text, origin).href;
+    return at(url).startsWith(at(prefix));
+  } catch {
+    return false;
+  }
 }
 
 /** Whether a name may name shared keyframes: a CSS identifier, not one CSS reads as a keyword. */
