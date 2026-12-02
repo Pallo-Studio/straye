@@ -15,6 +15,7 @@ import { CanvasDoc } from "./doc";
 import { toJsx } from "./export";
 import { cubicPoint, parsePath, pathBounds, type SubPath, segments, transformPaths } from "./path";
 import { multiply, shapesToPaths, svgPaths } from "./svg-markup";
+import { nodeStyles } from "./transform";
 import type { BooleanOp } from "./types";
 
 // ---- Geometry helpers ----
@@ -630,7 +631,7 @@ describe("boolean groups keep what is drawn exactly", () => {
       expect(differ(onPage(doc, dot), transformPaths(before.dot, expected))).toBeLessThan(3);
       expect(differ(onPage(doc, group), transformPaths(before.group, expected))).toBeLessThan(3);
       // The bar's turn and the uneven scale became one transform: a turn and a skew, unless the turn is square.
-      const transform = doc.requireNode(bar).styles.transform ?? "";
+      const transform = nodeStyles(doc.requireNode(bar)).transform ?? "";
       expect(transform.match(/rotate/g)).toHaveLength(1);
       expect(transform.includes("skewX")).toBe(turn % 90 !== 0);
     });

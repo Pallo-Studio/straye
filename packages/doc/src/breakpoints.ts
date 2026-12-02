@@ -17,7 +17,8 @@ import {
 import { px } from "./css";
 import type { CanvasDoc } from "./doc";
 import { inheritInteractions } from "./prototype-model";
-import { retextRuns } from "./rich-text";
+import { retextRuns, type TextRun } from "./rich-text";
+import { mergeScene, mergeTransform } from "./transform";
 import type { NodeData, Styles } from "./types";
 
 /** The end of a text override's flat key ("<layer>|text"). */
@@ -253,7 +254,7 @@ export function expandBreakpoint(doc: CanvasDoc, raw: NodeData): Expansion {
       if (!field.endsWith(TEXT_FIELD) || typeof value !== "string") continue;
       const runsField = overrideFieldKey(field.slice(0, -TEXT_FIELD.length), "runs");
       const wider = flat[runsField];
-      if (!(runsField in own) && Array.isArray(wider)) flat[runsField] = retextRuns(wider, value);
+      if (!(runsField in own) && Array.isArray(wider)) flat[runsField] = retextRuns(wider as TextRun[], value);
     }
     Object.assign(flat, own);
   }
@@ -276,6 +277,13 @@ export function expandBreakpoint(doc: CanvasDoc, raw: NodeData): Expansion {
   else delete out.root.semantics;
   if (base.seo) out.root.seo = base.seo;
   else delete out.root.seo;
+  // Its transform and camera are the base's, with the fields this width set over them.
+  const transform = mergeTransform(base.transform, raw.transform);
+  if (transform) out.root.transform = transform;
+  else delete out.root.transform;
+  const scene3d = mergeScene(base.scene3d, raw.scene3d);
+  if (scene3d) out.root.scene3d = scene3d;
+  else delete out.root.scene3d;
   walkLinked(
     doc.componentSource,
     out,

@@ -29,9 +29,11 @@ import {
   presented,
   qualifyRef,
   readOverrides,
+  SCENE_FIELD,
   slotContent,
   splitVirtualId,
   styleField,
+  TRANSFORM_FIELD,
 } from "./components";
 import { longhandsOf, mergeStyles, px } from "./css";
 import { htmlToSpecs } from "./html";
@@ -77,6 +79,22 @@ import {
   svgRootAttrs,
   viewBoxFit,
 } from "./svg-markup";
+import {
+  checkScenePatch,
+  checkTransformPatch,
+  hasLiftableStyles,
+  liftTransformStyles,
+  normalizeScene3d,
+  normalizeTransform,
+  patchScene,
+  patchTransform,
+  SCENE_DEFAULTS,
+  type ScenePatch,
+  TRANSFORM_CSS,
+  TRANSFORM_DEFAULTS,
+  type Transform,
+  type TransformPatch,
+} from "./transform";
 import {
   type BooleanGroup,
   type ComponentDef,
@@ -784,6 +802,28 @@ export class CanvasDoc {
     }
     if (spec.semantics && Object.keys(spec.semantics).length) map.set("semantics", { ...spec.semantics });
     if (spec.seo && Object.keys(spec.seo).length && parentId === null) map.set("seo", structuredClone(spec.seo));
+    // Transform CSS in the styles moves into the fields (transform.ts), the fields the spec names winning.
+    const linked = !!(instance || breakpoint);
+    const ownTransform =
+      spec.instance && !instance ? (spec.instance.resolvedTransform ?? spec.transform) : spec.transform;
+    const ownScene = spec.instance && !instance ? (spec.instance.resolvedScene3d ?? spec.scene3d) : spec.scene3d;
+    const lifted = liftTransformStyles(plainStyles, spec.type === "frame");
+    for (const key of TRANSFORM_CSS) {
+      if (!(key in plainStyles)) continue;
+      const value = lifted.styles[key];
+      if (typeof value === "string" && value) styles.set(key, value);
+      else styles.delete(key);
+    }
+    const transform = normalizeTransform(
+      { ...patchTransform(undefined, lifted.transform ?? {}), ...ownTransform },
+      linked,
+    );
+    if (transform) map.set("transform", transform);
+    const scene3d =
+      spec.type === "frame"
+        ? normalizeScene3d({ ...patchScene(undefined, lifted.scene ?? {}), ...ownScene }, linked)
+        : undefined;
+    if (scene3d) map.set("scene3d", scene3d);
     this.nodesMap.set(id, map);
     this.touch();
     if (breakpoint) return id;
@@ -1070,6 +1110,167 @@ export class CanvasDoc {
    */
   updateStyles(ids: string | string[], input: StyleInput): void {
     const list = Array.isArray(ids) ? ids : [ids];
+    // Transform CSS goes into the fields (transform.ts): a rotate() written as a string sets the turn and keeps a
+    // flip, rather than replacing everything the layer's transform says.
+    if (TRANSFORM_CSS.some((key) => key in input)) {
+      this.transact(() => {
+        for (const id of list) {
+          const node = this.requireNode(id);
+          const lifted = liftTransformStyles(input, node.type === "frame");
+          this.writeStyles([id], lifted.styles as StyleInput);
+          if (lifted.transform) this.writeTransform(id, lifted.transform);
+          if (lifted.scene) this.writeScene(id, lifted.scene);
+        }
+      });
+      return;
+    }
+    this.writeStyles(list, input);
+  }
+
+  /**
+   * The MCP's `set_transform_3d` and the inspector's transform fields: sets each field named, null resetting it.
+   * `relative` adds the numbers to what each layer has (a nudge), rather than setting them.
+   */
+  setTransform(ids: string[], input: TransformPatch, options: { relative?: boolean } = {}): void {
+    const patch = checkTransformPatch(input);
+    this.transact(() => {
+      for (const id of ids) {
+        const node = this.requireNode(id);
+        if (!options.relative) {
+          this.writeTransform(id, patch);
+          continue;
+        }
+        const now: Transform = { ...TRANSFORM_DEFAULTS, ...node.transform };
+        const next: TransformPatch = { ...patch };
+        for (const key of ["rotate", "rotateX", "rotateY", "depth"] as const) {
+          const by = patch[key];
+          if (typeof by === "number") next[key] = (now[key] ?? 0) + by;
+        }
+        this.writeTransform(id, next);
+      }
+    });
+  }
+
+  /** A frame's camera: perspective, its origin, and whether nested layers stay 3D (null resets a field). */
+  setScene3d(ids: string[], input: ScenePatch): void {
+    const patch = checkScenePatch(input);
+    this.transact(() => {
+      for (const id of ids) {
+        const node = this.requireNode(id);
+        if (node.type !== "frame") throw new Refusal(`${node.name} is not a frame: only frames have a 3D scene.`);
+        this.writeScene(id, patch);
+      }
+    });
+  }
+
+  /**
+   * Writes transform fields. A stored layer merges the patch into its own; inside an instance each field is an
+   * override of its own, and a reset stores the default so the main's value stays undone. A legacy transform string
+   * the fields can say moves into them on the way.
+   */
+  private writeTransform(id: string, patch: TransformPatch) {
+    this.writeFields(id, "transform", TRANSFORM_FIELD, patch as Record<string, unknown>, TRANSFORM_DEFAULTS);
+  }
+
+  private writeScene(id: string, patch: ScenePatch) {
+    this.writeFields(id, "scene3d", SCENE_FIELD, patch as Record<string, unknown>, SCENE_DEFAULTS);
+  }
+
+  private writeFields(
+    id: string,
+    key: "transform" | "scene3d",
+    prefix: string,
+    patch: Record<string, unknown>,
+    defaults: Record<string, unknown>,
+  ) {
+    const normalize = (value: unknown, keep: boolean) =>
+      key === "transform" ? normalizeTransform(value, keep) : normalizeScene3d(value, keep);
+    if (isVirtualId(id)) {
+      for (const [field, value] of Object.entries(patch))
+        this.setOverride(id, `${prefix}${field}`, (value ?? defaults[field]) as OverrideValue);
+      return;
+    }
+    const map = this.nodeY(id);
+    this.liftLegacy(id);
+    const linked = isLinkedMap(map);
+    // Under an instance's or a breakpoint's own fields lie its main's (or base's): a reset must undo those.
+    const under = linked
+      ? ((this.isInstance(id) ? this.instanceMain(id) : this.rawNode(this.rawNode(id)?.breakpoint?.baseId ?? ""))?.[
+          key
+        ] as Record<string, unknown> | undefined)
+      : undefined;
+    const next: Record<string, unknown> = { ...(normalize(map.get(key), linked) as Record<string, unknown>) };
+    for (const [field, value] of Object.entries(patch)) {
+      if (value !== null && value !== undefined) next[field] = value;
+      else if (under && under[field] !== undefined && JSON.stringify(under[field]) !== JSON.stringify(defaults[field]))
+        next[field] = defaults[field];
+      else delete next[field];
+    }
+    const stored = normalize(next, linked);
+    if (!stored) {
+      if (map.has(key)) map.delete(key);
+    } else if (JSON.stringify(stored) !== JSON.stringify(map.get(key))) map.set(key, stored);
+  }
+
+  /** Moves a stored layer's transform CSS into the fields when the fields can say it (one written before they did). */
+  private liftLegacy(id: string) {
+    const map = this.nodeY(id);
+    const styles = map.get("styles") as Y.Map<string> | undefined;
+    if (!styles) return;
+    const type = map.get("type");
+    const own: Styles = {};
+    for (const key of TRANSFORM_CSS) {
+      const value = styles.get(key);
+      if (value) own[key] = value;
+    }
+    if (!Object.keys(own).length || !hasLiftableStyles(own, type === "frame")) return;
+    const lifted = liftTransformStyles(own, type === "frame");
+    for (const key of Object.keys(own)) {
+      const value = lifted.styles[key];
+      if (typeof value === "string" && value) styles.set(key, value);
+      else styles.delete(key);
+    }
+    const linked = isLinkedMap(map);
+    if (lifted.transform) {
+      const transform = normalizeTransform(
+        { ...patchTransform(undefined, lifted.transform), ...(map.get("transform") as object) },
+        linked,
+      );
+      if (transform) map.set("transform", transform);
+    }
+    if (lifted.scene) {
+      const scene = normalizeScene3d(
+        { ...patchScene(undefined, lifted.scene), ...(map.get("scene3d") as object) },
+        linked,
+      );
+      if (scene) map.set("scene3d", scene);
+    }
+  }
+
+  /**
+   * Moves every stored layer's transform CSS the fields can say into them: files written before the fields existed.
+   * Runs through the doc like any edit, so it syncs as one change. Returns how many layers moved.
+   */
+  migrateTransforms(): number {
+    const ids: string[] = [];
+    for (const [id, map] of this.nodesMap.entries()) {
+      const styles = map.get("styles") as Y.Map<string> | undefined;
+      if (!styles) continue;
+      const own: Styles = {};
+      for (const key of TRANSFORM_CSS) {
+        const value = styles.get(key);
+        if (value) own[key] = value;
+      }
+      if (Object.keys(own).length && hasLiftableStyles(own, map.get("type") === "frame")) ids.push(id);
+    }
+    if (!ids.length) return 0;
+    this.transact(() => {
+      for (const id of ids) this.liftLegacy(id);
+    });
+    return ids.length;
+  }
+
+  private writeStyles(list: string[], input: StyleInput): void {
     // Type set on a whole text layer is what all of it shows: runs that set the same prop let go of it.
     const runProps = Object.keys(input).filter(isRunProp);
     this.transact(() => {
@@ -1638,6 +1839,12 @@ export class CanvasDoc {
     // An instance keeps only the semantics it set itself, so its main's stay live in the copy.
     const semantics = node.instance && !node.source ? this.rawNode(id)?.semantics : node.semantics;
     if (semantics) spec.semantics = { ...semantics };
+    // The same for its transform and camera: what the instance set itself, and what it drew for a plain frame.
+    const own = node.instance && !node.source ? this.rawNode(id) : node;
+    if (own?.transform) spec.transform = { ...own.transform };
+    if (own?.scene3d) spec.scene3d = { ...own.scene3d };
+    if (spec.instance && node.transform) spec.instance.resolvedTransform = { ...node.transform };
+    if (spec.instance && node.scene3d) spec.instance.resolvedScene3d = { ...node.scene3d };
     if (node.seo) spec.seo = structuredClone(node.seo);
     const children = this.childIds(id);
     if (children.length) spec.children = children.map((child) => this.toSpec(child, options));
@@ -2092,6 +2299,11 @@ export function readNode(id: string, map: YNode): NodeData {
   if (semantics && typeof semantics === "object") node.semantics = { ...semantics };
   const seo = map.get("seo") as PageSeo | undefined;
   if (seo && typeof seo === "object") node.seo = structuredClone(seo);
+  // Kept with defaults: on an instance, a field at its default undoes the main's (components.ts).
+  const transform = normalizeTransform(map.get("transform"), true);
+  if (transform) node.transform = transform;
+  const scene3d = normalizeScene3d(map.get("scene3d"), true);
+  if (scene3d) node.scene3d = scene3d;
   return node;
 }
 

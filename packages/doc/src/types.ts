@@ -4,6 +4,7 @@ import type { TextRun } from "./rich-text";
 import type { Semantics } from "./semantics";
 import type { PageSeo } from "./seo";
 import type { ShaderFill } from "./shader";
+import type { Scene3d, Transform } from "./transform";
 import type { VideoFill } from "./video";
 
 // The shape of a Straye file, as plain values. The Yjs doc stores the same fields (see doc.ts); these are
@@ -81,6 +82,10 @@ export type NodeData = {
   semantics?: Semantics;
   /** Top-level frames (pages): their head, for search engines and link previews (seo.ts). */
   seo?: PageSeo;
+  /** The layer's turn, tilt, depth, origin, backface and flips (transform.ts), compiled to CSS when it renders. */
+  transform?: Transform;
+  /** Frames: the camera for the layers inside, and whether they share one 3D space (transform.ts). */
+  scene3d?: Scene3d;
 } & PrototypeFields;
 
 /** Prototyping (prototype-model.ts): what the layer does when presented, and how its frame is shown. */
@@ -179,6 +184,9 @@ export type NodeSpec = {
     noShader?: boolean;
     /** The video it drew, for that plain frame. `video` holds only one the instance set over its main's. */
     resolvedVideo?: VideoFill;
+    /** The transform and camera it drew, for that plain frame (transform.ts). */
+    resolvedTransform?: Transform;
+    resolvedScene3d?: Scene3d;
     /** The instance took its main's video off its root. */
     noVideo?: boolean;
     /** What the instance placed in its slots, by slot key. */
@@ -198,6 +206,8 @@ export type NodeSpec = {
   icon?: IconRef;
   semantics?: Semantics;
   seo?: PageSeo;
+  transform?: Transform;
+  scene3d?: Scene3d;
   children?: NodeSpec[];
 } & PrototypeFields;
 
@@ -250,6 +260,10 @@ export type Override = {
   video?: VideoFill | false;
   /** The layer's HTML in this instance: a heading level, a link's href, an image's alt (semantics.ts). */
   semantics?: Semantics;
+  /** Transform fields this instance sets over the main's, one by one (a default value undoes the main's). */
+  transform?: Transform;
+  /** Camera fields this instance sets over the main's frame, one by one. */
+  scene3d?: Scene3d;
 };
 
 /**

@@ -8,6 +8,7 @@ import { hasBlocks, nodeRuns } from "./rich-text";
 import { jsxText, runsHtml, runsJsx } from "./rich-text-code";
 import { type ElementCode, SemanticCode } from "./semantics";
 import { type ShaderFill, shaderImports, shaderJsx } from "./shader";
+import { preserves3d, withTransformCss } from "./transform";
 import type { NodeData, Styles } from "./types";
 import { VIDEO_DEFAULTS, videoJsx, videoTailwindClasses } from "./video";
 
@@ -28,7 +29,8 @@ export function effectiveStyles(
 ): Styles {
   // In code the fill stack splits like on the canvas: fills above a shader or video go on its overlay element
   // (shaderElementJsx). HTML keeps the whole stack, with each one's place in data-shader and data-video.
-  const own = options.code && splitsFills(node) ? mediaStack(node).below : node.styles;
+  // The transform and camera fields compile in (transform.ts), as on the canvas.
+  const own = withTransformCss(node, options.code && splitsFills(node) ? mediaStack(node).below : node.styles);
   const styles: Styles = { ...own };
   if (node.parentId === null) {
     if (options.topLevel === "export") {
@@ -45,7 +47,7 @@ export function effectiveStyles(
   }
   if (node.type === "text" && !styles.whiteSpace) styles.whiteSpace = "pre-wrap";
   // A shader fill is a layer filling the node at z-index -1: the node is its containing block and isolates it.
-  if ((node.shader || node.video) && node.type !== "text") {
+  if ((node.shader || node.video) && node.type !== "text" && !preserves3d(node)) {
     if (!styles.position) styles.position = "relative";
     styles.isolation = "isolate";
   }
@@ -86,6 +88,8 @@ export function shaderElementJsx(
     props?: { shader?: string; video?: string };
   } = {},
 ): string {
+  // A frame keeping nested layers 3D draws no fill layers (transform.ts).
+  if (preserves3d(node)) return "";
   const pad = "  ".repeat(depth);
   const props = options.props ?? {};
   // A prop stands for a fill the main may not have: it takes the place the instance's would, the top by default.

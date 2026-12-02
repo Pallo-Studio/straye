@@ -11,9 +11,11 @@ import {
   parseVariantName,
   pickVariant,
   qualifyRef,
+  SCENE_FIELD,
   type Scope,
   splitVirtualId,
   styleField,
+  TRANSFORM_FIELD,
   translateOverrides,
   underKey,
   type VariantProperty,
@@ -198,7 +200,14 @@ export function resetOverrides(doc: CanvasDoc, id: string, field?: string): void
       if (!field || field === "slot") clearSlots(doc, instanceId, key);
       if (field === "slot") return;
       const flat = field
-        ? overrideFieldKey(key, field.replace(/^styles\./, styleField("")).replace(/^semantics\./, "h."))
+        ? overrideFieldKey(
+            key,
+            field
+              .replace(/^styles\./, styleField(""))
+              .replace(/^semantics\./, "h.")
+              .replace(/^transform\./, TRANSFORM_FIELD)
+              .replace(/^scene3d\./, SCENE_FIELD),
+          )
         : null;
       // The words go with their formatting (rich-text.ts): resetting text resets both.
       const runs = field === "text" ? overrideFieldKey(key, "runs") : null;
@@ -218,12 +227,20 @@ export function resetOverrides(doc: CanvasDoc, id: string, field?: string): void
         delete own[field.slice(10)];
         if (Object.keys(own).length) doc.ynode(instanceId).set("semantics", own);
         else doc.ynode(instanceId).delete("semantics");
+      } else if (field.startsWith("transform.") || field.startsWith("scene3d.")) {
+        const [name, prop] = field.split(".") as [string, string];
+        const own = { ...(doc.ynode(instanceId).get(name) as Record<string, unknown> | undefined) };
+        delete own[prop];
+        if (Object.keys(own).length) doc.ynode(instanceId).set(name, own);
+        else doc.ynode(instanceId).delete(name);
       }
       return;
     }
     doc.ynode(instanceId).delete("shader");
     doc.ynode(instanceId).delete("video");
     doc.ynode(instanceId).delete("semantics");
+    doc.ynode(instanceId).delete("transform");
+    doc.ynode(instanceId).delete("scene3d");
     for (const name of Array.from(overrides.keys())) overrides.delete(name);
     for (const prop of Array.from(styles.keys())) if (!PLACEMENT_PROPS.has(prop)) styles.delete(prop);
     clearSlots(doc, instanceId, "");
