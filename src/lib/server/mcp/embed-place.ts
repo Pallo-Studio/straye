@@ -134,9 +134,17 @@ export async function resolveRive(
       : await fetchRive(String(source.url).trim(), host.mayFetch as (url: string) => Promise<boolean>, host.fetcher);
   const problem = riveBytesProblem(bytes);
   if (problem) throw new ToolError(problem);
+  // Named before it is stored: a URL whose name isn't valid percent-encoding just goes unnamed.
+  let name = "";
+  if (given[0] === "url") {
+    const last = new URL(String(source.url).trim()).pathname.split("/").pop() ?? "";
+    try {
+      name = decodeURIComponent(last);
+    } catch {
+      name = "";
+    }
+  }
   const asset = await host.store(bytes);
-  const name =
-    given[0] === "url" ? decodeURIComponent(new URL(String(source.url)).pathname.split("/").pop() ?? "") : "";
   return { asset, stored: true, ...(name.endsWith(".riv") ? { name: name.slice(0, 120) } : {}) };
 }
 

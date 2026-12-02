@@ -63,6 +63,8 @@ export type ToolHost = {
   storeImage: StoreImage;
   /** Stores bytes the server made (a social image) with the file's uploads; answers the asset URL. */
   storeAsset(fileId: string, keyId: string, bytes: Uint8Array, contentType: string): Promise<string>;
+  /** Deletes an asset storeAsset stored, by its URL, for a call that failed after storing it. */
+  deleteAsset?(url: string): Promise<void>;
   /** Stores an export download; answers a link that lasts an hour. */
   storeExport(
     fileId: string,
@@ -438,7 +440,7 @@ async function placeRiveArgs(
   context: Context,
   file: FileRef,
   args: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
+): Promise<{ args: Record<string, unknown>; stored: string | null }> {
   const resolved = await resolveRive(file.id, args, {
     store: (bytes) => context.host.storeAsset(file.id, context.identity.keyId, bytes, RIVE_TYPE),
     read: async (url) => {
@@ -459,11 +461,14 @@ async function placeRiveArgs(
   }
   const { file: _bytes, url: _url, ...rest } = args;
   return {
-    ...rest,
-    asset: resolved.asset,
-    ...(resolved.name ? { fileName: resolved.name } : {}),
-    ...(contents ? { contents } : {}),
-    ...(unread ? { unread } : {}),
+    args: {
+      ...rest,
+      asset: resolved.asset,
+      ...(resolved.name ? { fileName: resolved.name } : {}),
+      ...(contents ? { contents } : {}),
+      ...(unread ? { unread } : {}),
+    },
+    stored: resolved.stored ? resolved.asset : null,
   };
 }
 
@@ -625,12 +630,20 @@ export async function callTool(context: Context, name: string, args: Record<stri
     }
   }
 
-  const outcome = await roomCall(
-    context,
-    file,
-    name,
-    name === "place_rive" ? await placeRiveArgs(context, file, args) : args,
-  );
+  // place_rive stores its file first, so the page can read it; a call that then fails deletes it again, rather
+  // than leave a file nothing uses counted against the workspace's storage.
+  const placing = name === "place_rive" ? await placeRiveArgs(context, file, args) : null;
+  const discard = async () => {
+    if (placing?.stored) await context.host.deleteAsset?.(placing.stored).catch(() => {});
+  };
+  let outcome: Awaited<ReturnType<typeof roomCall>>;
+  try {
+    outcome = await roomCall(context, file, name, placing?.args ?? args);
+  } catch (error) {
+    await discard();
+    throw error;
+  }
+  if (outcome.result?.isError) await discard();
   if (outcome.result)
     return {
       content: [outcome.header, ...outcome.result.content],

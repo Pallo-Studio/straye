@@ -90,6 +90,10 @@ function cloudHost(ctx: ActionCtx, hash: string): ToolHost {
       asTool(() =>
         storeExportFile(ctx, { fileId: fileIdOf(fileId), agentKeyId: keyId, name, extension, contentType, bytes }),
       ),
+    async deleteAsset(url) {
+      const key = assetKeyFromUrl(url);
+      if (key) await blobStore(ctx).delete(key);
+    },
     async readAsset(url) {
       const key = assetKeyFromUrl(url);
       if (!key) return null;
