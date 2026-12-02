@@ -1,6 +1,7 @@
 import { MOTION_RULES, withAnimationStyles } from "./animation";
 import { camelToKebab, splitTopLevel } from "./css";
 import type { CanvasDoc } from "./doc";
+import { embedLayerStyle, embedPosterTime } from "./embed";
 import { mediaStack, splitsFills } from "./fills";
 import { escapeAttr, escapeStyleText } from "./html";
 import { nodeRuns } from "./rich-text";
@@ -46,9 +47,10 @@ export function renderStyle(node: NodeData): Styles {
   }
   // A shader fill draws on a layer at z-index -1 (SHADER_LAYER_STYLE): isolated, the node keeps it above its own
   // background and below its children.
-  // A video fill draws on the same kind of layer (video.ts).
+  // A video fill and an embed draw on the same kind of layer (video.ts, embed.ts).
   // Not on a frame keeping nested layers 3D: isolation would flatten them, and it draws no fills (transform.ts).
-  if ((node.shader || node.video) && node.type !== "text" && !preserves3d(node)) style.isolation = "isolate";
+  if ((node.shader || node.video || node.embed) && node.type !== "text" && !preserves3d(node))
+    style.isolation = "isolate";
   if (node.hidden) style.display = "none";
   return style;
 }
@@ -137,6 +139,16 @@ function videoLayerMarkup(node: NodeData): string {
   return `<video data-video-layer${clip} muted playsinline preload="auto" src="${escapeAttr(`${playable ?? video.src}#t=${at}`)}" style="${style}"></video>`;
 }
 
+/**
+ * An embed on the render page: a canvas carrying the embed (data-rive, with its poster time), which the server draws
+ * by putting the pinned runtime in the page (src/lib/server/mcp/embeds.ts). The canvas plays it instead (RiveLayer).
+ */
+export function embedLayerMarkup(node: NodeData): string {
+  if (!node.embed || node.type === "text") return "";
+  const data = { ...node.embed, posterTime: embedPosterTime(node.embed) };
+  return `<canvas data-embed-layer data-${node.embed.kind}="${escapeAttr(JSON.stringify(data))}" style="${escapeAttr(inline(embedLayerStyle()))}"></canvas>`;
+}
+
 export { sanitizeSvg };
 
 /** The canvas world's base type and colour, which nodes inherit (src/editor/canvas/canvas.tsx). */
@@ -179,7 +191,7 @@ function nodeMarkup(
     const body = node.text ? runsCanvasHtml(nodeRuns(node), (family) => withFallback(family, fallback)) : "​";
     return `<div ${attrs}>${body}</div>`;
   }
-  return `<div ${attrs}>${preserves3d(node) ? "" : fillLayersMarkup(node, tokens)}${doc
+  return `<div ${attrs}>${preserves3d(node) ? "" : fillLayersMarkup(node, tokens) + embedLayerMarkup(node)}${doc
     .childIds(id)
     .map((child) => nodeMarkup(doc, child, overrides, fallback, tokens))
     .join("")}</div>`;

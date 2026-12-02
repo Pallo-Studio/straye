@@ -268,6 +268,8 @@ export function expandBreakpoint(doc: CanvasDoc, raw: NodeData): Expansion {
   if (shader) out.root.shader = shader;
   const video = raw.video ?? base.video;
   if (video) out.root.video = video;
+  const embed = raw.embed ?? base.embed;
+  if (embed) out.root.embed = embed;
   // The page's own interactions (an after delay on the base, say) play at every width, like its layers' do.
   const interactions = inheritInteractions(raw.interactions, base.interactions);
   if (interactions) out.root.interactions = interactions;

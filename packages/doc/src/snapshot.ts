@@ -130,6 +130,7 @@ export function nodeMap(node: NodeData): YNode {
     map.set("overrides", overridesMap(node));
     if (node.instance.noShader && !node.shader) map.set("shader", false);
     if (node.instance.noVideo && !node.video) map.set("video", false);
+    if (node.instance.noEmbed && !node.embed) map.set("embed", false);
   }
   // A breakpoint stores its base and its overrides like an instance stores its main (breakpoints.ts).
   if (node.breakpoint) {
@@ -142,7 +143,7 @@ export function nodeMap(node: NodeData): YNode {
 
 /**
  * A node's fields that are plain objects or lists, stored whole: constraints, layout guides, export settings,
- * component definitions, a boolean group's operation, a shader or video fill, an icon's origin and the prototype
+ * component definitions, a boolean group's operation, a shader or video fill, an embed, an icon's origin and the prototype
  * fields.
  */
 const OBJECT_KEYS = [
@@ -155,6 +156,7 @@ const OBJECT_KEYS = [
   "boolean",
   "shader",
   "video",
+  "embed",
   "icon",
   ...PROTOTYPE_KEYS,
   // A layer's HTML (semantics.ts) and a page's SEO (seo.ts).
@@ -261,6 +263,7 @@ export function restoreSnapshot(doc: CanvasDoc, snapshot: Snapshot): void {
           if (!node.breakpoint) current.delete("overrides");
           if (!node.shader) current.delete("shader");
           if (!node.video) current.delete("video");
+          if (!node.embed) current.delete("embed");
         } else {
           if (now.instance?.componentId !== node.instance.componentId)
             current.set("componentId", node.instance.componentId);
@@ -272,6 +275,10 @@ export function restoreSnapshot(doc: CanvasDoc, snapshot: Snapshot): void {
           if (!node.video && !!now.instance?.noVideo !== !!node.instance.noVideo) {
             if (node.instance.noVideo) current.set("video", false);
             else current.delete("video");
+          }
+          if (!node.embed && !!now.instance?.noEmbed !== !!node.instance.noEmbed) {
+            if (node.instance.noEmbed) current.set("embed", false);
+            else current.delete("embed");
           }
         }
       }
