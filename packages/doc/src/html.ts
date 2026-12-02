@@ -1091,16 +1091,10 @@ export function htmlToRuns(html: string): TextRun[] {
 /** The text of every <style> element in some HTML, joined: where pasted and written @keyframes come from. */
 export function stylesheetsIn(html: string): string {
   if (!/<style/i.test(html)) return "";
+  // Read from the source as the tokenizer reads raw text (parseHtml keeps no <style> content): everything up to the
+  // first closing tag, or the end.
   const out: string[] = [];
-  const walk = (children: HtmlChild[]) => {
-    for (const child of children) {
-      if (child.kind !== "element") continue;
-      if (child.tag === "style")
-        out.push(child.children.map((text) => (text.kind === "text" ? text.text : "")).join(""));
-      else walk(child.children);
-    }
-  };
-  walk(parseHtml(html));
+  for (const match of html.matchAll(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi)) out.push(match[1] ?? "");
   return out.join("\n");
 }
 
