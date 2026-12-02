@@ -32,6 +32,7 @@ class ChromiumPage implements RenderPage {
   readonly live = true;
   private intercepting = false;
   private html = "";
+  private once = new Set<string>();
 
   constructor(
     private readonly page: Page,
@@ -48,6 +49,7 @@ class ChromiumPage implements RenderPage {
    */
   async setContent(html: string) {
     this.html = html;
+    this.once.clear();
     if (!this.intercepting) {
       this.intercepting = true;
       await this.page.setRequestInterception(true);
@@ -104,6 +106,12 @@ class ChromiumPage implements RenderPage {
 
   async run(script: PageScript, ...args: unknown[]) {
     await this.page.evaluate(expression(script, args));
+  }
+
+  async runOnce(key: string, script: string) {
+    if (this.once.has(key)) return;
+    await this.run(script);
+    this.once.add(key);
   }
 
   async evaluate<T>(script: PageScript, ...args: unknown[]): Promise<T> {

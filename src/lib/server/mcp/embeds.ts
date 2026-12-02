@@ -171,6 +171,14 @@ export function runtimeInstallScript(source: string): string {
   return `(() => { if (!globalThis.rive) (function () {\n${source}\n}).call(globalThis); return !!globalThis.rive; })()`;
 }
 
+/**
+ * Puts the runtime in the page once: every draw needs it, but a REST renderer replays each step on every call, and a
+ * second copy of the 700 KB script would ride along with each later draw (a larger export's redraw, a PDF's).
+ */
+async function installRuntime(page: RenderPage, origin: string): Promise<void> {
+  await page.runOnce("rive-runtime", runtimeInstallScript(await riveRuntimeSource(origin)));
+}
+
 /** The expression that draws the page's embeds (drawEmbeds), with its inputs. */
 export function embedPageScript(origin: string, ratio: number, toPictures: boolean, seconds: number | null): string {
   const code = [drawEmbeds, riveScene, riveStill].map((fn) => fn.toString());
@@ -192,7 +200,7 @@ export async function drawPageEmbeds(
 ): Promise<EmbedPageResult | null> {
   if (!hasEmbeds(html)) return null;
   try {
-    await page.run(runtimeInstallScript(await riveRuntimeSource(origin)));
+    await installRuntime(page, origin);
     const draw = embedPageScript(origin, ratio, toPictures, null);
     if (page.live) return await page.evaluate<EmbedPageResult>(draw);
     // A REST renderer replays only what was run for its later screenshot or print: a read would draw in a page of
@@ -209,7 +217,7 @@ export async function drawPageEmbeds(
 /** Puts the runtime in a live page for video export; then embedFrameScript steps the embeds frame by frame. */
 export async function installPageEmbeds(page: RenderPage, html: string, origin = runtimeOrigin()): Promise<boolean> {
   if (!hasEmbeds(html)) return false;
-  await page.run(runtimeInstallScript(await riveRuntimeSource(origin)));
+  await installRuntime(page, origin);
   return true;
 }
 

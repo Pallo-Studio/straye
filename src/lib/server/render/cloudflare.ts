@@ -119,6 +119,7 @@ class CloudflarePage implements RenderPage {
   private html = "<!doctype html><html><body></body></html>";
   private viewport: Viewport = DEFAULT_VIEWPORT;
   private steps: string[] = [];
+  private once = new Set<string>();
 
   constructor(private readonly send: CloudflareTransport) {}
 
@@ -129,10 +130,17 @@ class CloudflarePage implements RenderPage {
   async setContent(html: string) {
     this.html = html;
     this.steps = [];
+    this.once.clear();
   }
 
   async run(script: PageScript, ...args: unknown[]) {
     this.steps.push(expression(script, args));
+  }
+
+  async runOnce(key: string, script: string) {
+    if (this.once.has(key)) return;
+    this.once.add(key);
+    await this.run(script);
   }
 
   async evaluate<T>(script: PageScript, ...args: unknown[]): Promise<T> {
