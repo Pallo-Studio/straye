@@ -11,7 +11,12 @@ import {
 // those layers play (their inline animation styles, lifted into the animation field as they are inserted) find
 // them. A copy carries the file's own keyframes its layers use, so pasting into another file brings them along.
 
-export type KeyframesImport = { imported: string[]; skipped: { name: string; errors: string[] }[] };
+export type KeyframesImport = {
+  imported: string[];
+  /** Pasted names the file already used for other keyframes, and the free names they came in under. */
+  renamed: Record<string, string>;
+  skipped: { name: string; errors: string[] }[];
+};
 
 /** Each preset's body as the sanitizer writes it, to tell a pasted copy of a preset from keyframes of its own. */
 const PRESET_BODIES = new Map(ANIMATION_PRESETS.map((preset) => [preset.id, sanitizeKeyframes(preset.css).css]));
@@ -28,9 +33,9 @@ export function importPastedKeyframes(doc: CanvasDoc, css: string): KeyframesImp
     if (entry.errors.length) skipped.push({ name: entry.name, errors: entry.errors });
     else if (PRESET_BODIES.get(entry.name) !== entry.css) rules.push(keyframesRule(entry.name, entry.css));
   }
-  if (!rules.length) return { imported: [], skipped };
+  if (!rules.length) return { imported: [], renamed: {}, skipped };
   const result = doc.importKeyframes(rules.join("\n"));
-  return { imported: result.imported, skipped: [...skipped, ...result.skipped] };
+  return { imported: result.imported, renamed: result.renamed, skipped: [...skipped, ...result.skipped] };
 }
 
 /** What a toast says about keyframes a paste left out, or null when it kept them all. */

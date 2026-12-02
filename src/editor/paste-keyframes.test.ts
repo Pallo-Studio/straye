@@ -48,6 +48,32 @@ describe("pasting HTML with keyframes", () => {
     expect(store.doc.childIds(null, pageId)).toEqual([]);
   });
 
+  it("brings in keyframes whose name the file uses for others under a free name, which the pasted layers play", async () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    });
+    const store = new EditorStore(new Y.Doc(), { readOnly: false });
+    const pageId = store.doc.ensurePage();
+    store.set({ pageId });
+    store.doc.setKeyframes("rise", "from { scale: 0.5 }");
+    const [own] = store.doc.insertSpecs([{ type: "frame", animation: [{ name: "rise", duration: 300 }] }], {
+      parentId: null,
+      pageId,
+    }) as [string];
+    await pasteContent(store, { html: PASTED, text: "", files: [] });
+    expect(store.doc.keyframes().map((entry) => [entry.name, entry.css])).toEqual([
+      ["rise", "0% { scale: 0.5; }"],
+      ["rise-2", "0% { opacity: 0; translate: 0 20px; }\n100% { opacity: 1; translate: 0 0; }"],
+    ]);
+    const pasted = store.doc.childIds(null, pageId).find((id) => id !== own) as string;
+    expect(store.doc.node(pasted)?.animation?.[0]?.name).toBe("rise-2");
+    expect(store.doc.node(own)?.animation?.[0]?.name).toBe("rise");
+    // Pasted again, the same keyframes land on the same name rather than a third copy.
+    await pasteContent(store, { html: PASTED, text: "", files: [] });
+    expect(store.doc.keyframes().map((entry) => entry.name)).toEqual(["rise", "rise-2"]);
+  });
+
   it("reads every <style>'s text from raw HTML, which the HTML parser leaves out", () => {
     expect(
       stylesheetsIn('<STYLE type="text/css">a { }</STYLE><div></div><style>@keyframes x { to { opacity: 0 } }'),
@@ -83,8 +109,8 @@ describe("pasting HTML with keyframes", () => {
     expect(style).not.toContain("@keyframes fade");
     // And a paste into another file reads them back.
     const other = new CanvasDoc();
-    expect(importPastedKeyframes(other, style)).toEqual({ imported: ["rise"], skipped: [] });
-    expect(skippedKeyframesMessage({ imported: [], skipped: [] })).toBeNull();
+    expect(importPastedKeyframes(other, style)).toEqual({ imported: ["rise"], renamed: {}, skipped: [] });
+    expect(skippedKeyframesMessage({ imported: [], renamed: {}, skipped: [] })).toBeNull();
   });
 });
 

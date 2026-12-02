@@ -383,18 +383,18 @@ export async function runPagedCall(host: PagedHost, call: McpRoomCall): Promise<
 /**
  * write_html's <style> @keyframes go on the shell first, where every page reads shared keyframes: a page's room
  * opens on a copy of the shell, so what the page's run writes there (it imports them too, to answer with them) may
- * not reach the file. Rules the sanitizer refuses are left for the page's run to report.
+ * not reach the file. Both imports name them the same way (CanvasDoc.importKeyframes): a rule whose name the file
+ * uses for other keyframes comes in under the first free name, so the page's layers play the name the shell holds.
+ * Rules the sanitizer refuses are left for the page's run to report.
  */
 async function shellKeyframes(run: Run): Promise<void> {
   const css = stylesheetsIn(String(run.call.args.html ?? ""));
-  for (const rule of keyframesInStylesheet(css)) {
-    if (rule.errors.length || !rule.css) continue;
-    await run.host.shell.mcp({
-      ...run.call,
-      tool: "set_keyframes",
-      args: { fileId: run.call.args.fileId, name: rule.name, css: rule.css },
-    });
-  }
+  if (!keyframesInStylesheet(css).some((rule) => !rule.errors.length && rule.css)) return;
+  await run.host.shell.mcp({
+    ...run.call,
+    tool: "set_keyframes",
+    args: { fileId: run.call.args.fileId, stylesheet: css },
+  });
 }
 
 /** A tool run on each page in turn (with its pageId), merged: list_flows over the whole file. */

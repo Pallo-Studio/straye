@@ -1839,7 +1839,7 @@ export class CanvasDoc {
         const existing = this.keyframesMap.get(name);
         if (!existing && clean === null) throw new Refusal(`There are no keyframes named "${name}".`);
         this.keyframesMap.delete(name);
-        this.renameAnimations(name, to);
+        this.renameAnimations({ [name]: to });
         // Other pages play them too: with a shell, the rename goes on its log (paged.ts), as a token rename does.
         this.onTokenRename?.(name, to, "keyframes");
         if (clean === null && existing) this.keyframesMap.set(to, { css: existing.css });
@@ -1851,34 +1851,73 @@ export class CanvasDoc {
   }
 
   /**
-   * The @keyframes rules in a stylesheet (a pasted <style>, write_html's) as shared keyframes, replacing any of the
-   * same name. Rules the sanitizer would cut anything from are left out, with why.
+   * The @keyframes rules in a stylesheet (a pasted <style>, write_html's) as shared keyframes. A rule whose name the
+   * file already uses for other keyframes comes in under the first free name (rise-2), listed in `renamed`, so the
+   * file's own keep playing; pass the layers the paste made to renameImportedAnimations. The same rule imported again
+   * lands on the same name. Rules the sanitizer would cut anything from are left out, with why.
    */
-  importKeyframes(css: string): { imported: string[]; skipped: { name: string; errors: string[] }[] } {
+  importKeyframes(css: string): {
+    imported: string[];
+    renamed: Record<string, string>;
+    skipped: { name: string; errors: string[] }[];
+  } {
     const imported: string[] = [];
+    const renamed: Record<string, string> = {};
     const skipped: { name: string; errors: string[] }[] = [];
     const found = keyframesInStylesheet(css);
-    if (!found.length) return { imported, skipped };
+    if (!found.length) return { imported, renamed, skipped };
     this.transact(() => {
       for (const entry of found) {
         if (entry.errors.length || !entry.css) {
           skipped.push({ name: entry.name, errors: entry.errors.length ? entry.errors : ["It has no steps."] });
           continue;
         }
-        if (this.keyframesMap.get(entry.name)?.css !== entry.css) this.keyframesMap.set(entry.name, { css: entry.css });
-        imported.push(entry.name);
+        const name = this.keyframesNameFor(entry.name, entry.css);
+        if (!name) {
+          skipped.push({ name: entry.name, errors: ["The file has too many keyframes of that name."] });
+          continue;
+        }
+        if (!this.keyframesMap.has(name)) this.keyframesMap.set(name, { css: entry.css });
+        imported.push(name);
+        if (name !== entry.name) renamed[entry.name] = name;
       }
     });
-    return { imported, skipped };
+    return { imported, renamed, skipped };
   }
 
-  /** Points every animation stored in this doc that plays `from` at `to` instead (a keyframes rename). */
-  private renameAnimations(from: string, to: string) {
+  /** Where keyframes named `name` with body `css` go: that name, or name-2, name-3, the first free or same. */
+  private keyframesNameFor(name: string, css: string): string | null {
+    for (let n = 1; n <= 100; n++) {
+      const suffix = n === 1 ? "" : `-${n}`;
+      const candidate = `${name.slice(0, 64 - suffix.length)}${suffix}`;
+      const existing = readKeyframesEntry(this.keyframesMap.get(candidate));
+      if (!existing || existing.css === css) return candidate;
+    }
+    return null;
+  }
+
+  /** Points the animations of the layers under `roots` at the names importKeyframes gave their keyframes. */
+  renameImportedAnimations(roots: string[], renamed: Record<string, string>): void {
+    if (!Object.keys(renamed).length) return;
+    const maps = roots
+      .filter((id) => !isVirtualId(id))
+      .flatMap((id) => this.rawSubtreeIds(id))
+      .map((id) => this.nodesMap.get(id))
+      .filter((map): map is YNode => !!map);
+    this.transact(() => this.renameAnimations(renamed, maps));
+  }
+
+  /** Points every animation stored in this doc (or in `maps`) that plays a key of `renamed` at its value instead. */
+  private renameAnimations(renamed: Record<string, string>, maps: Iterable<YNode> = this.nodesMap.values()) {
+    const target = (name: string) => (Object.hasOwn(renamed, name) ? renamed[name] : undefined);
     const rename = (list: Animation[]) =>
-      list.some((entry) => entry.name === from)
-        ? list.map((entry) => (entry.name === from ? { ...entry, name: to } : entry))
+      list.some((entry) => target(entry.name))
+        ? list.map((entry) => {
+            const to = target(entry.name);
+            return to ? { ...entry, name: to } : entry;
+          })
         : null;
-    for (const map of this.nodesMap.values()) {
+    for (const map of maps) {
       const own = readAnimations(map.get("animation"));
       const renamed = own && rename(own);
       if (renamed) map.set("animation", renamed);
@@ -2380,7 +2419,7 @@ export class CanvasDoc {
    * isn't touched. With kind "keyframes", the animations that play keyframes `from` play `to` instead.
    */
   applyTokenRename(from: string, to: string, kind?: RenameKind): void {
-    if (kind === "keyframes") this.transact(() => this.renameAnimations(from, to));
+    if (kind === "keyframes") this.transact(() => this.renameAnimations({ [from]: to }));
     else this.transact(() => this.replaceTokenRefs(cleanTokenName(from), cleanTokenName(to)));
   }
 

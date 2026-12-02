@@ -54,6 +54,12 @@ export const animationTools: Record<string, Handler> = {
   },
 
   async set_keyframes(doc, call) {
+    // Not in the tool's schema, so agents can't send it: paged-mcp.ts writeHtml's <style> @keyframes, imported on the
+    // shell under the names the page's own import will pick (rise-2 when the file has other "rise" keyframes).
+    if (typeof call.args.stylesheet === "string") {
+      const { imported, renamed } = doc.importKeyframes(call.args.stylesheet);
+      return ok({ imported, renamed }, { touched: [], wrote: imported.length > 0 });
+    }
     const name = String(call.args.name ?? "").trim();
     const rename = typeof call.args.rename === "string" ? call.args.rename : undefined;
     const css = call.args.css;

@@ -1154,11 +1154,14 @@ const handlers: Record<string, Handler> = {
     // markup's inline `animation` styles play (those lift into each layer's animation field as it is created).
     const keyframes = doc.importKeyframes(stylesheetsIn(html));
     const roots = page ? doc.writeHtml(specs, { pageId: page }) : doc.writeHtml(specs, { parentId: target }, mode);
+    // Keyframes whose name the file already used for others came in under a free one, which these layers play.
+    doc.renameImportedAnimations(roots, keyframes.renamed);
     const created = roots.flatMap((id) => doc.subtreeIds(id));
     return ok(
       {
         createdNodes: created.map((id) => createdEntry(doc, id)),
         ...(keyframes.imported.length ? { keyframes: keyframes.imported } : {}),
+        ...(Object.keys(keyframes.renamed).length ? { keyframesRenamed: keyframes.renamed } : {}),
         ...(keyframes.skipped.length ? { keyframesSkipped: keyframes.skipped } : {}),
       },
       { touched: [...new Set([...before, ...indicators(doc, roots)])], wrote: true },

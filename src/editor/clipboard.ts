@@ -163,14 +163,16 @@ export async function pasteContent(store: EditorStore, content: ClipboardContent
   // @keyframes in the HTML's <style> come in with the layers, in the same edit (paste-keyframes.ts).
   const css = stylesheetsIn(content.html || (/^\s*</.test(content.text) ? content.text : ""));
   let report: KeyframesImport | null = null;
-  const before = css
-    ? (doc: CanvasDoc) => {
+  const after = css
+    ? (doc: CanvasDoc, ids: string[]) => {
         report = importPastedKeyframes(doc, css);
+        // Keyframes that came in under a free name (the file has its own of that name) are what these layers play.
+        doc.renameImportedAnimations(ids, report.renamed);
       }
     : undefined;
-  if (mode === "over") pasteOver(store, specs, before);
-  else if (mode === "replace") pasteToReplace(store, specs, before);
-  else insertSpecs(store, specs, undefined, before);
+  if (mode === "over") pasteOver(store, specs, after);
+  else if (mode === "replace") pasteToReplace(store, specs, after);
+  else insertSpecs(store, specs, undefined, after);
   const message = skippedKeyframesMessage(report);
   if (message) store.notify?.(message);
 }
@@ -258,7 +260,7 @@ function placeSpecs(
  * Paste on top: above the top selected layer, with the pasted group's top left on the selection's. Into a flex
  * flow it goes right after that layer. With nothing selected, the layers land where they were copied from.
  */
-function pasteOver(store: EditorStore, specs: NodeSpec[], before?: (doc: CanvasDoc) => void) {
+function pasteOver(store: EditorStore, specs: NodeSpec[], after?: (doc: CanvasDoc, ids: string[]) => void) {
   const ids = store.doc.roots(store.view.selection).filter((id) => store.node(id));
   const first = store.node(ids[0]);
   if (!first) {
@@ -266,8 +268,9 @@ function pasteOver(store: EditorStore, specs: NodeSpec[], before?: (doc: CanvasD
     const placed = placeSpecs(specs, null, false, { left: minLeft, top: minTop });
     return commitInsert(store, () =>
       store.edit((doc) => {
-        before?.(doc);
-        return doc.insertSpecs(placed, { parentId: null, pageId: store.view.pageId });
+        const ids = doc.insertSpecs(placed, { parentId: null, pageId: store.view.pageId });
+        after?.(doc, ids);
+        return ids;
       }),
     );
   }
@@ -287,8 +290,9 @@ function pasteOver(store: EditorStore, specs: NodeSpec[], before?: (doc: CanvasD
   const placed = placeSpecs(specs, parentId, flow, at);
   return commitInsert(store, () =>
     store.edit((doc) => {
-      before?.(doc);
-      return doc.insertSpecs(placed, { parentId, pageId: first.pageId, index });
+      const ids = doc.insertSpecs(placed, { parentId, pageId: first.pageId, index });
+      after?.(doc, ids);
+      return ids;
     }),
   );
 }
@@ -297,12 +301,11 @@ function pasteOver(store: EditorStore, specs: NodeSpec[], before?: (doc: CanvasD
  * Paste to replace: every selected layer gives way to a copy of the clipboard, at its place in its parent (the
  * same slot in a flex flow, or its left and top when placed). Locked layers stay.
  */
-function pasteToReplace(store: EditorStore, specs: NodeSpec[], before?: (doc: CanvasDoc) => void) {
+function pasteToReplace(store: EditorStore, specs: NodeSpec[], after?: (doc: CanvasDoc, ids: string[]) => void) {
   const ids = store.doc.roots(store.view.selection).filter((id) => store.node(id) && !store.isLocked(id));
-  if (!ids.length) return insertSpecs(store, specs, undefined, before);
+  if (!ids.length) return insertSpecs(store, specs, undefined, after);
   return commitInsert(store, () =>
     store.edit((doc) => {
-      before?.(doc);
       const created: string[] = [];
       for (const id of ids) {
         const node = store.node(id);
@@ -320,6 +323,7 @@ function pasteToReplace(store: EditorStore, specs: NodeSpec[], before?: (doc: Ca
         created.push(...doc.insertSpecs(placed, { parentId: node.parentId, pageId: node.pageId, index }));
         doc.deleteNodes([id]);
       }
+      after?.(doc, created);
       return created;
     }),
   );
@@ -359,8 +363,8 @@ export function insertSpecs(
   store: EditorStore,
   specs: NodeSpec[],
   at?: { clientX: number; clientY: number },
-  /** Runs in the insert's edit first (a paste's keyframes). */
-  before?: (doc: CanvasDoc) => void,
+  /** Runs in the insert's edit, with the layers it made (a paste's keyframes). */
+  after?: (doc: CanvasDoc, ids: string[]) => void,
 ) {
   if (!specs.length || store.view.readOnly) return;
   const { parentId, index } = insertTarget(store, at);
@@ -406,8 +410,9 @@ export function insertSpecs(
   }
   store.checkpoint();
   const ids = store.edit((doc) => {
-    before?.(doc);
-    return doc.insertSpecs(placed as NodeSpec[], { parentId, pageId: store.view.pageId, index });
+    const ids = doc.insertSpecs(placed as NodeSpec[], { parentId, pageId: store.view.pageId, index });
+    after?.(doc, ids);
+    return ids;
   });
   if (!ids) return store.checkpoint();
   store.select(ids);
