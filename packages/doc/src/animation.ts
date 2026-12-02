@@ -346,14 +346,19 @@ function readShorthandEntry(entry: string): Partial<Animation> | null {
  * animations, with the styles left once they are taken out. Entries that don't make a valid animation are dropped,
  * and so are the properties: an animation is either a field or nothing.
  */
-export function liftAnimationStyles(styles: Styles): { styles: Styles; animations: Animation[] } {
+export function liftAnimationStyles(styles: Styles, base?: Animation[]): { styles: Styles; animations: Animation[] } {
   const keys = Object.keys(styles).filter(isAnimationStyle);
   if (!keys.length) return { styles, animations: [] };
   const rest: Styles = {};
   for (const [prop, value] of Object.entries(styles)) if (!isAnimationStyle(prop)) rest[prop] = value;
-  const entries: Partial<Animation>[] = (styles.animation ? splitTopLevel(styles.animation, ",") : [])
-    .map(readShorthandEntry)
-    .filter((entry): entry is Partial<Animation> => !!entry);
+  // With no shorthand and no names, longhands tune `base` (the list a layer plays), entry by entry, as CSS reads them
+  // against the animation-name a layer already has.
+  const tuning = !!base && !styles.animation && !styles.animationName;
+  const entries: Partial<Animation>[] = tuning
+    ? copyAnimations(base)
+    : (styles.animation ? splitTopLevel(styles.animation, ",") : [])
+        .map(readShorthandEntry)
+        .filter((entry): entry is Partial<Animation> => !!entry);
   const longhand = (prop: string) =>
     styles[prop] ? splitTopLevel(styles[prop] as string, ",").map((s) => s.trim()) : null;
   const names = longhand("animationName");
@@ -387,12 +392,13 @@ export function liftAnimationStyles(styles: Styles): { styles: Styles; animation
     if (FILLS.has(value)) entry.fillMode = value as AnimationFillMode;
   });
   const animations: Animation[] = [];
-  for (const entry of entries) {
+  for (const [i, entry] of entries.entries()) {
     if (!entry.name || entry.name === "none") continue;
     try {
       animations.push(normalizeAnimation({ ...entry, duration: entry.duration || undefined }));
     } catch {
-      // Not a name a layer can play (a CSS keyword, a bad value): left out.
+      // Not a name a layer can play (a CSS keyword, a bad value): left out, or left as it was when tuning.
+      if (tuning && base?.[i]) animations.push({ ...base[i] });
     }
     if (animations.length >= MAX_ANIMATIONS) break;
   }

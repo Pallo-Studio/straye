@@ -231,6 +231,23 @@ describe("update_styles", () => {
     expect(doc.node(box as string)?.styles.gap).toBeUndefined();
   });
 
+  it("tunes the animations a layer plays with a longhand alone, and reports it where none play", async () => {
+    const { doc, board } = setup();
+    const [box, still] = doc.insertSpecs(
+      [
+        { type: "frame", animation: [{ name: "fadeIn", duration: 500, trigger: "hover" }] },
+        { type: "frame", styles: { width: 10 } },
+      ],
+      { parentId: board },
+    ) as [string, string];
+    const { json } = await run(doc, "update_styles", {
+      updates: [{ nodeIds: [box, still], styles: { animationDuration: "2s" } }],
+    });
+    expect(doc.node(box)?.animation).toEqual([{ name: "fadeIn", duration: 2000, trigger: "hover" }]);
+    expect(doc.node(still)?.animation).toBeUndefined();
+    expect(json?.updates).toEqual([{ nodeId: box }, { nodeId: still, ignoredStyles: ["animationDuration"] }]);
+  });
+
   it("moves an artboard with top and left and reports missing nodes per item", async () => {
     const { doc, board } = setup();
     const { json } = await run(doc, "update_styles", {

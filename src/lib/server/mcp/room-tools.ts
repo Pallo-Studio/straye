@@ -1233,7 +1233,7 @@ const handlers: Record<string, Handler> = {
           errors.push({ nodeId, error: "Only frames take scene3d: put the camera on the frame holding the layers." });
           continue;
         }
-        doc.updateStyles(nodeId, styles);
+        const unplayed = doc.updateStyles(nodeId, styles);
         if (transformPatch) doc.setTransform([nodeId], transformPatch);
         if (scenePatch) doc.setScene3d([nodeId], scenePatch);
         if (shader !== undefined) {
@@ -1254,7 +1254,7 @@ const handlers: Record<string, Handler> = {
         const inert = inertStyles(after.styles, parentDisplay(doc, after), after.type === "text");
         // Inert styles are dropped, the stored ones included; only those the caller just set are reported.
         if (inert.length) doc.updateStyles(nodeId, Object.fromEntries(inert.map((prop) => [prop, null])));
-        const ignored = inert.filter((prop) => prop in styles);
+        const ignored = [...inert.filter((prop) => prop in styles), ...unplayed];
         updates.push({ nodeId, ...(ignored.length ? { ignoredStyles: ignored } : {}) });
         done.push(nodeId);
       }

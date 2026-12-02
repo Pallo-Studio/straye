@@ -1147,12 +1147,14 @@ export class CanvasDoc {
 
   /**
    * The MCP's `update_styles`: sets each property, removing it when the value is null or "". Inside an instance it
-   * overrides the main's value; removing one the main sets stores "" so it stays removed.
+   * overrides the main's value; removing one the main sets stores "" so it stays removed. Returns the properties it
+   * left alone: animation longhands without a name, on a layer that plays no animation.
    */
-  updateStyles(ids: string | string[], input: StyleInput): void {
+  updateStyles(ids: string | string[], input: StyleInput): string[] {
     const list = Array.isArray(ids) ? ids : [ids];
-    // Animation CSS goes into the animation field (animation.ts): the list it reads replaces the layers', and
-    // `animation: none` (or null) takes them off.
+    // Animation CSS goes into the animation field (animation.ts): with a shorthand or names, the list it reads
+    // replaces the layers', and `animation: none` (or null) takes them off. Longhands alone (animationDuration) tune
+    // each entry a layer already plays; on a layer that plays none they mean nothing, and are reported back.
     const animationKeys = Object.keys(input).filter(isAnimationStyle);
     if (animationKeys.length) {
       const rest: StyleInput = {};
@@ -1161,12 +1163,21 @@ export class CanvasDoc {
         if (!isAnimationStyle(prop)) rest[prop] = value;
         else if (value !== null && value !== undefined && value !== "") css[prop] = String(value);
       }
-      const { animations } = liftAnimationStyles(css);
+      const named = "animation" in input || "animationName" in input;
+      const ignored = new Set<string>();
       this.transact(() => {
         if (Object.keys(rest).length) this.updateStyles(list, rest);
-        this.setAnimation(list, animations);
+        if (named) {
+          this.setAnimation(list, liftAnimationStyles(css).animations);
+          return;
+        }
+        for (const id of list) {
+          const playing = this.node(id)?.animation;
+          if (playing?.length) this.setAnimation([id], liftAnimationStyles(css, playing).animations);
+          else for (const key of animationKeys) ignored.add(key);
+        }
       });
-      return;
+      return [...ignored];
     }
     // Transform CSS goes into the fields (transform.ts): a rotate() written as a string sets the turn and keeps a
     // flip, rather than replacing everything the layer's transform says.
@@ -1180,9 +1191,10 @@ export class CanvasDoc {
           if (lifted.scene) this.writeScene(id, lifted.scene);
         }
       });
-      return;
+      return [];
     }
     this.writeStyles(list, input);
+    return [];
   }
 
   /**
