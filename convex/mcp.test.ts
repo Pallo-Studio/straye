@@ -180,7 +180,7 @@ describe("the /mcp HTTP action", () => {
     expect(preflight.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
   });
 
-  it("lists all 60 tools for an editor's key and only the read tools for a viewer's", async () => {
+  it("lists all 61 tools for an editor's key and only the read tools for a viewer's", async () => {
     const t = setup();
     const { users } = await team(t, people);
     const editor = await keyFor(t, users["soren@straye.dev"].as);
@@ -191,15 +191,38 @@ describe("the /mcp HTTP action", () => {
     });
     expect(init.body.result.serverInfo).toMatchObject({ name: "straye" });
     const listed = await mcp(t, editor.secret, { method: "tools/list" });
-    expect(listed.body.result.tools).toHaveLength(60);
+    expect(listed.body.result.tools).toHaveLength(61);
     const read = await mcp(t, viewer.secret, { method: "tools/list" });
     const names = (read.body.result.tools as { name: string; annotations: { readOnlyHint?: boolean } }[]).map(
       (tool) => tool.annotations.readOnlyHint,
     );
-    expect(names.length).toBeLessThan(60);
+    expect(names.length).toBeLessThan(61);
     expect(names.every(Boolean)).toBe(true);
     const refused = await call(t, viewer.secret, "create_file", { name: "Nope" });
     expect(refused).toMatchObject({ isError: true, texts: [expect.stringMatching(/belongs to a viewer/)] });
+  });
+
+  it("offers the Rive and Spline recipe as a prompt, the same text docs/agents/rive-spline.md has", async () => {
+    const t = setup();
+    const { users } = await team(t, people);
+    const editor = await keyFor(t, users["soren@straye.dev"].as);
+    const init = await mcp(t, editor.secret, {
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "1" } },
+    });
+    expect(init.body.result.capabilities).toMatchObject({ tools: {}, prompts: {} });
+    const listed = await mcp(t, editor.secret, { method: "prompts/list" });
+    expect(listed.body.result.prompts).toEqual([
+      { name: "rive-spline", description: expect.stringMatching(/Rive and Spline/) },
+    ]);
+    const got = await mcp(t, editor.secret, { method: "prompts/get", params: { name: "rive-spline" } });
+    const text = got.body.result.messages[0].content.text as string;
+    expect(text).toBe(readFileSync(new URL("../docs/agents/rive-spline.md", import.meta.url), "utf8"));
+    expect(text).toContain("http://127.0.0.1:9791/mcp");
+    expect(text).toContain("https://mcp.spline.design/mcp");
+    expect(text).toContain("Straye never holds Rive or Spline credentials");
+    const guide = await call(t, editor.secret, "get_guide", { topic: "rive-spline" });
+    expect(guide.texts.join("\n")).toContain("place_spline");
   });
 
   it("runs a write tool on the live docs as the agent, credited to its key", async () => {

@@ -183,7 +183,7 @@ Everything people upload and every email goes through Convex.
 
 ## MCP server
 
-`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below), set_transform_3d (3D transforms below), set_keyframes, set_animation and list_animation_presets (Animation below), and place_rive and set_embed_inputs (Rive embeds below): 60 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
+`POST <CONVEX_SITE_URL>/mcp` (http://127.0.0.1:3211/mcp with a local anonymous backend, https://<prod>.convex.site/mcp in production; the Agents page shows `${VITE_CONVEX_SITE_URL}/mcp`) serves the core design tools, plus six component tools (Components below), boolean_nodes, three prototyping tools (Prototyping below), three breakpoint tools (Responsive breakpoints and grid below), search_icons and insert_icon (Icon library below), get_page_seo, set_page_seo, set_semantics and audit_page (SEO, semantic HTML and accessibility below), set_transform_3d (3D transforms below), set_keyframes, set_animation and list_animation_presets (Animation below), place_rive and set_embed_inputs (Rive embeds below), and place_spline (Spline embeds below): 61 in all, over Streamable HTTP, stateless, with the official MCP TypeScript SDK. It is a Convex HTTP action (`convex/http.ts`, `convex/lib/mcpHttp.ts`), with `GET` and `DELETE` (answered 405 by the stateless server) and CORS for browser-based clients (`OPTIONS`). Callers send `Authorization: Bearer <token>`: an OAuth access token from signing in with a Straye account (below), or an access key made on Team settings, Agents. Connect Claude Code with either:
 
 ```sh
 # Sign in with your Straye account (then /mcp, Authenticate, in Claude Code)
@@ -664,4 +664,41 @@ off). `kind` leaves room for other runtimes.
   a .riv of about 3.5 MB at most; larger files go by URL or upload. It puts the file on a layer or a new frame, and, with a renderer, reads the file to size the
   frame, check the names and list the inputs. `set_embed_inputs` sets starting values; `write_html` takes
   `data-rive`; `get_node_info` reports the embed.
+
+## Spline embeds
+
+A frame or rectangle can play a Spline 3D scene behind its content, the same way (`node.embed` is `{ kind: "spline",
+scene, sourceUrl?, name?, variables?, zoom?, posterTime? }`, overridden per instance or breakpoint). The agent recipe
+for building scenes with Spline's own MCP is `docs/agents/rive-spline.md` (also the `rive-spline` MCP prompt and
+`get_guide` topic).
+
+- Insert: pasting a code export URL (`https://prod.spline.design/<id>/scene.splinecode`) on the canvas makes an 800 by
+  600 frame. `uploadsNode.fetchSplineScene` fetches the scene once from the public internet (every redirect and
+  every address dialled checked, `src/lib/server/render/network.ts`), reads 25 MB at most, checks its first bytes
+  and keeps it as `application/x-splinecode` against storage. `sourceUrl` keeps the export, and Refresh from Spline
+  in the Embed section fetches it again. Viewer links (`my.spline.design`), editor and community links are refused
+  with what to copy instead.
+- Runtime: `@splinetool/runtime`, pinned in `package.json`, served from the app's own origin at
+  `/vendor/spline/<version>/` (`scripts/spline-runtime.ts`): its WebGL build as a classic script (`spline.js`, loaded
+  with its SRI hash), the modules and wasm it loads on demand, its textures, and Google's Draco decoder from
+  `three` (a dev dependency). `wasmPath` points the runtime there, so nothing comes from Spline's CDN, unpkg or
+  gstatic. A scene can still reach outside by itself: Google Fonts for its text, and Spline's AI voice
+  (`relayserver.spline.design`), webhooks (`hooks.spline.design`) and API requests (`apis.spline.design`) when it
+  uses those features. Scenes render with WebGL only (one backend per page, as Spline requires), without their HTML
+  frame content.
+- Live cap: each playing scene is a WebGL context, and a page keeps about 16. At most four Spline scenes play at
+  once; others on screen show a poster with a click-to-play button. Playing scenes follow the motion clock.
+- Stills: exports and thumbnails load each scene off screen and hold it at its poster time after it loads (1000 ms
+  unless set). On the server the render page loads `spline.js` by URL from `SITE_URL` with its SRI hash (2.3 MB,
+  too large to send inline with every Cloudflare call), within the same 12 s deadline as Rive; the self-hosted
+  renderer lets scripts load from that path only (`renderCsp`). A scene that misses the deadline is left blank.
+  Video export shows each scene's poster frame throughout: the runtime runs on its own clock.
+- Prototypes: `setEmbedInput` sets a variable (number, boolean or text) or emits an event (`"mouseDown:Cube"`), and
+  `embedEvent` listens for `"mouseDown"` or `"mouseDown:Cube"`.
+- Code: JSX draws `<Spline>` from `@splinetool/react-spline` with `onLoad` applying variables and zoom; HTML draws
+  `<spline-viewer>` with Spline's pinned viewer script and its SRI hash. The viewer has no variables API, so HTML
+  keeps the variables only in `data-spline`, for pasting back.
+- MCP: `place_spline` takes a code export URL or one of the file's kept scenes and, with a renderer, lists the
+  scene's variables and events; `set_embed_inputs` sets Spline variables; `write_html` takes `data-spline` (JSON or
+  the scene's URL).
 
