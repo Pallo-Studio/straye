@@ -81,6 +81,30 @@ export function SplineLayer({ node }: { node: NodeData }) {
   );
 }
 
+/**
+ * The Play button's look, inline: it shows only past the live-scene cap, and utility classes of its own would add to
+ * the stylesheet every page loads.
+ */
+const PLAY_STYLE: CSSProperties = {
+  position: "absolute",
+  top: "50%",
+  left: "50%",
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  height: 32,
+  padding: "0 12px",
+  borderRadius: 9999,
+  border: "none",
+  background: "rgb(0 0 0 / 0.72)",
+  color: "#fff",
+  fontSize: 12,
+  lineHeight: "16px",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  pointerEvents: "auto",
+};
+
 /** The Play button's size on screen at scale 1, about. */
 const BUTTON = { width: 72, height: 32 };
 
@@ -107,8 +131,7 @@ function PlayButton({ onPlay }: { onPlay: () => void }) {
       data-embed-chrome=""
       data-spline-play=""
       title="Four 3D scenes are playing already. Click to play this one instead."
-      className="absolute top-1/2 left-1/2 flex h-8 items-center gap-1.5 rounded-full bg-black/70 px-3 text-xs leading-4 whitespace-nowrap text-white backdrop-blur hover:bg-black/80"
-      style={{ pointerEvents: "auto", transform: `translate(-50%, -50%) scale(${scale})` }}
+      style={{ ...PLAY_STYLE, transform: `translate(-50%, -50%) scale(${scale})` }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
