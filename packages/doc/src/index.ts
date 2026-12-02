@@ -294,7 +294,6 @@ export {
   ownPaint,
   type PathStyle,
   padBox,
-  parseTransform as parseSvgTransform,
   pathSvg,
   refitSvg,
   type SvgPath,

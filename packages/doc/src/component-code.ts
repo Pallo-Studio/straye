@@ -1,4 +1,4 @@
-import { findMain, PATH_SEP, PLACEMENT_PROPS, parseRef, qualifyRef, stripPlacement } from "./components";
+import { applyStyles, findMain, PATH_SEP, PLACEMENT_PROPS, parseRef, qualifyRef, stripPlacement } from "./components";
 import { CanvasDoc } from "./doc";
 import { effectiveStyles, iconElementJsx, shaderElementJsx, styleObject, svgNodeJsx } from "./export";
 import { type IconRef, iconImports, unmodifiedIcon } from "./icon";
@@ -9,6 +9,7 @@ import { SemanticCode } from "./semantics";
 import { type ShaderFill, shaderImports, shaderJsx } from "./shader";
 import { docFromSnapshot } from "./snapshot";
 import { stylesToTailwind, svgNodeTailwindJsx } from "./tailwind";
+import { fieldStyles, mergeScene, mergeTransform, nodeStyles, TRANSFORM_CSS } from "./transform";
 import type { LibraryCopy, NodeData, Override, Styles } from "./types";
 import { type VideoFill, videoJsx } from "./video";
 
@@ -309,7 +310,8 @@ class Generator {
       };
     } else if (field.startsWith("styles.")) {
       const css = field.slice(7);
-      const value = layer.styles[css];
+      // The transform's properties as the main's layer draws them: its fields compiled in.
+      const value = ((TRANSFORM_CSS as readonly string[]).includes(css) ? nodeStyles(layer) : layer.styles)[css];
       prop = {
         name: this.propName(component, `${layer.name} ${css}`),
         key,
@@ -379,8 +381,11 @@ class Generator {
       if (override.swap !== undefined) entries.push(["swap", override.swap]);
       if (override.shader !== undefined) entries.push(["shader", override.shader]);
       if (override.video !== undefined) entries.push(["video", override.video]);
+      // Transform and camera fields go in as the CSS the layer then draws, its main's fields with these over them.
+      const fields = override.transform || override.scene3d ? this.fieldStyles(component, key, override) : {};
       for (const [css, value] of Object.entries(override.styles ?? {}))
-        if (value) entries.push([`styles.${css}`, value]);
+        if (value && !(css in fields)) entries.push([`styles.${css}`, value]);
+      for (const [css, value] of Object.entries(fields)) entries.push([`styles.${css}`, value]);
       for (const [field, value] of Object.entries(override.semantics ?? {}))
         if (value !== undefined && (field === "tag" || SEMANTIC_ATTRS[field]))
           entries.push([`semantics.${field}`, value]);
@@ -391,6 +396,19 @@ class Generator {
       }
     }
     return attrs;
+  }
+
+  /** The CSS an override's transform and camera fields draw on a main's layer (key as in the overrides). */
+  private fieldStyles(component: Component, key: string, override: Override): Styles {
+    const layer = component.doc.node(key);
+    if (!layer) return {};
+    const drawn: NodeData = {
+      ...layer,
+      styles: applyStyles(layer.styles, override.styles),
+      transform: mergeTransform(layer.transform, override.transform),
+      scene3d: mergeScene(layer.scene3d, override.scene3d),
+    };
+    return fieldStyles(override, nodeStyles(drawn));
   }
 
   /**
@@ -635,6 +653,8 @@ class Generator {
         const style: Styles = {};
         for (const [prop, value] of Object.entries(own))
           if (value && prop in styles) style[prop] = styles[prop] as string;
+        // Its own transform and camera fields, which live beside its styles: the CSS they draw over the main's.
+        if (raw) Object.assign(style, fieldStyles(raw, styles));
         if (Object.keys(style).length) attrs.push(`style={${styleObject(style)}}`);
         // A shader the instance set on its root, or took off it.
         if (raw && (raw.shader || raw.instance?.noShader)) {

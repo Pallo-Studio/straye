@@ -335,6 +335,89 @@ describe("transform fields in the doc", () => {
     expect(nodeStyles(doc.requireNode(instance)).transform).toBe("translateZ(8px) rotate(15deg)");
   });
 
+  it("moves legacy transform overrides inside an instance into field overrides", () => {
+    const { doc, pageId, board } = setup();
+    const main = doc.createNode(
+      {
+        type: "frame",
+        name: "Card",
+        component: {},
+        styles: { width: 100, height: 100 },
+        children: [{ type: "rectangle", name: "Face", styles: { width: 50, height: 50 } }],
+      },
+      { parentId: null, pageId },
+    );
+    const [face] = doc.childIds(main) as [string];
+    const turned = doc.createNode(
+      { type: "frame", instance: { componentId: main, overrides: {} } },
+      { parentId: board },
+    );
+    const cleared = doc.createNode(
+      { type: "frame", instance: { componentId: main, overrides: {} } },
+      { parentId: board },
+    );
+    // Written before the fields existed: the main's turn as a string, one instance turning it further, one taking
+    // it off.
+    doc.transact(() => {
+      (doc.ynode(face).get("styles") as import("yjs").Map<string>).set("transform", "rotate(10deg) scaleX(-1)");
+      doc.overridesY(turned).set(`${face}|s.transform`, "rotate(30deg)");
+      doc.overridesY(cleared).set(`${face}|s.transform`, "");
+    });
+    doc.migrateTransforms();
+    expect(doc.requireNode(face).transform).toEqual({ rotate: 10, flipX: true });
+    // Each instance draws what its string said, not the main's fields on top of it.
+    expect(nodeStyles(doc.requireNode(`${turned};${face}`)).transform).toBe("rotate(30deg)");
+    expect(nodeStyles(doc.requireNode(`${cleared};${face}`)).transform).toBeUndefined();
+    expect(doc.overridesY(turned).get(`${face}|s.transform`)).toBeUndefined();
+    expect(doc.overridesY(turned).get(`${face}|t.rotate`)).toBe(30);
+    expect(doc.overridesY(turned).get(`${face}|t.flipX`)).toBe(false);
+    // The main changing still reaches what the string never said.
+    doc.setTransform([face], { depth: 6 });
+    expect(nodeStyles(doc.requireNode(`${turned};${face}`)).transform).toBe("translateZ(6px) rotate(30deg)");
+  });
+
+  it("lifts an instance root's string as its whole transform over its main's", () => {
+    const { doc, pageId, board } = setup();
+    // The main turns and flips, and has CSS the fields can't say.
+    const main = doc.createNode(
+      {
+        type: "frame",
+        name: "Card",
+        component: {},
+        styles: { width: 100, height: 100, transform: "skewX(5deg)" },
+        transform: { rotate: 10, flipX: true },
+      },
+      { parentId: null, pageId },
+    );
+    const turned = doc.createNode(
+      { type: "frame", instance: { componentId: main, overrides: {} } },
+      { parentId: board },
+    );
+    const flat = doc.createNode({ type: "frame", instance: { componentId: main, overrides: {} } }, { parentId: board });
+    doc.transact(() => {
+      (doc.ynode(turned).get("styles") as import("yjs").Map<string>).set("transform", "rotate(30deg)");
+      (doc.ynode(flat).get("styles") as import("yjs").Map<string>).set("transform", "none");
+    });
+    doc.migrateTransforms();
+    // Neither picks up the main's flip, turn or skew.
+    expect(nodeStyles(doc.requireNode(turned)).transform).toBe("rotate(30deg)");
+    expect(nodeStyles(doc.requireNode(flat)).transform).toBeUndefined();
+  });
+
+  it("lets a legacy string written over the fields win, and never draws both", () => {
+    const { doc, board } = setup();
+    const id = doc.createNode(
+      { type: "rectangle", styles: { width: 10, height: 10 }, transform: { rotate: 10 } },
+      { parentId: board },
+    );
+    // A client from before the fields writes the turn as a string.
+    doc.transact(() => (doc.ynode(id).get("styles") as import("yjs").Map<string>).set("transform", "rotate(30deg)"));
+    expect(nodeStyles(doc.requireNode(id)).transform).toBe("rotate(10deg)");
+    doc.setTransform([id], { depth: 4 });
+    expect(doc.requireNode(id).transform).toEqual({ rotate: 30, depth: 4 });
+    expect(doc.requireNode(id).styles.transform).toBeUndefined();
+  });
+
   it("copies the fields with the layer", () => {
     const { doc, board } = setup();
     const id = doc.createNode(

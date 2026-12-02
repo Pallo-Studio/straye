@@ -97,6 +97,21 @@ describe("copy as code with components", () => {
     expect(code.match(root("Icon"))?.[1]).not.toMatch(/left-|top-|absolute/);
   });
 
+  it("passes on an instance's transform fields, its root's and its layers'", () => {
+    const { doc, pageId } = fresh();
+    const { main, icon } = button(doc, pageId);
+    doc.setTransform([main], { rotate: 10 });
+    const board = doc.createArtboard(pageId, { name: "Page" });
+    const inst = createInstance(doc, main, { parentId: board });
+    doc.setTransform([inst], { rotate: 30 });
+    doc.setTransform([`${inst};${icon}`], { rotateY: 45 });
+    const code = componentCode(doc, [board], "inline") as string;
+    expect(code).toContain('transform: "rotate(10deg)", ...style');
+    expect(code).toContain("transform: iconTransform");
+    expect(code).toContain('style={{ transform: "rotate(30deg)" }}');
+    expect(code).toMatch(/<Button [^>]*iconTransform="rotateY\(45deg\)"/);
+  });
+
   it("forwards overrides through nested instances to the nested component", () => {
     const { doc, pageId } = fresh();
     const { main, label } = button(doc, pageId);

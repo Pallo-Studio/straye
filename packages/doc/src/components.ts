@@ -33,7 +33,7 @@ const byIndex = (a: NodeData, b: NodeData) =>
 /** Joins the segments of a virtual id and of an override key. */
 export const PATH_SEP = ";";
 /** Separates a layer's key from the property in the flat Y.Map that stores overrides ("<key>|text"). */
-const FIELD_SEP = "|";
+export const FIELD_SEP = "|";
 const STYLE_FIELD = "s.";
 /** Semantics overrides (semantics.ts) are stored one field per key too: "<key>|h.href". */
 const SEMANTIC_FIELD = "h.";

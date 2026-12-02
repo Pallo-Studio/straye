@@ -10,6 +10,7 @@ import type { NodeData, Styles } from "./types";
 // Anything a transform string says that the fields can't (a skew, a translate, a matrix) stays in `styles.transform`
 // as raw CSS, drawn before the compiled part and shown read only.
 
+// Stored as one object per layer, so two people editing different fields of the same layer at once keep only one edit.
 export type Transform = {
   /** Z, in degrees: the 2D rotation. */
   rotate?: number;
@@ -285,16 +286,61 @@ export function nodeStyles(node: Pick<NodeData, "styles" | "transform" | "scene3
 /** `styles` (a node's own, or the part of them a caller draws) with the node's transform and camera compiled in. */
 export function withTransformCss(node: Pick<NodeData, "styles" | "transform" | "scene3d">, styles: Styles): Styles {
   if (!node.transform && !node.scene3d) return styles;
-  const out: Styles = { ...styles, ...compileTransform(node.transform, node.styles.transform) };
+  const raw = rawTransform(node);
+  const out: Styles = { ...styles };
+  if (raw === undefined) delete out.transform;
+  Object.assign(out, compileTransform(node.transform, raw));
   Object.assign(out, compileScene(node.scene3d));
   if (node.scene3d?.mode === "preserve") for (const prop of PRESERVE_DROPPED) delete out[prop];
   return out;
 }
 
-/** The style map minus what a preserve frame can't have, for callers that compile on their own. */
-export function withoutConflicts(styles: Styles): Styles {
+/**
+ * The raw transform CSS a layer draws before its fields: its `styles.transform`, unless that is a legacy string the
+ * fields can say and fields exist too. Then it was written over the fields by a client that predates them, and drawing
+ * both would turn the layer twice; the next write lifts it into the fields (doc.ts).
+ */
+export function rawTransform(node: Pick<NodeData, "styles" | "transform">): string | undefined {
+  const raw = node.styles.transform;
+  if (!raw || !node.transform) return raw;
+  return hasLiftableStyles({ transform: raw }, false) ? undefined : raw;
+}
+
+/** The CSS property each field compiles to. */
+const FIELD_CSS: Record<TransformKey | SceneKey, string> = {
+  rotate: "transform",
+  rotateX: "transform",
+  rotateY: "transform",
+  depth: "transform",
+  flipX: "transform",
+  flipY: "transform",
+  origin: "transformOrigin",
+  backface: "backfaceVisibility",
+  perspective: "perspective",
+  perspectiveOrigin: "perspectiveOrigin",
+  mode: "transformStyle",
+};
+
+/** Each of those properties at rest: what a layer that sets one writes to undo it. */
+const CSS_AT_REST: Styles = {
+  transform: "none",
+  transformOrigin: "50% 50%",
+  backfaceVisibility: "visible",
+  perspective: "none",
+  perspectiveOrigin: "50% 50%",
+  transformStyle: "flat",
+};
+
+/**
+ * The CSS for the fields an instance sets itself (over its main's), for code that passes them on as style: each
+ * property they touch, at its value in `drawn` (the layer's compiled styles), or at rest when they undo the main's.
+ */
+export function fieldStyles(own: { transform?: object; scene3d?: object }, drawn: Styles): Styles {
   const out: Styles = {};
-  for (const [prop, value] of Object.entries(styles)) if (!PRESERVE_DROPPED.has(prop)) out[prop] = value;
+  for (const field of [...Object.keys(own.transform ?? {}), ...Object.keys(own.scene3d ?? {})]) {
+    const prop = FIELD_CSS[field as TransformKey];
+    if (prop) out[prop] = drawn[prop] ?? (CSS_AT_REST[prop] as string);
+  }
   return out;
 }
 
@@ -460,8 +506,8 @@ export function parseTransform(css: string | undefined): { transform?: Transform
     turns.filter((turn) => turn.kind === kind).reduce((total, turn) => total + turn.value, 0);
   const rz = sum("rz");
   if (rz) fields.rotate = normalizeDegrees(rz);
-  if (sum("rx")) fields.rotateX = normalizeDegrees(sum("rx"));
-  if (sum("ry")) fields.rotateY = normalizeDegrees(sum("ry"));
+  if (sum("rx")) fields.rotateX = round(sum("rx"));
+  if (sum("ry")) fields.rotateY = round(sum("ry"));
   if (sum("tz")) fields.depth = sum("tz");
   if (fx) fields.flipX = true;
   if (fy) fields.flipY = true;
@@ -504,15 +550,14 @@ export function parseOrigin(css: string | undefined): [number, number] | null {
 export function readTransform(node: Pick<NodeData, "styles" | "transform">): Transform {
   if (node.transform) return node.transform;
   if (!node.styles.transform) return {};
-  const parsed = parseTransform(node.styles.transform);
-  return parsed.raw === undefined && parsed.transform ? parsed.transform : (parsed.transform ?? {});
+  return parseTransform(node.styles.transform).transform ?? {};
 }
 
 /** Whether a layer draws through anything beyond a flat turn: a tilt, a depth, or raw CSS. */
 export function needsProjection(node: Pick<NodeData, "styles" | "transform"> | undefined): boolean {
   if (!node) return false;
   if (has3d(node.transform)) return true;
-  const raw = node.styles.transform;
+  const raw = rawTransform(node);
   if (!raw || raw === "none") return false;
   const parsed = parseTransform(raw);
   return parsed.raw !== undefined || has3d(parsed.transform);
