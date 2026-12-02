@@ -660,7 +660,8 @@ off). `kind` leaves room for other runtimes.
   starting inputs, in one `RiveEmbed` component); HTML puts a `<canvas>` in the box and ends with the pinned runtime
   from jsDelivr, with its integrity hash.
 - MCP: `place_rive` takes the file as base64, one of the file's uploads, or an https URL (fetched once from the
-  public internet and stored), puts it on a layer or a new frame, and, with a renderer, reads the file to size the
+  public internet and stored). The call runs in a Node action, whose arguments Convex caps at 5 MiB, so base64 carries
+  a .riv of about 3.5 MB at most; larger files go by URL or upload. It puts the file on a layer or a new frame, and, with a renderer, reads the file to size the
   frame, check the names and list the inputs. `set_embed_inputs` sets starting values; `write_html` takes
   `data-rive`; `get_node_info` reports the embed.
 

@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { RiveContents } from "../../rive-scene";
 import { decodeRiveData, fetchRive, resolveRive, riveBytesProblem } from "./embed-place";
+import { EMBED_TOOL_DEFINITIONS } from "./embed-tool-definitions";
 import { embedPageScript, hasEmbeds, riveRuntimeSource, runtimeInstallScript } from "./embeds";
 import { ToolError } from "./results";
 import { type RoomCall, type RoomOutcome, runRoomTool } from "./room-tools";
+import type { ToolDefinition } from "./tool-definitions";
 
 // Rive embeds over MCP (@straye/doc embed.ts): place_rive (its file stored and read first, embed-place.ts), set_embed_inputs,
 // get_node_info and write_html's data-rive, checked in the doc's data; and the render page's runtime (embeds.ts).
@@ -306,5 +308,17 @@ describe("the render page's Rive runtime", () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("place_rive's description", () => {
+  it("says how large a base64 file the call can carry, and where larger ones go", () => {
+    const tool = EMBED_TOOL_DEFINITIONS.find((entry) => entry.name === "place_rive") as ToolDefinition;
+    const file = (tool.inputSchema.properties as Record<string, { description: string }>).file;
+    // A Node action takes arguments up to 5 MiB (docs.convex.dev/production/state/limits), base64 is 4 bytes per 3.
+    expect(Math.ceil((3.5e6 / 3) * 4)).toBeLessThan(5 * 1024 ** 2);
+    expect(tool.description).toContain("5 MiB");
+    expect(tool.description).toMatch(/larger one at an https url, or upload it in the editor and give it as asset/);
+    expect(file?.description).toMatch(/3\.5 MB at most.*use url or asset/);
   });
 });

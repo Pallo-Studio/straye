@@ -18,12 +18,16 @@ export const EMBED_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "place_rive",
     description:
-      "Put a Rive animation (.riv) on the canvas: a new frame the size of its artboard, or on an existing frame or rectangle (nodeId), where it draws behind the layer's content and plays live.\n- The file: give one of file (the .riv as base64 or a data: URL), asset (one already uploaded to this file: its asset URL or key, as place_rive answers it) or url (an https URL, fetched once and kept with the file). Up to 20 MB, counted against the workspace's storage.\n- artboard and stateMachine name what plays (the file's first by default); animation plays a timeline instead. fit and alignment place the artboard in the layer. inputs gives the state machine's inputs their starting values. posterTime (ms) is the moment screenshots, exports and thumbnails show (1000 by default).\n- Answers with the layer, the embed as stored and, where the deployment can read the file, its artboards, state machines and inputs. Wire the inputs and the file's events to a prototype with set_interactions (setEmbedInput action, embedEvent trigger). Rive's editor has an MCP of its own for building the .riv; export it from there and place it here.",
+      "Put a Rive animation (.riv) on the canvas: a new frame the size of its artboard, or on an existing frame or rectangle (nodeId), where it draws behind the layer's content and plays live.\n- The file: give one of file (the .riv as base64 or a data: URL), asset (one already uploaded to this file: its asset URL or key, as place_rive answers it) or url (an https URL, fetched once and kept with the file). Up to 20 MB, counted against the workspace's storage. A tool call's arguments reach the server as one Convex Node action argument, which takes at most 5 MiB, so base64 in file only works for a .riv of about 3.5 MB or less: put a larger one at an https url, or upload it in the editor and give it as asset.\n- artboard and stateMachine name what plays (the file's first by default); animation plays a timeline instead. fit and alignment place the artboard in the layer. inputs gives the state machine's inputs their starting values. posterTime (ms) is the moment screenshots, exports and thumbnails show (1000 by default).\n- Answers with the layer, the embed as stored and, where the deployment can read the file, its artboards, state machines and inputs. Wire the inputs and the file's events to a prototype with set_interactions (setEmbedInput action, embedEvent trigger). Rive's editor has an MCP of its own for building the .riv; export it from there and place it here.",
     inputSchema: {
       $schema: SCHEMA,
       type: "object",
       properties: {
-        file: { type: "string", description: "The .riv file as base64, or a data: URL." },
+        file: {
+          type: "string",
+          description:
+            "The .riv file as base64, or a data: URL. About 3.5 MB at most (the call's 5 MiB argument limit); use url or asset for larger files.",
+        },
         asset: {
           type: "string",
           description: "A .riv already uploaded to this file: its asset URL or key (assets/<fileId>/<id>.riv).",
