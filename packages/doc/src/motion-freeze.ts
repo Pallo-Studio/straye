@@ -67,9 +67,37 @@ export function bakeAnimations(root: Element): number {
       prop.startsWith("--") ? prop : prop.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`).replace(/^css-/, "");
     values.push([element, [...props].map((prop) => [kebab(prop), computed.getPropertyValue(kebab(prop))])]);
   }
+  // translate, rotate and scale apply before `transform`, about the same origin: folded into it, in that order, so
+  // what reads the transform alone (vector export) sees the whole frame.
+  const fold = (translate: string, rotate: string, scale: string, transform: string) => {
+    const parts: string[] = [];
+    const t = translate.trim().split(/\s+/);
+    if (translate && translate !== "none")
+      parts.push(t.length > 2 ? `translate3d(${t[0]}, ${t[1]}, ${t[2]})` : `translate(${t[0]}, ${t[1] ?? "0px"})`);
+    const r = rotate.trim().split(/\s+/);
+    if (rotate && rotate !== "none") {
+      if (r.length === 1) parts.push(`rotate(${r[0]})`);
+      else if (r.length === 2) parts.push(`rotate${(r[0] as string).toUpperCase()}(${r[1]})`);
+      else parts.push(`rotate3d(${r[0]}, ${r[1]}, ${r[2]}, ${r[3]})`);
+    }
+    const sc = scale.trim().split(/\s+/);
+    if (scale && scale !== "none")
+      parts.push(sc.length > 2 ? `scale3d(${sc[0]}, ${sc[1]}, ${sc[2]})` : `scale(${sc[0]}, ${sc[1] ?? sc[0]})`);
+    if (transform && transform !== "none") parts.push(transform);
+    return parts.join(" ") || "none";
+  };
   for (const [element, entries] of values) {
     for (const [prop, value] of entries) if (value) element.style.setProperty(prop, value);
     element.style.setProperty("animation", "none");
+    const computed = getComputedStyle(element);
+    const folded = fold(
+      computed.getPropertyValue("translate"),
+      computed.getPropertyValue("rotate"),
+      computed.getPropertyValue("scale"),
+      computed.getPropertyValue("transform"),
+    );
+    for (const prop of ["translate", "rotate", "scale"]) element.style.setProperty(prop, "none");
+    element.style.setProperty("transform", folded);
   }
   return values.length;
 }
