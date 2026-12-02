@@ -1,3 +1,5 @@
+import { EASINGS } from "./prototype-model";
+
 // Shared keyframes: named @keyframes bodies a file keeps on its shell (doc.ts keyframesMap), which layers' animations
 // play by name (animation.ts). Keyframe text is one of the few places where text written by a person or an agent goes
 // straight into a <style> element, on the canvas, on the server's render page and in exported code, so this module
@@ -107,8 +109,38 @@ const FUNCTIONS = new Set([
 /** Properties a keyframe may never set: ones that ran script in old browsers, or say what an element is. */
 const DENIED_PROPERTIES = new Set(["behavior", "-moz-binding", "-ms-behavior", "content", "display", "position"]);
 
-/** Keyframe names CSS reads as something else (animation-name: none, inherit and the like). */
-const RESERVED_NAMES = new Set(["none", "initial", "inherit", "unset", "revert", "revert-layer", "default"]);
+/**
+ * Keyframe names CSS reads as something else: animation-name's keywords (none, inherit and the like), the words the
+ * animation shorthand reads as timing, direction, fill or play state, and the prototype easing ids an animation's
+ * easing may name (animation.ts). Checked lowercased.
+ */
+const RESERVED_NAMES = new Set([
+  "none",
+  "initial",
+  "inherit",
+  "unset",
+  "revert",
+  "revert-layer",
+  "default",
+  "linear",
+  "ease",
+  "ease-in",
+  "ease-out",
+  "ease-in-out",
+  "step-start",
+  "step-end",
+  "infinite",
+  "normal",
+  "reverse",
+  "alternate",
+  "alternate-reverse",
+  "forwards",
+  "backwards",
+  "both",
+  "running",
+  "paused",
+  ...Object.keys(EASINGS).map((id) => id.toLowerCase()),
+]);
 
 const RASTER_DATA = /^data:image\/(png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=]+$/i;
 

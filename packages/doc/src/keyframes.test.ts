@@ -133,6 +133,10 @@ describe("sanitizeKeyframes", () => {
     expect(isKeyframesName("2fast")).toBe(false);
     expect(isKeyframesName("a b")).toBe(false);
     expect(isKeyframesName("x}")).toBe(false);
+    // Words the animation shorthand reads as timing, direction, fill or play state, and the easing ids.
+    for (const word of ["linear", "ease-in-out", "step-end", "infinite", "both", "alternate-reverse", "paused"])
+      expect(isKeyframesName(word), word).toBe(false);
+    for (const id of ["easeOut", "easeInOutBack", "EASEIN"]) expect(isKeyframesName(id), id).toBe(false);
     expect(keyframesRule("bad}name", "from { opacity: 0 }")).toBe("");
   });
 
