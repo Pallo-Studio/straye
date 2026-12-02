@@ -134,6 +134,23 @@ describe("set_embed_inputs on Spline variables", () => {
     expect(wrong.text).toMatch(/takes a number or true or false/);
   });
 
+  it("writes nothing when the inputs suit one layer's kind and not another's", async () => {
+    const { doc } = setup();
+    const spline = (await run(doc, "place_spline", { scene: SCENE, variables: { cubeScale: 3 } })).json
+      ?.nodeId as string;
+    const rive = (
+      await run(doc, "place_rive", {
+        asset: "https://convex.test/assets/assets/file1/0123456789abcdef01234567.riv",
+        inputs: { volume: 1 },
+      })
+    ).json?.nodeId as string;
+    const mixed = await run(doc, "set_embed_inputs", { nodeIds: [spline, rive], inputs: { volume: "loud" } });
+    expect(mixed.isError).toBe(true);
+    expect(mixed.text).toMatch(/takes a number or true or false/);
+    expect(splineAt(doc, spline)?.variables).toEqual({ cubeScale: 3 });
+    expect(doc.node(rive)?.embed).toMatchObject({ kind: "rive", inputs: { volume: 1 } });
+  });
+
   it("reports the embed in get_node_info and reads data-spline in write_html", async () => {
     const { doc, board } = setup();
     const id = (await run(doc, "place_spline", { scene: SCENE, variables: { on: true } })).json?.nodeId as string;

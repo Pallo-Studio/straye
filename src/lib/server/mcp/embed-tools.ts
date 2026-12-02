@@ -233,6 +233,16 @@ export const embedTools: Record<string, Handler> = {
     type Values = Record<string, EmbedInputValue | SplineVariableValue>;
     const updates: { nodeId: string; inputs: Values }[] = [];
     const errors: { nodeId: string; error: string }[] = [];
+    // Every kind the layers have is checked before the first write, so a call that fails changes nothing.
+    try {
+      for (const nodeId of ids) {
+        const kind = doc.node(nodeId)?.embed?.kind;
+        if (kind === "spline") spline ??= normalizeSplineVariables(raw);
+        else if (kind) rive ??= normalizeEmbedInputs(raw);
+      }
+    } catch (error) {
+      return fail(error);
+    }
     for (const nodeId of ids) {
       const node = doc.node(nodeId);
       if (!node) {
@@ -244,13 +254,7 @@ export const embedTools: Record<string, Handler> = {
         errors.push({ nodeId, error: `"${node.name}" has no embed. Put one on it with place_rive or place_spline.` });
         continue;
       }
-      let given: Values;
-      try {
-        if (embed.kind === "spline") given = spline ??= normalizeSplineVariables(raw);
-        else given = rive ??= normalizeEmbedInputs(raw);
-      } catch (error) {
-        return fail(error);
-      }
+      const given = (embed.kind === "spline" ? spline : rive) ?? {};
       const current: Values | undefined = embed.kind === "spline" ? embed.variables : embed.inputs;
       const values: Values = call.args.replace ? {} : { ...current };
       for (const name of cleared) delete values[name];
