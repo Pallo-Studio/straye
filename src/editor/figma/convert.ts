@@ -3,14 +3,19 @@ import {
   type ComponentPropertyType,
   type Constraint,
   grid,
+  liftTransformStyles,
   type NodeSpec,
+  normalizeTransform,
   normalizeValue,
   type Override,
   RUN_PROPS,
   type RunStyles,
   richRuns,
+  SCENE_DEFAULTS,
+  type Scene3d,
   type StyleInput,
   type TextRun,
+  TRANSFORM_DEFAULTS,
 } from "@straye/doc";
 import type {
   Color,
@@ -20,7 +25,9 @@ import type {
   GridTrackSizing,
   Guid,
   Matrix,
+  Matrix4,
   NodeChange,
+  NumberValue,
   Paint,
   Path,
 } from "./types";
@@ -195,6 +202,7 @@ class Converter {
     if (node.locked) spec.locked = true;
     const constraints = constraintsOf(node, parent);
     if (constraints) spec.constraints = constraints;
+    apply3d(spec, node);
     return spec;
   }
 
@@ -381,6 +389,10 @@ class Converter {
     if (!!after.hidden !== !!before.hidden) override.hidden = !!after.hidden;
     if (after.svg !== before.svg && after.svg !== undefined) override.svg = after.svg;
     if (changed.name && changed.name !== layer.name) override.name = changed.name;
+    const transform = fieldDiff(before.transform, after.transform, TRANSFORM_DEFAULTS);
+    if (transform) override.transform = transform;
+    const scene3d = fieldDiff(before.scene3d, after.scene3d, SCENE_DEFAULTS);
+    if (scene3d) override.scene3d = scene3d;
     const swapped = guidKey(changed.overriddenSymbolID);
     if (layer.type === "INSTANCE" && swapped && swapped !== guidKey(layer.symbolData?.symbolID)) {
       if (this.mains.has(swapped)) override.swap = figId(changed.overriddenSymbolID);
@@ -994,6 +1006,124 @@ function constraintsOf(node: NodeChange, parent: NodeChange | null) {
   const horizontal = CONSTRAINTS[node.horizontalConstraint ?? "MIN"] ?? "start";
   const vertical = CONSTRAINTS[node.verticalConstraint ?? "MIN"] ?? "start";
   return horizontal === "start" && vertical === "start" ? null : { horizontal, vertical };
+}
+
+// ---- 3D ----
+
+/**
+ * A layer's 3D transform and a frame's camera. Figma's 3D applies in the layer's own space, inside its 2D place: in
+ * CSS, after the turn and flip placement() writes, with any perspective of the layer's own first (it commutes with
+ * a turn about z and a flip). The doc's transform parser (through liftTransformStyles) reads the whole list into
+ * fields when they can say it (a flip moves to the end, mirroring the turns it passes); otherwise the list stays raw
+ * CSS, which draws the same.
+ */
+function apply3d(spec: NodeSpec, node: NodeChange) {
+  const three = node.transform3d;
+  const functions = three ? transform3dCss(three) : null;
+  if (functions) {
+    const styles = spec.styles ?? {};
+    const flat = typeof styles.transform === "string" ? styles.transform : "";
+    const css = [functions.perspective, flat, functions.list].filter(Boolean).join(" ");
+    const lifted = liftTransformStyles({ transform: css }, false);
+    const transform = normalizeTransform(lifted.transform);
+    if (transform) spec.transform = transform;
+    const raw = lifted.styles.transform;
+    if (typeof raw === "string" && raw) styles.transform = raw;
+    else delete styles.transform;
+    spec.styles = styles;
+  }
+  if (three?.backfaceHidden) spec.transform = { ...spec.transform, backface: "hidden" };
+  if (spec.type === "frame" && node.scene3d) {
+    const scene = sceneOf(node.scene3d, node.size?.x ?? 0, node.size?.y ?? 0);
+    if (scene) spec.scene3d = scene;
+  }
+}
+
+const deg = (value: number | undefined) => round(value ?? 0);
+
+/** A Transform3d as CSS: a leading perspective() of its own, and the rest of its functions in order. */
+function transform3dCss(three: NonNullable<NodeChange["transform3d"]>): { perspective: string; list: string } | null {
+  const parts: string[] = [];
+  let perspective = "";
+  if (three.type === "FIXED_ORDER" || (!three.type && three.value?.fixedOrderTransform3d)) {
+    const fixed = three.value?.fixedOrderTransform3d;
+    if (!fixed) return null;
+    if (fixed.perspective && fixed.perspective > 0) perspective = `perspective(${round(fixed.perspective)}px)`;
+    if (fixed.translateZ) parts.push(`translateZ(${round(fixed.translateZ)}px)`);
+    if (fixed.rotateX) parts.push(`rotateX(${deg(fixed.rotateX)}deg)`);
+    if (fixed.rotateY) parts.push(`rotateY(${deg(fixed.rotateY)}deg)`);
+    if (fixed.rotateZ) parts.push(`rotateZ(${deg(fixed.rotateZ)}deg)`);
+  } else if (three.type === "FREEFORM" || three.value?.transformFunctions) {
+    for (const fn of three.value?.transformFunctions ?? []) {
+      const value = fn.value ?? {};
+      switch (fn.type) {
+        case "PERSPECTIVE":
+          // Only a leading perspective is a camera of the layer's own; one later in the list is raw CSS.
+          if ((value.perspective ?? 0) > 0) {
+            const css = `perspective(${round(value.perspective ?? 0)}px)`;
+            if (!parts.length && !perspective) perspective = css;
+            else parts.push(css);
+          }
+          break;
+        case "TRANSLATE_Z":
+          if (value.translateValue) parts.push(`translateZ(${round(value.translateValue)}px)`);
+          break;
+        case "ROTATE_X":
+          if (value.rotateAngle) parts.push(`rotateX(${deg(value.rotateAngle)}deg)`);
+          break;
+        case "ROTATE_Y":
+          if (value.rotateAngle) parts.push(`rotateY(${deg(value.rotateAngle)}deg)`);
+          break;
+        case "ROTATE_Z":
+          if (value.rotateAngle) parts.push(`rotateZ(${deg(value.rotateAngle)}deg)`);
+          break;
+        case "MATRIX_3D":
+          if (value.matrix3d) parts.push(matrix3dCss(value.matrix3d));
+          break;
+      }
+    }
+  } else return null;
+  return perspective || parts.length ? { perspective, list: parts.join(" ") } : null;
+}
+
+/** A 4x4 matrix (m<row><column>) as CSS matrix3d(), which lists it column by column. */
+function matrix3dCss(m: Matrix4): string {
+  const values: number[] = [];
+  for (const column of [0, 1, 2, 3] as const)
+    for (const row of [0, 1, 2, 3] as const) values.push(Math.round((m[`m${row}${column}`] ?? 0) * 1e6) / 1e6);
+  return `matrix3d(${values.join(", ")})`;
+}
+
+/** A frame's Scene3d as its camera: perspective in px, the origin as fractions of the frame, keep nested 3D. */
+function sceneOf(scene: NonNullable<NodeChange["scene3d"]>, width: number, height: number): Scene3d | null {
+  const out: Scene3d = {};
+  if (scene.perspective && scene.perspective > 0) out.perspective = round(scene.perspective);
+  const x = fractionOf(scene.perspectiveOrigin?.x, width);
+  const y = fractionOf(scene.perspectiveOrigin?.y, height);
+  if (x !== null && y !== null && (x !== 0.5 || y !== 0.5)) out.perspectiveOrigin = [x, y];
+  if (scene.preserve3d) out.mode = "preserve";
+  return Object.keys(out).length ? out : null;
+}
+
+/** A Number as a fraction of `size`: percent, pixels, or raw (already a fraction). Null when absent. */
+function fractionOf(value: NumberValue | undefined, size: number): number | null {
+  if (!value || value.value === undefined) return null;
+  const n = value.value;
+  if (value.units === "PERCENT") return round(n / 100);
+  if (value.units === "PIXELS") return size > 0 ? round(n / size) : null;
+  return round(n);
+}
+
+/** The fields that differ between two field sets, a field the second dropped going back to its default. */
+function fieldDiff<T extends object>(before: T | undefined, after: T | undefined, reset: Required<T>): T | undefined {
+  const out: Record<string, unknown> = {};
+  const was = (before ?? {}) as Record<string, unknown>;
+  const now = (after ?? {}) as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (JSON.stringify(was[key]) === JSON.stringify(now[key])) continue;
+    out[key] = key in now ? now[key] : (reset as Record<string, unknown>)[key];
+  }
+  return Object.keys(out).length ? (out as T) : undefined;
 }
 
 /**
