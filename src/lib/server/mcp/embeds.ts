@@ -1,7 +1,10 @@
 import { RIVE_RUNTIME_PATH, RIVE_RUNTIME_VERSION, RIVE_SCRIPT_INTEGRITY } from "@straye/doc";
 import { riveScene, riveStill } from "../../rive-scene";
 import { nameShim, type RenderPage } from "../render/page";
+import { drawPageSplines } from "./spline-embeds";
 
+// Embeds on the render page the renderer screenshots (src/lib/server/render): Rive's here, Spline's in
+// spline-embeds.ts, both under one deadline per page.
 // Rive embeds on the render page the renderer screenshots (src/lib/server/render). The page carries embed layers as
 // canvases with their settings (data-rive, @straye/doc render.ts), but runs no script of its own (RENDER_CSP), so the
 // server puts the runtime in through the DevTools protocol, as it does the shader renderer (shaders.ts):
@@ -79,8 +82,8 @@ async function drawEmbeds(
     };
     __strayeRiveFiles?: Map<string, Promise<RiveFile>>;
     __strayeRivePlaying?: Map<HTMLCanvasElement, Playing>;
-    __strayeRiveDeadline?: Promise<void>;
-    __strayeRiveLate?: Set<string>;
+    __strayeEmbedDeadline?: Promise<void>;
+    __strayeEmbedLate?: Set<string>;
   };
   const layers = Array.from(document.querySelectorAll<HTMLCanvasElement>("canvas[data-embed-layer][data-rive]"));
   const result: EmbedPageResult = { layers: layers.length, drawn: 0, errors: [] };
@@ -94,10 +97,10 @@ async function drawEmbeds(
   // the page has one deadline for all of it, set by its first draw, and whatever missed it is skipped at once by a
   // later draw in the same page (a PDF's, a larger export's) rather than waited on again. Work that had finished
   // (a live page's next video frame) still wins the race after the deadline.
-  page.__strayeRiveDeadline ??= new Promise((resolve) => setTimeout(resolve, 12_000));
-  page.__strayeRiveLate ??= new Set();
-  const deadline = page.__strayeRiveDeadline;
-  const late = page.__strayeRiveLate;
+  page.__strayeEmbedDeadline ??= new Promise((resolve) => setTimeout(resolve, 12_000));
+  page.__strayeEmbedLate ??= new Set();
+  const deadline = page.__strayeEmbedDeadline;
+  const late = page.__strayeEmbedLate;
   const within = <T>(work: () => Promise<T>, key: string, what: string): Promise<T> => {
     const tooLong = () => new Error(`${what} took too long`);
     if (late.has(key)) return Promise.reject(tooLong());
@@ -232,6 +235,29 @@ export async function drawPageEmbeds(
   origin = runtimeOrigin(),
 ): Promise<EmbedPageResult | null> {
   if (!hasEmbeds(html)) return null;
+  const results = [
+    hasRiveEmbeds(html) ? await drawPageRives(page, ratio, toPictures, origin) : null,
+    await drawPageSplines(page, html, toPictures, origin),
+  ].filter((result): result is EmbedPageResult => result !== null);
+  if (!results.length) return null;
+  return {
+    layers: results.some((result) => result.layers < 0) ? -1 : results.reduce((sum, result) => sum + result.layers, 0),
+    drawn: results.reduce((sum, result) => sum + result.drawn, 0),
+    errors: results.flatMap((result) => result.errors),
+  };
+}
+
+/** Whether a render page carries a Rive embed, read from its HTML. */
+function hasRiveEmbeds(html: string): boolean {
+  return html.includes("data-rive=");
+}
+
+async function drawPageRives(
+  page: RenderPage,
+  ratio: number,
+  toPictures: boolean,
+  origin: string,
+): Promise<EmbedPageResult | null> {
   try {
     await installRuntime(page, origin);
     const draw = embedPageScript(origin, ratio, toPictures, null);
@@ -247,9 +273,12 @@ export async function drawPageEmbeds(
   }
 }
 
-/** Puts the runtime in a live page for video export; then embedFrameScript steps the embeds frame by frame. */
+/**
+ * Puts the Rive runtime in a live page for video export; then embedFrameScript steps its embeds frame by frame.
+ * Spline scenes run on their own clock and can't be stepped: they keep the poster frame load drew.
+ */
 export async function installPageEmbeds(page: RenderPage, html: string, origin = runtimeOrigin()): Promise<boolean> {
-  if (!hasEmbeds(html)) return false;
+  if (!hasRiveEmbeds(html)) return false;
   await installRuntime(page, origin);
   return true;
 }

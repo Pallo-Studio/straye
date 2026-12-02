@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { mayLoad, onTrustedHost, RENDER_CSP, RENDER_URL, trustedHosts } from "./network";
+import { mayLoad, onTrustedHost, RENDER_URL, renderCsp, trustedHosts } from "./network";
 import {
   expression,
   type PageScript,
@@ -37,6 +37,7 @@ class ChromiumPage implements RenderPage {
   constructor(
     private readonly page: Page,
     private readonly trusted: Set<string>,
+    private readonly csp: string,
   ) {}
 
   async setViewport(viewport: { width: number; height: number; deviceScaleFactor: number }) {
@@ -44,7 +45,8 @@ class ChromiumPage implements RenderPage {
   }
 
   /**
-   * Serves the page at RENDER_URL from here (an https address, so the page is a secure context) with RENDER_CSP,
+   * Serves the page at RENDER_URL from here (an https address, so the page is a secure context) with RENDER_CSP (and
+   * the runtime script paths the renderer was given, renderCsp),
    * and lets it load only what `mayLoad` allows: the page is agent-written HTML.
    */
   async setContent(html: string) {
@@ -60,7 +62,7 @@ class ChromiumPage implements RenderPage {
           void request.respond({
             status: 200,
             contentType: "text/html; charset=utf-8",
-            headers: { "Content-Security-Policy": RENDER_CSP, "Cache-Control": "no-store" },
+            headers: { "Content-Security-Policy": this.csp, "Cache-Control": "no-store" },
             body: this.html,
           });
           return;
@@ -144,8 +146,13 @@ class ChromiumPage implements RenderPage {
   }
 }
 
-export function chromiumRenderer(url: string, trustedOrigins: string[] = []): Renderer {
-  const trusted = trustedHosts(trustedOrigins);
+/**
+ * `trustedOrigins` are the deployment's own (always loadable, fetched by the server); `scripts` are URL prefixes
+ * among them that render pages may load scripts from (the Spline runtime's path, renderCsp).
+ */
+export function chromiumRenderer(url: string, trustedOrigins: string[] = [], scripts: string[] = []): Renderer {
+  const trusted = trustedHosts([...trustedOrigins, ...scripts]);
+  const csp = renderCsp(scripts);
   let browser: Promise<Browser> | null = null;
   const connect = () => {
     browser ??= debuggerUrl(url).then((browserURL) => puppeteer.connect({ browserURL, defaultViewport: null }));
@@ -167,7 +174,7 @@ export function chromiumRenderer(url: string, trustedOrigins: string[] = []): Re
       // Each render gets its own context, so cookies and storage never leak from one file's page to another's.
       const context = await connected.createBrowserContext();
       const page = await context.newPage();
-      const tab = new ChromiumPage(page, trusted);
+      const tab = new ChromiumPage(page, trusted, csp);
       const close = tab.close.bind(tab);
       tab.close = async () => {
         await close();
