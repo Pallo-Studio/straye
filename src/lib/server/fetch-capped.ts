@@ -10,11 +10,13 @@ export type CappedFetch = {
   maxBytes: number;
   /** Said when the file is larger than maxBytes. */
   tooLarge: string;
+  /** Said when the server answers with an error status; without it, the URL and the status. */
+  refused?: (status: number) => string;
   fail: (message: string) => never;
 };
 
 export async function fetchCapped(url: string, options: CappedFetch): Promise<Uint8Array> {
-  const { mayFetch, fetcher = fetch, maxBytes, tooLarge, fail } = options;
+  const { mayFetch, fetcher = fetch, maxBytes, tooLarge, refused, fail } = options;
   let current = url;
   for (let hop = 0; hop < 4; hop++) {
     if (!/^https:\/\//i.test(current)) fail("url must be an https URL.");
@@ -35,7 +37,7 @@ export async function fetchCapped(url: string, options: CappedFetch): Promise<Ui
     }
     if (!response.ok) {
       await response.body?.cancel();
-      fail(`Fetching ${current} answered ${response.status}.`);
+      fail(refused ? refused(response.status) : `Fetching ${current} answered ${response.status}.`);
     }
     if (Number(response.headers.get("content-length") ?? 0) > maxBytes) {
       await response.body?.cancel();

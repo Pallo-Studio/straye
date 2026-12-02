@@ -208,7 +208,11 @@ async function readSpecs(store: EditorStore, content: ClipboardContent): Promise
       store.notify?.(problem);
       return [];
     }
-    return [await splineSpec(store, link.url)];
+    // Fetching and keeping the scene takes a few seconds: say it is under way, so the paste doesn't look lost.
+    store.notify?.("Fetching the Spline scene");
+    const spec = await splineSpec(store, link.url);
+    store.notify?.("Added the Spline scene");
+    return [spec];
   }
   const images = content.files.filter((file) => file.type.startsWith("image/"));
   if (images.length) {

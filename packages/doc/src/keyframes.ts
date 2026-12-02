@@ -234,7 +234,8 @@ function valueProblem(value: string): string | null {
   if (urls.length !== (unquoted.match(/url\s*\(/gi) ?? []).length) return "a url() in it can't be read";
   for (const match of urls) {
     const url = (match[1] ?? match[2] ?? match[3] ?? "").trim();
-    if (!keyframeAssetAllowed(url)) return `url(${url}) doesn't point at one of this file's assets`;
+    if (!keyframeAssetAllowed(url))
+      return `url(${url}) doesn't point at one of this file's assets: add the image to the file, then use its URL`;
   }
   return null;
 }

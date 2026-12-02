@@ -317,7 +317,11 @@ export const fetchSplineScene = publicFunction(
         mayFetch: (url) => mayLoad(url, new Set()),
         fetcher: publicFetch,
         maxBytes: MAX_SPLINE_BYTES,
-        tooLarge: "Spline scenes can be up to 25 MB.",
+        tooLarge: "Spline scenes can be up to 25 MB. Make its textures smaller in Spline, then export it again.",
+        refused: (status) =>
+          status === 403 || status === 404
+            ? "Spline has no published scene at that link. In Spline, choose Export, then Code, select Update, and copy the URL again."
+            : `Spline didn't send the scene (error ${status}). Try pasting it again in a minute.`,
         fail: (message) => refuse(message),
       });
       const url = await storeBytes(ctx, access.fileId, access.userId, bytes, SPLINE_TYPE);

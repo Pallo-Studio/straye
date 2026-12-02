@@ -24,7 +24,12 @@ export type UploadedRive = {
 
 /** Checks a .riv, uploads it for the file and reads its first artboard. */
 export async function uploadRive(store: EditorStore, file: File): Promise<UploadedRive> {
-  if (file.size > MAX_RIVE_BYTES) throw new Error("Rive files can be up to 20 MB.");
+  if (file.size > MAX_RIVE_BYTES) {
+    const size = Math.ceil(file.size / (1024 * 1024));
+    throw new Error(
+      `Rive files can be up to 20 MB, and ${file.name} is ${size} MB. Make its images smaller in Rive, then export it again.`,
+    );
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const problem = riveFileProblem(bytes.subarray(0, 16));
   if (problem) throw new Error(problem);
@@ -53,6 +58,8 @@ export async function uploadRive(store: EditorStore, file: File): Promise<Upload
 
 /** Uploads a .riv and places it as a frame the size of its artboard, where it was dropped or in the middle of view. */
 export async function placeRive(store: EditorStore, file: File, at?: { clientX: number; clientY: number }) {
+  // Uploading and reading the file takes a second or two: say it is under way, so the drop doesn't look lost.
+  store.notify?.(`Adding ${file.name}`);
   const placed = await uploadRive(store, file);
   const embed = normalizeEmbed({
     kind: "rive",
@@ -65,4 +72,5 @@ export async function placeRive(store: EditorStore, file: File, at?: { clientX: 
   });
   const name = file.name.replace(/\.riv$/i, "").slice(0, 50) || "Rive";
   insertSpecs(store, [{ type: "frame", name, styles: { width: placed.width, height: placed.height }, embed }], at);
+  store.notify?.(`Added ${file.name}`);
 }
