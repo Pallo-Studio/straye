@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { MARKS, markPaintOnce } from "~/lib/perf";
 import { CommentsLayer } from "../comments/layer";
+import { useMotionPlaying } from "../motion/clock";
 import { openCanvasMenu } from "../panels/layer-menu";
 import { useEditor, useTokens, useView } from "../store";
 import { WidthPreview } from "./breakpoint-preview";
@@ -25,6 +26,7 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
   const tool = useView((view) => view.tool);
   const panning = useView((view) => view.panning);
   const preview = useView((view) => view.preview);
+  const playing = useMotionPlaying();
   const pixelGrid = useView((view) => view.settings.pixelGrid);
   const background = useView(() => store.pages().find((page) => page.id === store.view.pageId)?.background ?? "");
   const tokens = useTokens();
@@ -183,6 +185,8 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
         style={worldStyle}
         data-world
         data-theme-preview={preview}
+        // Motion paused (the zoom menu's Play motion, reduced motion, a hidden tab): every animation holds its frame.
+        data-motion-paused={playing ? undefined : ""}
       >
         {pageId && <PageNodes pageId={pageId} />}
         <WidthPreview />

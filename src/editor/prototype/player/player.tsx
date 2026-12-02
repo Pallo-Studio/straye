@@ -30,7 +30,9 @@ import { CommentsLayer, type Thread } from "../../comments/layer";
 import { ThreadPopover } from "../../comments/thread";
 import { ensureFonts, primaryFamily } from "../../fonts";
 import { CheckIcon, ChevronDown, LinkIcon, MoonIcon, SunIcon } from "../../icons";
-import { ShaderClock } from "../../shaders/layer";
+import { useMotionPlaying } from "../../motion/clock";
+import { MotionClock } from "../../motion/motion-clock";
+import { MotionPrototype } from "../../motion/triggers";
 import { EditorContext, type EditorStore, useEditor, useTokens, useView } from "../../store";
 import { TeamFonts } from "../../team-fonts";
 import { VideoSound } from "../../video-fill/layer";
@@ -122,7 +124,10 @@ export function Player({
         />
         {/* Present mode is the site: clips play with the sound their fills ask for. */}
         <VideoSound.Provider value>
-          <Stage key={view.generation} engine={engine} view={view} onClose={onClose} />
+          {/* And animations with the prototype trigger play here, as the screen shows. */}
+          <MotionPrototype.Provider value>
+            <Stage key={view.generation} engine={engine} view={view} onClose={onClose} />
+          </MotionPrototype.Provider>
         </VideoSound.Provider>
       </div>
     </EditorContext.Provider>
@@ -282,6 +287,8 @@ const BEZEL = { phone: 12, tablet: 18, desktop: 0, none: 0 } as const;
 
 function Stage({ engine, view, onClose }: { engine: PlayerEngine; view: PlayerView; onClose?: () => void }) {
   const store = engine.store;
+  // Motion paused (the zoom menu's Play motion, reduced motion, a hidden tab) holds every animation (motion/clock.ts).
+  const playing = useMotionPlaying();
   // Only team members comment; for a visitor C does nothing.
   const member = useCollab().member;
   useView((v) => v.layoutTick);
@@ -428,8 +435,9 @@ function Stage({ engine, view, onClose }: { engine: PlayerEngine; view: PlayerVi
       data-player-stage
       className={cn("relative min-h-0 flex-1", view.scale === "actual" ? "overflow-auto" : "overflow-hidden")}
       style={{ background: backdrop }}
+      data-motion-paused={playing ? undefined : ""}
     >
-      <ShaderClock />
+      <MotionClock />
       <div className="flex min-h-full min-w-full items-center justify-center" style={{ padding }}>
         <DeviceFrame kind={deviceKind} bezel={bezel}>
           <div
