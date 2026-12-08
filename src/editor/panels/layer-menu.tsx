@@ -244,9 +244,7 @@ export function LayerContextMenu() {
                         <Item shortcut="Ctrl Shift V" onClick={() => run(() => pasteFromClipboard(store, "over"))}>
                           Paste on top
                         </Item>
-                        <Item shortcut="Ctrl Shift R" onClick={() => run(() => pasteFromClipboard(store, "replace"))}>
-                          Paste to replace
-                        </Item>
+                        <Item onClick={() => run(() => pasteFromClipboard(store, "replace"))}>Paste to replace</Item>
                         <Item shortcut="Ctrl D" onClick={() => run(() => duplicateSelection(store))}>
                           Duplicate
                         </Item>
@@ -432,7 +430,6 @@ export function LayerContextMenu() {
                     </Item>
                     {first && (
                       <Item
-                        shortcut="Ctrl R"
                         onClick={() =>
                           run(() =>
                             store.set({

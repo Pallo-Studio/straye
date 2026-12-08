@@ -238,7 +238,7 @@ function TopBar() {
       <CommentsButton />
       <ZoomMenu />
       {collab.guest ? null : collab.member ? (
-        <Tooltip label="Share" shortcut="Ctrl L copies the link">
+        <Tooltip label="Share">
           <button type="button" onClick={() => collab.set({ sharing: true })} className={shareClass}>
             Share
           </button>

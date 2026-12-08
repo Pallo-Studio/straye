@@ -5,15 +5,14 @@ import { useCallback, useEffect } from "react";
 import { GuestSharing } from "~/components/guests/guest-sharing";
 import { errorMessage } from "~/lib/format";
 import { useQuery } from "~/lib/live";
-import { hasMod } from "~/lib/platform";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useCollab, useCollabView } from "../collab";
 import { CloseIcon, LinkIcon } from "../icons";
 import { SharePrototypeRow } from "../prototype/share";
 
-// The share dialog (03 Editor, 6AG-0): who can open the file by its link, and the link itself. Ctrl L copies the
-// link from anywhere in the editor.
+// The share dialog (03 Editor, 6AG-0): who can open the file by its link, and the link itself. Ctrl L is left to the
+// browser's address bar (shortcuts.ts isBrowserKey); the link is copied from here.
 
 const OPTIONS = [
   { value: "team", label: "Only team members can access" },
@@ -55,18 +54,6 @@ export function ShareDialog() {
   useEffect(() => {
     if (open && sharing && !sharing.slug) void link({ fileId }).catch(() => {});
   }, [open, sharing, link, fileId]);
-
-  // Ctrl L, anywhere in the editor.
-  useEffect(() => {
-    if (!collab.member) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (!hasMod(event) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "l") return;
-      event.preventDefault();
-      void copy();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [collab, copy]);
 
   const access = sharing?.access ?? "team";
   const shown = sharing?.slug ? shareUrl(sharing.slug).replace(/^https?:\/\//, "") : "Making the link…";
