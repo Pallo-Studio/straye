@@ -5,6 +5,7 @@ import { useMotionPlaying } from "../motion/clock";
 import { openCanvasMenu } from "../panels/layer-menu";
 import { useEditor, useTokens, useView } from "../store";
 import { WidthPreview } from "./breakpoint-preview";
+import { holdHistorySwipe } from "./history-swipe";
 import { type Handle, type Interactions, nodeAtPoint } from "./interactions";
 import { LinkPopover } from "./link-popover";
 import { PageNodes } from "./node-view";
@@ -35,8 +36,11 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     const element = ref.current;
     if (!element) return;
     store.viewport = element;
+    // Not passive: every wheel here pans or zooms and is default-prevented, so a sideways trackpad swipe on the canvas
+    // never reaches the browser's history swipe. The page's overscroll is held too, for swipes beside the canvas.
     const onWheel = (event: WheelEvent) => interactions.wheel(event);
     element.addEventListener("wheel", onWheel, { passive: false });
+    const releaseHistorySwipe = holdHistorySwipe();
     // Web fonts finishing their load change text sizes without a doc change.
     const onFonts = () => store.set((view) => ({ layoutTick: view.layoutTick + 1 }));
     document.fonts?.addEventListener?.("loadingdone", onFonts);
@@ -81,6 +85,7 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
       cancelAnimationFrame(imageFrame);
       element.removeEventListener("load", onImage, true);
       element.removeEventListener("wheel", onWheel);
+      releaseHistorySwipe();
       document.fonts?.removeEventListener?.("loadingdone", onFonts);
       resize.disconnect();
       interactions.stopFrames();
@@ -160,7 +165,7 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
       data-canvas
       role="application"
       aria-label="Canvas"
-      className="relative min-w-0 flex-1 touch-none overflow-hidden bg-canvas outline-none select-none data-[grabbing]:!cursor-grabbing"
+      className="relative min-w-0 flex-1 touch-none overflow-hidden overscroll-none bg-canvas outline-none select-none data-[grabbing]:!cursor-grabbing"
       style={{ cursor, background: background || undefined }}
       onPointerDown={(event) => interactions.down(event)}
       onPointerMove={(event) => interactions.queueMove(event)}
