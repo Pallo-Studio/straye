@@ -26,7 +26,8 @@ export function pageWork(
   }
   return new Map(
     Array.from(pages, ([page, agents]) => {
-      const names = Array.from(agents.values()).sort((a, b) => a.localeCompare(b));
+      // Several sessions of one agent are one name here: the canvas tags number them (canvas/working-tags.ts).
+      const names = [...new Set(agents.values())].sort((a, b) => a.localeCompare(b));
       return [page, `${names.join(", ")} ${names.length === 1 ? "is" : "are"} working on this page`];
     }),
   );

@@ -1,15 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PresenceState } from "~/lib/sync/presence-wire";
+import { WorkingRobot } from "../panels/page-working-indicator";
 import { type Peer, usePresence, usePresenceValue } from "../presence";
 import { type Rect, useEditor, useView } from "../store";
 import { type Point, projected, projectedQuad } from "./geometry";
+import {
+  EDGE,
+  layoutWorkingTags,
+  TAG_HEIGHT,
+  titleBox,
+  type WorkingFrame,
+  type WorkingTag as WorkingTagLayout,
+} from "./working-tags";
 
 // Everyone else on the canvas, in screen space like the rest of the overlay: their selections outlined in their
-// colour, agents' working frames with "is working" tags, and live cursors with name labels. Also reports this
-// person's pointer to the others.
+// colour, agents' working frames with "is working" tags (one per agent per cluster of frames, working-tags.ts), and
+// live cursors with name labels. Also reports this person's pointer to the others.
 
 /** points: a layer drawn in 3D, outlined through its projected corners (geometry.ts). */
-type Outline = { key: string; rect: Rect; color: string; label?: string; points?: Point[] };
+type Outline = { key: string; rect: Rect; color: string; points?: Point[] };
 
 const EMPTY_PEERS: Peer[] = [];
 
@@ -23,6 +32,10 @@ export function PeersLayer() {
   const showCursors = useView((view) => view.settings.cursors);
   const ref = useRef<HTMLDivElement | null>(null);
   const [outlines, setOutlines] = useState<Outline[]>([]);
+  /** The frames agents are working on, in world coordinates, for their tags. */
+  const [working, setWorking] = useState<WorkingFrame[]>([]);
+  /** Top-level frames and their names, whose titles (overlay.tsx) the tags keep clear of. */
+  const [titled, setTitled] = useState<{ rect: Rect; name: string }[]>([]);
 
   // This person's pointer, in world coordinates, for everyone else.
   useEffect(() => {
@@ -41,6 +54,7 @@ export function PeersLayer() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measures when the layout or camera moves.
   useLayoutEffect(() => {
     const next: Outline[] = [];
+    const frames: WorkingFrame[] = [];
     for (const peer of peers) {
       const { state } = peer;
       // Agents work across pages: the page their presence names is the one they touched last (in a paged file), and
@@ -51,14 +65,9 @@ export function PeersLayer() {
       const points = (id: string) => (projected(store, id) ? projectedQuad(store, id)?.points : undefined);
       for (const id of working) {
         const rect = store.rect(id);
-        if (rect)
-          next.push({
-            key: `${peer.clientId}w${id}`,
-            rect,
-            color,
-            label: `${state.user.name} is working`,
-            points: points(id),
-          });
+        if (!rect) continue;
+        next.push({ key: `${peer.clientId}w${id}`, rect, color, points: points(id) });
+        frames.push({ clientId: peer.clientId, rect });
       }
       for (const id of state.selection ?? []) {
         if (working.has(id)) continue;
@@ -67,6 +76,16 @@ export function PeersLayer() {
       }
     }
     setOutlines((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
+    setWorking((previous) => (JSON.stringify(previous) === JSON.stringify(frames) ? previous : frames));
+    // As overlay.tsx labels them: visible frames at the top of the page. Only read while there are tags to place.
+    const titles = frames.length
+      ? store.childIds(null).flatMap((id) => {
+          const node = store.node(id);
+          const rect = node?.type === "frame" && !node.hidden ? store.rect(id) : null;
+          return node && rect ? [{ rect, name: node.name }] : [];
+        })
+      : [];
+    setTitled((previous) => (JSON.stringify(previous) === JSON.stringify(titles) ? previous : titles));
   }, [peers, pageId, tick, store]);
 
   const toScreen = (rect: Rect): Rect => ({
@@ -75,6 +94,12 @@ export function PeersLayer() {
     width: rect.width * camera.zoom,
     height: rect.height * camera.zoom,
   });
+
+  const tags = layoutWorkingTags(
+    working.map((frame) => ({ clientId: frame.clientId, rect: toScreen(frame.rect) })),
+    peers,
+    titled.map((frame) => titleBox(toScreen(frame.rect), frame.name)),
+  );
 
   // A previewed version isn't where anyone else is.
   if (presence && presence.store !== store) return <div ref={ref} hidden />;
@@ -111,10 +136,12 @@ export function PeersLayer() {
                 />
               </svg>
             )}
-            {outline.label && <WorkingTag label={outline.label} color={outline.color} />}
           </div>
         );
       })}
+      {tags.map((tag) => (
+        <WorkingTag key={tag.key} tag={tag} />
+      ))}
       {showCursors &&
         peers.map((peer) =>
           peer.state.page === pageId && peer.state.cursor ? (
@@ -130,14 +157,22 @@ export function PeersLayer() {
   );
 }
 
-/** Board 5KS-0: a tag on the top right of the frame an agent is working on. */
-function WorkingTag({ label, color }: { label: string; color: string }) {
+/**
+ * Board 5KS-0: a tag on the top right of the frames agents are working on, with the working robot. Its right edge
+ * sits on the frames' and its size is fixed in screen pixels, so it reads the same at any zoom. Pinned: frames running off the left of the
+ * canvas, so the tag starts at the canvas's edge instead.
+ */
+function WorkingTag({ tag }: { tag: WorkingTagLayout }) {
+  const { label, color, top } = tag;
   return (
     <div
-      className="absolute -top-6 -right-px flex items-center gap-[5px] rounded-[5px] px-[7px] py-[3px] whitespace-nowrap"
-      style={{ background: color }}
+      className={`absolute flex items-center gap-[5px] rounded-[5px] px-[7px] py-[3px] whitespace-nowrap shadow-[0_1px_2px_rgb(0_0_0/0.18)] ${tag.pinned ? "" : "-translate-x-full"}`}
+      style={{ background: color, left: tag.pinned ? EDGE : tag.right + 0.75, top, height: TAG_HEIGHT }}
+      data-working-tag={label}
     >
-      <span className="size-1.5 shrink-0 animate-spin rounded-full border-[1.5px] border-white/90 border-t-transparent" />
+      <span className="flex shrink-0 text-white">
+        <WorkingRobot size={13} stroke={2.2} />
+      </span>
       <span className="text-[11px] leading-[14px] font-semibold text-white">{label}</span>
     </div>
   );

@@ -4,10 +4,30 @@ import type { PresenceUser } from "~/lib/sync/presence-wire";
 import { type Participant, usePresence, usePresenceValue } from "../presence";
 
 // Who is in the file (board 5F4-0, the top bar's presence group): your own avatar, then everyone else, people
-// before agents, overlapping by 6 px. Click someone to follow their page and viewport; click again, pan, zoom or
-// press Esc to stop.
+// before agents, overlapping by 6 px. Agents sharing a name (several sessions of one agent) are one avatar with a
+// count. Click someone to follow their page and viewport; click again, pan, zoom or press Esc to stop.
 
 const EMPTY: Participant[] = [];
+
+/** One avatar: a person, or every agent of one name, the first of them followed on click. */
+type Face = { participant: Participant; clientIds: number[] };
+
+export function facesOf(participants: readonly Participant[]): Face[] {
+  const faces: Face[] = [];
+  const agents = new Map<string, Face>();
+  for (const participant of participants) {
+    const name = participant.user.kind === "agent" ? participant.user.name : null;
+    const same = name === null ? undefined : agents.get(name);
+    if (same) {
+      same.clientIds.push(participant.clientId);
+      continue;
+    }
+    const face = { participant, clientIds: [participant.clientId] };
+    faces.push(face);
+    if (name !== null) agents.set(name, face);
+  }
+  return faces;
+}
 
 export function PresenceAvatars({
   me,
@@ -20,18 +40,22 @@ export function PresenceAvatars({
   const presence = usePresence();
   const participants = usePresenceValue((value) => value.participants, EMPTY);
   const following = usePresenceValue((value) => value.following, null);
-  const shown = participants.slice(0, max);
-  const extra = participants.length - shown.length;
+  const faces = facesOf(participants);
+  const shown = faces.slice(0, max);
+  const extra = faces.slice(max).reduce((sum, face) => sum + face.clientIds.length, 0);
 
   return (
     <div className="flex min-w-0 items-center" role="group" aria-label="Active in file">
       <Avatar name={me.name} src={me.avatarUrl} size={24} ring />
-      {shown.map((participant) => {
-        const active = following === participant.clientId;
+      {shown.map(({ participant, clientIds }) => {
+        const active = following !== null && clientIds.includes(following);
+        const sessions = clientIds.length;
         const label = active
           ? `Following ${participant.user.name}. Press Esc to stop.`
           : participant.user.kind === "agent"
-            ? `${participant.user.name}, an agent. Click to follow.`
+            ? sessions > 1
+              ? `${participant.user.name}, ${sessions} agent sessions. Click to follow one.`
+              : `${participant.user.name}, an agent. Click to follow.`
             : participant.user.guest
               ? `${participant.user.name}, a guest. Click to follow.`
               : `${participant.user.name}. Click to follow.`;
@@ -42,12 +66,21 @@ export function PresenceAvatars({
               aria-label={label}
               aria-pressed={active}
               onClick={() => presence?.follow(active ? null : participant.clientId)}
-              className="-ml-1.5 shrink-0 rounded-full"
+              className="relative -ml-1.5 shrink-0 rounded-full"
               style={
                 active ? { boxShadow: `0 0 0 2px var(--color-card), 0 0 0 3.5px ${participant.user.color}` } : undefined
               }
             >
               <PersonAvatar user={participant.user} size={24} />
+              {sessions > 1 && (
+                <span
+                  className="absolute -right-1 -bottom-1 grid h-3.5 min-w-3.5 place-items-center rounded-full px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums shadow-[0_0_0_1.5px_var(--color-card)]"
+                  style={{ background: participant.user.color }}
+                  aria-hidden
+                >
+                  {sessions}
+                </span>
+              )}
             </button>
           </Tooltip>
         );
