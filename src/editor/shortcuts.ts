@@ -1,6 +1,6 @@
 import type { BooleanOp } from "@straye/doc";
 import { useEffect } from "react";
-import { hasMod, isTyping } from "~/lib/platform";
+import { hasMod, isMac, isTyping } from "~/lib/platform";
 import {
   deleteSelection,
   duplicateSelection,
@@ -111,7 +111,6 @@ export const HOTKEYS: HotkeyGroup[] = [
     keys: [
       ["Show or hide", "Ctrl Shift H"],
       ["Lock or unlock", "Ctrl Shift L"],
-      ["Rename", "Ctrl R"],
       ["Layers tab, Theme tab, Assets tab, SEO tab", "Alt 1, Alt 2, Alt 3, Alt 4"],
       ["Collapse all layers", "Alt L"],
       ["Unlock all", "Ctrl Alt Shift L"],
@@ -137,7 +136,6 @@ export const HOTKEYS: HotkeyGroup[] = [
       ["Redo", "Ctrl Shift Z"],
       ["Copy, cut, paste", "Ctrl C, X, V"],
       ["Paste on top", "Ctrl Shift V"],
-      ["Paste to replace", "Ctrl Shift R"],
       ["Copy as PNG", "Ctrl Shift C"],
       ["Copy as Tailwind", "Alt T"],
       ["Copy as React CSS", "Alt R"],
@@ -239,6 +237,21 @@ function isControl(target: EventTarget | null, modality: ReturnType<typeof track
   return modality.byKeyboard(target);
 }
 
+/**
+ * Keys the editor never takes from the browser: reload and hard reload (Ctrl R, Ctrl Shift R), the address bar
+ * (Ctrl L), new and close tab (Ctrl T, Ctrl W), and devtools (F12, Ctrl Shift I, or Cmd Alt I on a Mac). With Alt or
+ * Shift added, L, T and R are still the editor's (lock, text alignment, resize to fit); Ctrl Alt J, Ctrl Alt C and
+ * Ctrl Shift C stay Justify, Copy styles and Copy as PNG, so devtools opens with F12 or Cmd Alt I instead.
+ */
+export function isBrowserKey(event: KeyboardEvent): boolean {
+  if (event.key === "F12") return true;
+  if (!hasMod(event)) return false;
+  if (event.code === "KeyI") return isMac() ? event.altKey && !event.shiftKey : event.shiftKey && !event.altKey;
+  if (event.altKey) return false;
+  if (event.code === "KeyR") return true;
+  return !event.shiftKey && (event.code === "KeyL" || event.code === "KeyT" || event.code === "KeyW");
+}
+
 export function useShortcuts(store: EditorStore, interactions: Interactions, collab?: Collab) {
   useEffect(() => {
     let zoomReturn: Tool | null = null;
@@ -250,6 +263,8 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
       // The pen and path edit mode take Enter, Escape, Delete and arrows while they are in use.
       if (interactions.paths.key(event)) return;
       if (prototypeKey(store, event)) return;
+      // Reload, the address bar, tabs and devtools are the browser's, whatever the editor is doing.
+      if (isBrowserKey(event)) return;
       const mod = hasMod(event);
       const key = event.key;
       // A button, checkbox or radio in a panel or popup that has focus takes Tab and Enter as the browser means
@@ -387,8 +402,6 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
           }, 250);
           return;
         }
-        // Ctrl Shift R: paste to replace (and not the browser's hard reload).
-        if (lower === "r" && event.shiftKey) return run(() => void pasteFromClipboard(store, "replace"));
         if (lower === "d" && !event.shiftKey) return run(() => duplicateSelection(store));
         // Ctrl E: flatten (Figma's key); Ctrl Shift O: outline text and strokes (Figma's outline stroke).
         if (lower === "e" && !event.shiftKey) return run(() => void flattenSelection(store));
@@ -399,12 +412,6 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
         if (lower === "g") return handled();
         if (lower === "h" && event.shiftKey) return run(() => toggleHidden(store));
         if (lower === "l" && event.shiftKey) return run(() => toggleLocked(store));
-        if (lower === "r" && !event.shiftKey) {
-          handled();
-          const [first] = store.view.selection;
-          if (first) store.set({ renaming: first, leftTab: "design" });
-          return;
-        }
         if (key === "]") return run(() => reorder(store, "forward"));
         if (key === "[") return run(() => reorder(store, "backward"));
         if (key === "Backspace" && store.view.selection.length) return run(() => unwrapFrame(store));

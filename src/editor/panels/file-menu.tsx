@@ -114,11 +114,7 @@ export function FileMenu({ children, onRename }: { children: ReactNode; onRename
         </span>
       </MenuTrigger>
       <MenuPopup align="start" side="bottom">
-        {collab.teamMember && (
-          <MenuItem onClick={() => collab.set({ sharing: true })} shortcut="Ctrl L">
-            Share…
-          </MenuItem>
-        )}
+        {collab.teamMember && <MenuItem onClick={() => collab.set({ sharing: true })}>Share…</MenuItem>}
         {!readOnly && onRename && <MenuItem onClick={onRename}>Rename file…</MenuItem>}
         {!readOnly && <MenuItem onClick={() => void duplicate()}>Duplicate file</MenuItem>}
         <MenuSeparator />

@@ -125,7 +125,7 @@ export async function pasteFrom(store: EditorStore, data: DataTransfer, mode: Pa
 }
 
 /**
- * Reads the system clipboard without a paste event (Ctrl Shift R has none), falling back to this tab's last copy
+ * Reads the system clipboard without a paste event (the menu's Paste to replace has none), falling back to this tab's last copy
  * when the browser won't hand it over.
  */
 export async function readClipboard(): Promise<ClipboardContent | null> {
