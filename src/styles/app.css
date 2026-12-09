@@ -156,6 +156,16 @@
   }
 }
 
+/* Reduce agent animations (the zoom menu, editor.tsx AgentMotion): agents' work shows, but nothing about it moves. */
+:root[data-calm-agents] .working-outline {
+  animation: none;
+  transition: none;
+}
+:root[data-calm-agents] .page-working-robot-head,
+:root[data-calm-agents] .page-working-robot-eyes {
+  animation: none;
+}
+
 @keyframes working-outline-in {
   from {
     opacity: 0;

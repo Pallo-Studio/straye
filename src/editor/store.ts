@@ -66,6 +66,12 @@ export type Settings = {
   playMotion: boolean;
   /** Motion plays even when the system asks for reduced motion (offered in the zoom menu only then). */
   motionDespiteReducedMotion: boolean;
+  /**
+   * Agents' work shows without motion: the working outline appears without easing in and the working robot holds
+   * still (the zoom menu's "Reduce agent animations", app.css [data-calm-agents]). The canvas's own motion is
+   * playMotion's.
+   */
+  reduceAgentMotion: boolean;
   /** Arrow key steps (Nudge settings in the file menu); Shift uses the large one. */
   nudgeSmall: number;
   nudgeLarge: number;
@@ -92,6 +98,7 @@ export const DEFAULT_SETTINGS: Settings = {
   comments: true,
   playMotion: true,
   motionDespiteReducedMotion: false,
+  reduceAgentMotion: false,
   nudgeSmall: 1,
   nudgeLarge: 8,
   leftWidth: 240,

@@ -56,6 +56,7 @@ import {
   readKeyframesEntry,
   sanitizeKeyframes,
 } from "./keyframes";
+import { isPageIcon, readPage } from "./page-meta";
 import { parsePath, pathBounds, serializePath, translatePaths } from "./path";
 import { PROTOTYPE_KEYS } from "./prototype-model";
 import { remapInteractionTargets } from "./prototype-remap";
@@ -407,11 +408,7 @@ export class CanvasDoc {
   // ---- Pages ----
 
   pages(): Page[] {
-    return this.pagesArray.toArray().map((page) => ({
-      id: page.get("id") ?? "",
-      name: page.get("name") ?? "",
-      background: page.get("background") ?? "",
-    }));
+    return this.pagesArray.toArray().map(readPage);
   }
 
   page(id: string): Page | null {
@@ -456,6 +453,38 @@ export class CanvasDoc {
 
   setPageBackground(id: string, background: string): void {
     this.transact(() => this.pagesArray.get(this.requirePage(id)).set("background", background));
+  }
+
+  /** The page's glyph in the pages list; "page" (or an unknown name) is the plain one. */
+  setPageIcon(id: string, icon: string): void {
+    this.transact(() => {
+      const page = this.pagesArray.get(this.requirePage(id));
+      if (isPageIcon(icon) && icon !== "page") page.set("icon", icon);
+      else page.delete("icon");
+    });
+  }
+
+  /** A divider under the page in the pages list. */
+  setPageDivider(id: string, divider: boolean): void {
+    this.transact(() => {
+      const page = this.pagesArray.get(this.requirePage(id));
+      if (divider) page.set("divider", "1");
+      else page.delete("divider");
+    });
+  }
+
+  /**
+   * The file's cover: this layer on this page draws the dashboard card instead of the first page (null goes back to
+   * the first page). One cover per file, so any other page's is cleared.
+   */
+  setCover(pageId: string, nodeId: string | null): void {
+    this.requirePage(pageId);
+    this.transact(() => {
+      for (const page of this.pagesArray.toArray()) {
+        if (nodeId && page.get("id") === pageId) page.set("cover", nodeId);
+        else if (page.has("cover")) page.delete("cover");
+      }
+    });
   }
 
   /** Deletes the page and everything on it. The last page can't go: a file always has one. */

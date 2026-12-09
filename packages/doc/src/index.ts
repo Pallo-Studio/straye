@@ -182,6 +182,7 @@ export * from "./keyframes";
 export { constrain, DEFAULT_GUIDE, type GuideRect, guideRects } from "./layout";
 export { bakeAnimations, freezeAnimations } from "./motion-freeze";
 // Per-page rooms (shell.ts, paged.ts): a file split into a shell and one doc per page.
+export * from "./page-meta";
 export * from "./paged";
 export type { Anchor, Box, Hit, Segment, SubPath, Vec } from "./path";
 export * as paths from "./path";

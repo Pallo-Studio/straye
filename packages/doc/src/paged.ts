@@ -1,6 +1,7 @@
 import { generateNKeysBetween } from "fractional-indexing";
 import * as Y from "yjs";
 import { ARTBOARD_GAP, CanvasDoc, newId } from "./doc";
+import { pageMap } from "./page-meta";
 import { fontFamilies } from "./render";
 import { pagePathOf } from "./seo";
 import { type MainEntry, type PageFrame, type PageMeta, type RenameKind, ShellDoc, type TokenRename } from "./shell";
@@ -215,15 +216,7 @@ export function shellFromSnapshot(
 ) {
   const shell = new ShellDoc(new Y.Doc());
   shell.ydoc.transact(() => {
-    shell.pagesArray.push(
-      snapshot.pages.map((page) => {
-        const map = new Y.Map<string>();
-        map.set("id", page.id);
-        map.set("name", page.name);
-        map.set("background", page.background);
-        return map;
-      }),
-    );
+    shell.pagesArray.push(snapshot.pages.map(pageMap));
     for (const token of snapshot.tokens)
       shell.tokensMap.set(token.name, {
         type: token.type,
@@ -275,15 +268,7 @@ export function refreshShell(
   shell.ydoc.transact(() => {
     if (!sameJson(shell.pages(), snapshot.pages)) {
       shell.pagesArray.delete(0, shell.pagesArray.length);
-      shell.pagesArray.push(
-        snapshot.pages.map((page) => {
-          const map = new Y.Map<string>();
-          map.set("id", page.id);
-          map.set("name", page.name);
-          map.set("background", page.background);
-          return map;
-        }),
-      );
+      shell.pagesArray.push(snapshot.pages.map(pageMap));
     }
     syncMap(
       shell.tokensMap,

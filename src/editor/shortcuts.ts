@@ -83,7 +83,7 @@ export const HOTKEYS: HotkeyGroup[] = [
       ["Pen", "P"],
       ["Shaders", "S"],
       ["Comment", "C"],
-      ["Zoom while held (Alt zooms out)", "Z"],
+      ["Zoom while held (Alt zooms out)", "Z, Ctrl Space"],
       ["Eyedropper", "I"],
       ["Measure while held", "Alt"],
       ["Search in file", "Ctrl F"],
@@ -99,7 +99,7 @@ export const HOTKEYS: HotkeyGroup[] = [
       ["Next and previous sibling", "Tab"],
       ["Select all siblings", "Ctrl A"],
       ["Select others", "Ctrl Shift A"],
-      ["Clear selection", "Ctrl Esc"],
+      ["Clear selection", "Shift Esc, Ctrl Esc"],
       ["Select parent", "\\"],
       ["Deep select", "Ctrl click"],
       ["Next and previous artboard", "N"],
@@ -255,6 +255,19 @@ export function isBrowserKey(event: KeyboardEvent): boolean {
 export function useShortcuts(store: EditorStore, interactions: Interactions, collab?: Collab) {
   useEffect(() => {
     let zoomReturn: Tool | null = null;
+    /** What holds the spring-loaded zoom tool: Z, or Ctrl Space (the Windows key). */
+    let zoomHeld: "z" | "space" | null = null;
+    const holdZoom = (by: "z" | "space") => {
+      if (store.view.tool === "zoom") return;
+      zoomReturn = store.view.tool;
+      zoomHeld = by;
+      store.set({ tool: "zoom", hover: null, panning: false });
+    };
+    const releaseZoom = () => {
+      if (store.view.tool === "zoom" && zoomReturn) store.set({ tool: zoomReturn });
+      zoomReturn = null;
+      zoomHeld = null;
+    };
     /** A paste shortcut waiting for the browser's paste event, which carries the clipboard. */
     let pendingPaste: { mode: PasteMode; at: number } | null = null;
     const modality = trackFocusModality(window);
@@ -280,6 +293,11 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
 
       if (key === " ") {
         handled();
+        // Ctrl Space held: the zoom tool, as Z is (Windows design tools' key). Cmd Space stays the system's.
+        if (event.ctrlKey && !event.metaKey) {
+          if (!event.repeat) holdZoom("space");
+          return;
+        }
         if (!event.repeat) store.set({ panning: true, hover: null });
         return;
       }
@@ -459,6 +477,8 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
 
       // ---- Shift combinations ----
       if (event.shiftKey) {
+        // Shift Esc: deselect everything, wherever the selection is (Esc alone climbs to the parent).
+        if (key === "Escape") return run(() => store.select([]));
         if (event.code === "Digit0") return run(() => zoomTo100(store));
         if (event.code === "Digit1") return run(() => zoomToFit(store));
         if (event.code === "Digit2") return run(() => zoomToSelection(store));
@@ -555,10 +575,7 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
       // Z held: the zoom tool, until it is let go (a spring-loaded zoom).
       if (lower === "z") {
         handled();
-        if (!event.repeat && store.view.tool !== "zoom") {
-          zoomReturn = store.view.tool;
-          store.set({ tool: "zoom", hover: null });
-        }
+        if (!event.repeat) holdZoom("z");
         return;
       }
       if (lower === "i") {
@@ -605,12 +622,14 @@ export function useShortcuts(store: EditorStore, interactions: Interactions, col
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key === " ") store.set({ panning: false });
       if (event.key === "Alt") store.set({ measuring: false });
-      if (event.key.toLowerCase() === "z" && store.view.tool === "zoom" && zoomReturn) {
-        store.set({ tool: zoomReturn });
-        zoomReturn = null;
-      }
+      if (zoomHeld === "z" && event.key.toLowerCase() === "z") releaseZoom();
+      if (zoomHeld === "space" && (event.key === " " || event.key === "Control")) releaseZoom();
     };
-    const onBlur = () => store.set({ panning: false, measuring: false });
+    const onBlur = () => {
+      store.set({ panning: false, measuring: false });
+      // A key let go in another window never comes back as a keyup.
+      if (zoomHeld) releaseZoom();
+    };
 
     const onCopy = (event: ClipboardEvent) => {
       if (isTyping(event.target) || !event.clipboardData) return;

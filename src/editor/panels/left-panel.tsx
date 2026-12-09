@@ -1,5 +1,5 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { BOOLEAN_NAMES, type NodeData, parentKey, renameLayer } from "@straye/doc";
+import { BOOLEAN_NAMES, type NodeData, PAGE_ICONS, parentKey, renameLayer } from "@straye/doc";
 import { cn } from "@straye/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -15,7 +15,7 @@ import {
   GridLayoutIcon,
   ImageIcon,
   LockIcon,
-  PageIcon,
+  PageGlyph,
   PlusIcon,
   RectangleIcon,
   RowsIcon,
@@ -277,7 +277,7 @@ function PagesList() {
                     )}
                   />
                 )}
-                <PageIcon />
+                <PageGlyph icon={page.icon} />
                 {renaming === page.id ? (
                   <InlineRename
                     value={page.name}
@@ -297,12 +297,55 @@ function PagesList() {
                     <ContextMenu.Popup className="min-w-[180px] rounded-[12px] bg-card p-[5px] shadow-popup outline-none">
                       <MenuItem onClick={() => setRenaming(page.id)}>Rename page</MenuItem>
                       <MenuItem onClick={() => void duplicatePage(store, page.id, index + 1)}>Duplicate page</MenuItem>
+                      <ContextMenu.SubmenuRoot>
+                        <ContextMenu.SubmenuTrigger className={menuItemClass("text-text data-[highlighted]:bg-tray")}>
+                          <span className="min-w-0 flex-1">Change icon</span>
+                          <span className="text-text-2">
+                            <ChevronRight />
+                          </span>
+                        </ContextMenu.SubmenuTrigger>
+                        <ContextMenu.Portal>
+                          <ContextMenu.Positioner
+                            side="right"
+                            align="start"
+                            sideOffset={4}
+                            className="z-50 outline-none"
+                          >
+                            <ContextMenu.Popup
+                              aria-label="Page icon"
+                              className="grid grid-cols-4 gap-0.5 rounded-[12px] bg-card p-[5px] shadow-popup outline-none"
+                            >
+                              {PAGE_ICONS.map((icon) => (
+                                <ContextMenu.Item
+                                  key={icon}
+                                  aria-label={icon === "page" ? "Plain page" : icon}
+                                  onClick={() => store.edit((doc) => doc.setPageIcon(page.id, icon))}
+                                  className={cn(
+                                    "flex size-7 cursor-default items-center justify-center rounded-[8px] text-text-2 outline-none data-[highlighted]:bg-tray data-[highlighted]:text-text",
+                                    (page.icon ?? "page") === icon && "bg-tray text-text",
+                                  )}
+                                >
+                                  <PageGlyph icon={icon} size={14} />
+                                </ContextMenu.Item>
+                              ))}
+                            </ContextMenu.Popup>
+                          </ContextMenu.Positioner>
+                        </ContextMenu.Portal>
+                      </ContextMenu.SubmenuRoot>
+                      <MenuItem onClick={() => store.edit((doc) => doc.setPageDivider(page.id, !page.divider))}>
+                        {page.divider ? "Remove divider" : "Add divider below"}
+                      </MenuItem>
                       <MenuItem danger disabled={pages.length <= 1} onClick={() => deletePage(store, page.id)}>
                         Delete page
                       </MenuItem>
                     </ContextMenu.Popup>
                   </ContextMenu.Positioner>
                 </ContextMenu.Portal>
+              )}
+              {page.divider && (
+                <div role="separator" data-page-divider={page.id} className="shrink-0 px-2 py-1">
+                  <div className="h-px bg-border" />
+                </div>
               )}
             </ContextMenu.Root>
           );
@@ -334,6 +377,12 @@ function PagesList() {
   );
 }
 
+const menuItemClass = (tone: string) =>
+  cn(
+    "flex h-7 cursor-default items-center gap-3 rounded-[8px] px-2.5 text-[12.5px] leading-4 outline-none select-none data-[disabled]:opacity-40",
+    tone,
+  );
+
 function MenuItem({
   children,
   onClick,
@@ -349,8 +398,7 @@ function MenuItem({
     <ContextMenu.Item
       disabled={disabled}
       onClick={onClick}
-      className={cn(
-        "flex h-7 cursor-default items-center rounded-[8px] px-2.5 text-[12.5px] leading-4 outline-none select-none data-[disabled]:opacity-40",
+      className={menuItemClass(
         danger ? "text-danger-text data-[highlighted]:bg-danger-bg" : "text-text data-[highlighted]:bg-tray",
       )}
     >

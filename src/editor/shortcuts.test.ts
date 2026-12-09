@@ -87,3 +87,31 @@ describe("the editor's own shortcuts", () => {
     expect(press("∆", "KeyJ", { metaKey: true, altKey: true }).defaultPrevented).toBe(true);
   });
 });
+
+describe("Paper's selection and zoom keys", () => {
+  it("Shift Esc deselects everything", () => {
+    expect(store.view.selection).toEqual([layer]);
+    expect(press("Escape", "Escape", { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(store.view.selection).toEqual([]);
+  });
+
+  it("Ctrl Space holds the zoom tool until either key is let go, and Space alone still pans", () => {
+    expect(press(" ", "Space", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(store.view.tool).toBe("zoom");
+    expect(store.view.panning).toBe(false);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control", code: "ControlLeft" }));
+    });
+    expect(store.view.tool).toBe("move");
+
+    press(" ", "Space", { ctrlKey: true });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space" }));
+    });
+    expect(store.view.tool).toBe("move");
+
+    press(" ", "Space");
+    expect(store.view.panning).toBe(true);
+    expect(store.view.tool).toBe("move");
+  });
+});

@@ -141,7 +141,18 @@ export type LayoutGuide = {
   hidden?: boolean;
 };
 
-export type Page = { id: string; name: string; background: string };
+/**
+ * A page. icon: the pages list's glyph (page-meta.ts PAGE_ICONS), absent for the plain page; divider: a line under
+ * it in the pages list; cover: the id of a layer on it the file's card draws instead of the first page.
+ */
+export type Page = {
+  id: string;
+  name: string;
+  background: string;
+  icon?: string;
+  divider?: boolean;
+  cover?: string;
+};
 
 export const TOKEN_TYPES = [
   "color",

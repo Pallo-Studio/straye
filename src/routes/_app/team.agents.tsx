@@ -1,4 +1,4 @@
-import { Button, ConfirmDialog, Field, Input, Modal, TextButton, useToast } from "@straye/ui";
+import { Button, ConfirmDialog, cn, Field, Input, Modal, TextButton, useToast } from "@straye/ui";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation } from "convex/react";
 import { type FormEvent, useState } from "react";
@@ -6,6 +6,7 @@ import { CopyIcon } from "~/components/icons";
 import { isAdmin, useMe } from "~/components/signed-in";
 import { errorMessage, inSentence } from "~/lib/format";
 import { useQuery } from "~/lib/live";
+import { HARNESS_LABEL, HARNESSES, type Harness, harnessConnect } from "~/lib/mcp-connect";
 import { prefetchLive } from "~/lib/prefetch";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -25,34 +26,104 @@ function useMcpUrl(): string {
   return `${String(import.meta.env.VITE_CONVEX_SITE_URL ?? "").replace(/\/+$/, "")}/mcp`;
 }
 
-function connectCommand(url: string, key: string): string {
-  return `claude mcp add --transport http straye ${url} --header "Authorization: Bearer ${key}"`;
-}
-
-/** Signing in instead of a key: Claude Code finds the sign-in page from the server itself. */
-function signInCommand(url: string): string {
-  return `claude mcp add --transport http straye ${url}`;
-}
-
-/** A dark command chip with a Copy button. */
-function CommandBlock({ command, label = "Copy" }: { command: string; label?: string }) {
+/**
+ * A dark command chip with a Copy button. A config file's contents show whole, on their own lines, under a header
+ * with the file's name and the button, so a narrow screen never puts the button over the text.
+ */
+function CommandBlock({
+  command,
+  label = "Copy",
+  multiline = false,
+  file,
+}: {
+  command: string;
+  label?: string;
+  multiline?: boolean;
+  file?: string;
+}) {
   const notify = useToast();
+  const copy = (
+    <button
+      type="button"
+      onClick={() =>
+        void navigator.clipboard.writeText(command).then(
+          () => notify("Copied"),
+          () => notify("Couldn't copy. Select the text instead.", { tone: "error" }),
+        )
+      }
+      className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] bg-white/10 px-2.5 text-[12.5px] leading-4 font-semibold tracking-normal text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white/60"
+    >
+      <CopyIcon />
+      {label}
+    </button>
+  );
+  if (multiline)
+    return (
+      <div className="flex flex-col rounded-[12px] bg-toast">
+        <div className="flex h-11 items-center justify-between gap-2.5 pr-1.5 pl-3.5 shadow-[inset_0_-1px_0_rgb(255_255_255/0.08)]">
+          <span className="min-w-0 truncate font-mono text-xs leading-4 text-white/55">{file ?? "Config"}</span>
+          {copy}
+        </div>
+        <pre className="overflow-x-auto px-3.5 py-3 font-mono text-[12.5px] leading-[18px] text-toast-text">
+          {command}
+        </pre>
+      </div>
+    );
   return (
     <div className="flex h-11 items-center gap-2.5 rounded-[12px] bg-toast pr-1.5 pl-3.5">
       <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] leading-4 text-toast-text">{command}</code>
-      <button
-        type="button"
-        onClick={() =>
-          void navigator.clipboard.writeText(command).then(
-            () => notify("Copied"),
-            () => notify("Couldn't copy. Select the text instead.", { tone: "error" }),
-          )
-        }
-        className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] bg-white/10 px-2.5 text-[12.5px] leading-4 font-semibold tracking-normal text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white/60"
-      >
-        <CopyIcon />
-        {label}
-      </button>
+      {copy}
+    </div>
+  );
+}
+
+/**
+ * Connect an agent: a tab per harness (Claude Code, Codex, Cursor, VS Code, any other MCP client), each with the
+ * exact command or config to paste and, where the harness has one, a link that adds the server in one click. With
+ * `secret`, everything carries that access key; without it, the harness signs in.
+ */
+function HarnessConnectSteps({ url, secret }: { url: string; secret?: string }) {
+  const [harness, setHarness] = useState<Harness>("claude");
+  const connect = harnessConnect(harness, url, secret);
+  return (
+    <div className="flex flex-col gap-3">
+      <div role="tablist" aria-label="Agent" className="flex flex-wrap gap-0.5 self-start rounded-[10px] bg-tray p-0.5">
+        {HARNESSES.map((each) => (
+          <button
+            key={each}
+            type="button"
+            role="tab"
+            aria-selected={harness === each}
+            onClick={() => setHarness(each)}
+            className={cn(
+              "h-7 cursor-pointer rounded-[8px] px-2.5 text-[12.5px] leading-4",
+              harness === each
+                ? "bg-card font-semibold text-text shadow-[0_0_0_1px_var(--color-line-soft)]"
+                : "text-text-2 hover:text-text",
+            )}
+          >
+            {HARNESS_LABEL[each]}
+          </button>
+        ))}
+      </div>
+      <p className="text-[13px] leading-[18px] text-text-2">{connect.hint}</p>
+      {connect.install && (
+        <a
+          href={connect.install.href}
+          className="flex h-8 items-center self-start rounded-[8px] bg-primary px-3 text-[12.5px] leading-4 font-semibold text-white hover:opacity-90"
+        >
+          {connect.install.label}
+        </a>
+      )}
+      {connect.steps.map((step) => (
+        <CommandBlock
+          key={step.text}
+          command={step.text}
+          label={step.kind === "config" ? "Copy config" : "Copy"}
+          multiline={step.kind === "config"}
+          file={step.file}
+        />
+      ))}
     </div>
   );
 }
@@ -69,15 +140,14 @@ function Agents() {
       <section className="flex flex-col rounded-[20px] bg-tray p-1.5 shadow-ring">
         <div className="flex flex-col gap-3.5 rounded-[15px] bg-card p-5 shadow-inner">
           <div className="flex flex-col gap-1">
-            <h2 className="text-[17px] leading-[22px] font-semibold tracking-title">Connect Claude Code</h2>
+            <h2 className="text-[17px] leading-[22px] font-semibold tracking-title">Connect an agent</h2>
             <p className="text-sm leading-5 text-text-2">
-              Run this once, then sign in with your Straye account when Claude asks (in Claude Code, open /mcp and pick
-              Authenticate). Claude gets 61 tools for editing nodes, pages and tokens, components, prototyping,
-              breakpoints, the icon library, SEO, 3D, animation and Rive and Spline embeds, and you see it work on the
-              canvas as it goes.
+              Pick where your agent runs, add Straye once, and sign in with your Straye account. It gets 61 tools for
+              editing nodes, pages and tokens, components, prototyping, breakpoints, the icon library, SEO, 3D,
+              animation and Rive and Spline embeds, and you see it work on the canvas as it goes.
             </p>
           </div>
-          <CommandBlock command={signInCommand(url)} />
+          <HarnessConnectSteps url={url} />
         </div>
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3.5 py-2 text-[13px] leading-4">
           <span className="min-w-0 text-text-2">
@@ -261,7 +331,7 @@ function AccessKeys({
   );
 }
 
-/** Names a key, creates it, and shows the secret once, ready to paste into Claude Code. */
+/** Names a key, creates it, and shows the secret once, ready to paste into the agent's harness. */
 function NewKeyDialog({
   open,
   onOpenChange,
@@ -308,7 +378,7 @@ function NewKeyDialog({
       title={secret ? "Copy your key" : "New access key"}
       description={
         secret
-          ? "This is the only time it's shown. Run the command to connect Claude Code, or store the key where your agent runs."
+          ? "This is the only time it's shown. Connect your agent with it below, or store the key where your agent runs."
           : "Name it after where it will run. It acts as you, with your role."
       }
       onSubmit={submit}
@@ -321,7 +391,7 @@ function NewKeyDialog({
     >
       {secret ? (
         <div className="flex flex-col gap-2.5">
-          <CommandBlock command={connectCommand(url, secret)} label="Copy command" />
+          <HarnessConnectSteps url={url} secret={secret} />
           <CommandBlock command={secret} label="Copy key" />
         </div>
       ) : (
