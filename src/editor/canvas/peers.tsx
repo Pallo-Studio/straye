@@ -4,6 +4,7 @@ import { WorkingRobot } from "../panels/page-working-indicator";
 import { type Peer, usePresence, usePresenceValue } from "../presence";
 import { type Rect, useEditor, useView } from "../store";
 import { type Point, projected, projectedQuad } from "./geometry";
+import { outlineHidden, workingRoots } from "./working-outlines";
 import {
   EDGE,
   layoutWorkingTags,
@@ -14,11 +15,15 @@ import {
 } from "./working-tags";
 
 // Everyone else on the canvas, in screen space like the rest of the overlay: their selections outlined in their
-// colour, agents' working frames with "is working" tags (one per agent per cluster of frames, working-tags.ts), and
-// live cursors with name labels. Also reports this person's pointer to the others.
+// colour, agents' working frames with a faint outline and an "is working" tag (one per cluster of frames,
+// working-tags.ts; one outline per top-level frame, working-outlines.ts), and live cursors with name labels. Also
+// reports this person's pointer to the others.
 
-/** points: a layer drawn in 3D, outlined through its projected corners (geometry.ts). */
-type Outline = { key: string; rect: Rect; color: string; points?: Point[] };
+/**
+ * points: a layer drawn in 3D, outlined through its projected corners (geometry.ts). working: the top-level frame an
+ * agent is working in, whose id `working` is, drawn faintly and hidden while this person looks at it.
+ */
+type Outline = { key: string; rect: Rect; color: string; points?: Point[]; working?: string };
 
 const EMPTY_PEERS: Peer[] = [];
 
@@ -30,6 +35,8 @@ export function PeersLayer() {
   const pageId = useView((view) => view.pageId);
   const tick = useView((view) => view.layoutTick);
   const showCursors = useView((view) => view.settings.cursors);
+  const selection = useView((view) => view.selection);
+  const hover = useView((view) => view.hover);
   const ref = useRef<HTMLDivElement | null>(null);
   const [outlines, setOutlines] = useState<Outline[]>([]);
   /** The frames agents are working on, in world coordinates, for their tags. */
@@ -55,6 +62,7 @@ export function PeersLayer() {
   useLayoutEffect(() => {
     const next: Outline[] = [];
     const frames: WorkingFrame[] = [];
+    const outlined = new Set<string>();
     for (const peer of peers) {
       const { state } = peer;
       // Agents work across pages: the page their presence names is the one they touched last (in a paged file), and
@@ -63,11 +71,14 @@ export function PeersLayer() {
       const color = state.user.color;
       const working = new Set(state.working?.nodeIds ?? []);
       const points = (id: string) => (projected(store, id) ? projectedQuad(store, id)?.points : undefined);
-      for (const id of working) {
+      // Nested parts show only through the tag: the outline goes on the frame they sit in, once for every agent.
+      for (const id of workingRoots(working, (node) => store.layout.rootOf(node))) {
         const rect = store.rect(id);
         if (!rect) continue;
-        next.push({ key: `${peer.clientId}w${id}`, rect, color, points: points(id) });
         frames.push({ clientId: peer.clientId, rect });
+        if (outlined.has(id)) continue;
+        outlined.add(id);
+        next.push({ key: `w${id}`, rect, color, points: points(id), working: id });
       }
       for (const id of state.selection ?? []) {
         if (working.has(id)) continue;
@@ -101,6 +112,9 @@ export function PeersLayer() {
     titled.map((frame) => titleBox(toScreen(frame.rect), frame.name)),
   );
 
+  // Frames this person is looking at (selected or hovered, or something in them), which working outlines leave clear.
+  const engaged = new Set([...selection, ...(hover ? [hover] : [])].map((id) => store.layout.rootOf(id)));
+
   // A previewed version isn't where anyone else is.
   if (presence && presence.store !== store) return <div ref={ref} hidden />;
 
@@ -108,16 +122,25 @@ export function PeersLayer() {
     <div ref={ref} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       {outlines.map((outline) => {
         const rect = toScreen(outline.rect);
+        const working = outline.working !== undefined;
+        const hidden = working && outlineHidden(outline.working as string, rect, store.viewportSize, engaged);
+        const stroke = working ? 1 : 1.5;
         return (
           <div
             key={outline.key}
-            className="absolute"
+            className={
+              working
+                ? "working-outline absolute transition-opacity duration-300 ease-out motion-reduce:transition-none"
+                : "absolute"
+            }
+            data-working-outline={outline.working}
             style={{
+              opacity: working ? (hidden ? 0 : 0.35) : undefined,
               left: rect.x - 0.75,
               top: rect.y - 0.75,
               width: rect.width + 1.5,
               height: rect.height + 1.5,
-              boxShadow: outline.points ? undefined : `inset 0 0 0 1.5px ${outline.color}`,
+              boxShadow: outline.points ? undefined : `inset 0 0 0 ${stroke}px ${outline.color}`,
             }}
           >
             {outline.points && (
@@ -131,7 +154,7 @@ export function PeersLayer() {
                     .join(" ")}
                   fill="none"
                   stroke={outline.color}
-                  strokeWidth={1.5}
+                  strokeWidth={stroke}
                   strokeLinejoin="round"
                 />
               </svg>
