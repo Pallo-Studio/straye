@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { baseURL, email, password, readSeed, root } from "./config";
+import { signedIn } from "./agents-session";
+import { baseURL, readSeed, root } from "./config";
 
 const counts = (process.argv[2] ?? "0,1,4,12,30").split(",").map(Number);
 const ZOOM = 0.074;
@@ -196,14 +197,6 @@ function summarise(recording: Recording) {
   };
 }
 
-async function signIn(page: Page) {
-  await page.goto(`${baseURL}/sign-in`);
-  await page.locator("#email").fill(email);
-  await page.locator("#password").fill(password);
-  await page.getByRole("button", { name: "Sign in with email" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"), { timeout: 60_000 });
-}
-
 async function placeCamera(page: Page) {
   await page.evaluate((zoom) => {
     const store = (
@@ -220,7 +213,7 @@ const browser = await chromium.launch({
   args: ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"],
 });
 const viewport = { width: 1440, height: 900 };
-const context = await browser.newContext({ viewport });
+const { context, auth } = await signedIn(browser, { viewport });
 await context.addInitScript(installRenderCounter);
 // Experiments: PERF_CSS adds a style sheet.
 if (process.env.PERF_CSS)
@@ -243,9 +236,6 @@ if (process.env.PERF_NO_SPIN)
     }),
   );
 const page = await context.newPage();
-await signIn(page);
-// One sign-in (sign-ins are rate limited); the other browsers reuse its session.
-const auth = await context.storageState();
 await page.goto(`${baseURL}/file/${file.fileId}`);
 await page.waitForFunction(() => (window as unknown as { __editor?: unknown }).__editor, null, { timeout: 60_000 });
 await page.waitForTimeout(3000);

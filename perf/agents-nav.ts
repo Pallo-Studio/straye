@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { baseURL, email, password, readSeed, root } from "./config";
+import { signedIn } from "./agents-session";
+import { baseURL, readSeed, root } from "./config";
 
 // `merge` puts every artboard back on the first page (for perf/agents-profile.ts) and stops.
 const merging = process.argv[2] === "merge";
@@ -38,14 +39,6 @@ type Editor = {
   edit<T>(fn: (doc: { createPage(name: string): string }) => T): T;
   setPage(id: string): void;
 };
-
-async function signIn(page: Page) {
-  await page.goto(`${baseURL}/sign-in`);
-  await page.locator("#email").fill(email);
-  await page.locator("#password").fill(password);
-  await page.getByRole("button", { name: "Sign in with email" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"), { timeout: 60_000 });
-}
 
 async function open(page: Page) {
   await page.goto(`${baseURL}/file/${file.fileId}`);
@@ -146,10 +139,8 @@ const agent = (i: number) => ({ keyId: `nav-agent-${i}`, name: "Straye" });
 
 const browser = await chromium.launch({ executablePath: process.env.PERF_CHROME || undefined });
 const viewport = { width: 1440, height: 900 };
-const context = await browser.newContext({ viewport });
+const { context, auth } = await signedIn(browser, { viewport });
 const page = await context.newPage();
-await signIn(page);
-const auth = await context.storageState();
 await open(page);
 page.setDefaultTimeout(0);
 if (merging) {
