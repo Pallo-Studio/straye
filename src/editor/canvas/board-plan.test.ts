@@ -107,6 +107,29 @@ describe("which artboards the canvas mounts", () => {
     expect(plan({ ...base, previous: moving }).covered.size).toBe(0);
   });
 
+  it("draws others' artboards that aren't mounted yet from their pictures while moving or on a page just opened", () => {
+    const camera = { x: 0, y: 0, zoom: 0.1 };
+    const viewport = { width: 1600, height: 600 };
+    const base = {
+      camera,
+      viewport,
+      others: new Set(["b0", "b1"]),
+      pictureOf: (id: string) => (id === "b0" ? "blob:b0" : undefined),
+      lastPictureOf: (id: string) => (id === "b1" ? "blob:b1-old" : undefined),
+    };
+    const opened = plan({ ...base, moving: true });
+    expect(opened.pictures.get("b0")).toBe("blob:b0");
+    expect(opened.pictures.get("b1")).toBe("blob:b1-old");
+    expect(opened.live.has("b0") || opened.live.has("b1")).toBe(false);
+    // At rest they mount, as artboards someone else is in always have.
+    const rested = plan({ ...base, previous: opened });
+    expect(rested.live.has("b0") && rested.live.has("b1")).toBe(true);
+    // One already mounted stays mounted (covered, not unmounted) when the camera moves again.
+    const moved = plan({ ...base, moving: true, previous: rested });
+    expect(moved.live.has("b0")).toBe(true);
+    expect(moved.covered.get("b0")).toBe("blob:b0");
+  });
+
   it("hands back the same plan when nothing changed, so nothing re-renders", () => {
     const first = plan({});
     expect(plan({ previous: first, camera: { x: -5, y: -5, zoom: 1 } })).toBe(first);

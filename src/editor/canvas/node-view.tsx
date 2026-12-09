@@ -350,7 +350,10 @@ function useBoardPlan(ids: string[]): BoardPlan {
     "",
   );
   const pictures = usePictures(store);
-  /** Whether the camera is moving: someone else's artboards are covered by their pictures meanwhile (board-plan.ts). */
+  /**
+   * Whether the camera is moving or a page has just opened: someone else's artboards are drawn from their pictures
+   * meanwhile (board-plan.ts).
+   */
   const moving = useRef(false);
   const previous = useRef<BoardPlan | null>(null);
   const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
@@ -360,17 +363,20 @@ function useBoardPlan(ids: string[]): BoardPlan {
   const subscribe = useCallback(
     (listener: () => void) => {
       let rest: ReturnType<typeof setTimeout> | null = null;
-      const offs = [
-        store.subscribeField("camera", () => {
-          moving.current = true;
-          if (rest) clearTimeout(rest);
-          rest = setTimeout(() => {
-            rest = null;
-            moving.current = false;
-            listener();
-          }, CAMERA_SETTLE_MS);
+      // A pan, a zoom or a page switch: moving until CAMERA_SETTLE_MS after the last of them.
+      const move = () => {
+        moving.current = true;
+        if (rest) clearTimeout(rest);
+        rest = setTimeout(() => {
+          rest = null;
+          moving.current = false;
           listener();
-        }),
+        }, CAMERA_SETTLE_MS);
+        listener();
+      };
+      const offs = [
+        store.subscribeField("camera", move),
+        store.subscribeField("pageId", move),
         store.subscribeField("selection", listener),
         store.subscribeField("editingText", listener),
         store.subscribeField("pathEdit", listener),

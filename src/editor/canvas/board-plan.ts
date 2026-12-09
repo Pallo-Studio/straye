@@ -15,7 +15,8 @@ import type { Camera, Rect } from "../store";
 // - Below BITMAP_BELOW_ZOOM, an artboard live only because someone else is in it (an agent working on it, a
 //   collaborator's selection or cursor) is covered by its last picture while the camera moves: it stays mounted, its
 //   layers are skipped (content-visibility) and the picture is drawn over them, so a pan or zoom doesn't paint every
-//   layer of every artboard agents are working on each frame. Once the camera rests it is live again, as before.
+//   layer of every artboard agents are working on each frame. One not mounted yet (a page just opened, one coming
+//   into view) is drawn from its picture meanwhile. Once the camera rests it is live again, as before.
 
 /** Extra room around the viewport, as a share of its size on each side, inside which artboards mount. */
 export const MOUNT_MARGIN = 0.5;
@@ -57,7 +58,7 @@ export type PlanInput = {
    * BITMAP_BELOW_ZOOM they are covered by their last picture while the camera moves.
    */
   others?: ReadonlySet<string>;
-  /** Whether the camera is moving (a pan or zoom under way). */
+  /** Whether the camera is moving (a pan or zoom under way) or a page has just opened. */
   moving?: boolean;
   /** The last picture drawn of an artboard, even if it has been edited since. */
   lastPictureOf?: (id: string) => string | undefined;
@@ -120,6 +121,15 @@ export function planBoards(input: PlanInput): BoardPlan {
       // Off screen: only what something needs live stays mounted (an export, the selection being nudged).
       if (active.has(id)) live.add(id);
       continue;
+    }
+    // Someone else's artboard not mounted yet, while the camera moves or a page has just opened: drawn from its
+    // picture until things rest, so the first frame of a page doesn't wait on mounting every layer agents are in.
+    if (low && box && input.moving && others.has(id) && !input.active.has(id) && !previous?.live.has(id) && still(id)) {
+      const picture = pictureOf(id) ?? input.lastPictureOf?.(id);
+      if (picture) {
+        pictures.set(id, picture);
+        continue;
+      }
     }
     if (low && box && !active.has(id) && still(id)) {
       const picture = pictureOf(id);
