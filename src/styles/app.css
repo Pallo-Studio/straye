@@ -148,3 +148,16 @@
 .straye-scroll[data-more-above][data-more-below] {
   mask-image: linear-gradient(to bottom, transparent, #000 20px, #000 calc(100% - 20px), transparent);
 }
+
+/* The faint outline on a frame an agent is working in (peers.tsx): it eases in rather than flashing on. */
+@media (prefers-reduced-motion: no-preference) {
+  .working-outline {
+    animation: working-outline-in 0.4s ease-out;
+  }
+}
+
+@keyframes working-outline-in {
+  from {
+    opacity: 0;
+  }
+}
