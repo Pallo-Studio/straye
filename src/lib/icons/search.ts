@@ -27,7 +27,14 @@ export type IconIndex = {
 
 /** The set's JSON, loaded on first use (a chunk of its own in the editor and the Worker). */
 export async function loadIconSet(set: IconSetId): Promise<IconSetData> {
-  const module = set === "lucide" ? await import("./data/lucide.json") : await import("./data/hugeicons.json");
+  const module =
+    set === "lucide"
+      ? await import("./data/lucide.json")
+      : set === "tabler"
+        ? await import("./data/tabler.json")
+        : set === "reicon"
+          ? await import("./data/reicon.json")
+          : await import("./data/hugeicons.json");
   return (module.default ?? module) as unknown as IconSetData;
 }
 

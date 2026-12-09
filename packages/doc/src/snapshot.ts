@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import { flattenOverrides } from "./components";
 import { type CanvasDoc, readNode, type YNode } from "./doc";
+import { pageMap } from "./page-meta";
 import { PROTOTYPE_KEYS } from "./prototype-model";
 import { applyRuns, nodeRuns, splitEnd, yTextFrom } from "./rich-text";
 import type { LibraryCopy, NodeData, Page, Token } from "./types";
@@ -84,14 +85,6 @@ export function isSnapshot(value: unknown): value is Snapshot {
     Array.isArray(snapshot.nodes) &&
     Array.isArray(snapshot.tokens)
   );
-}
-
-function pageMap(page: Page): Y.Map<string> {
-  const map = new Y.Map<string>();
-  map.set("id", page.id);
-  map.set("name", page.name);
-  map.set("background", page.background);
-  return map;
 }
 
 /** The Yjs map an instance's or a breakpoint's overrides are stored in (they never have both). */

@@ -275,6 +275,7 @@ const TOGGLES: { key: ToggleSetting; label: string; shortcut?: string; reducedMo
     { key: "comments", label: "Show comments", shortcut: "Shift C" },
     { key: "playMotion", label: "Play motion" },
     { key: "motionDespiteReducedMotion", label: "Play despite reduced motion", reducedMotionOnly: true },
+    { key: "reduceAgentMotion", label: "Reduce agent animations" },
   ],
 ];
 

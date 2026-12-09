@@ -1,4 +1,4 @@
-import { bakeAnimations, freezeAnimations } from "@straye/doc";
+import { bakeAnimations, coverOf, freezeAnimations } from "@straye/doc";
 import { useEffect, useRef } from "react";
 import { fitExtent, pageExtent, THUMBNAIL_BOX, THUMBNAIL_DENSITY, thumbnailNodes } from "~/lib/page-thumbnail";
 import { freezeEmbedLayers } from "./embeds/freeze";
@@ -18,32 +18,43 @@ const MIN_GAP_MS = 60_000;
  */
 export const SERVER_DRAWN_LAYERS = 1_500;
 
-/** How many layers the first page holds, from its meta in the shell (published by the server). */
-function firstPageLayers(store: EditorStore): number {
-  const [firstPage] = store.pages();
-  return (firstPage && store.shell?.pageMeta(firstPage.id)?.nodeCount) || 0;
+/** How many layers the drawn page holds, from its meta in the shell (published by the server). */
+function pageLayers(store: EditorStore, pageId: string): number {
+  return store.shell?.pageMeta(pageId)?.nodeCount || 0;
 }
 
 export { thumbnailStale } from "./thumbnail-stale";
 
-/** The first page's visible top-level nodes, in stacking order. Null when it isn't open. */
-function firstPageIds(store: EditorStore): { pageId: string; ids: string[] } | null {
-  const [firstPage] = store.pages();
-  if (!firstPage || store.view.pageId !== firstPage.id) return null;
+/**
+ * What the card draws: the cover layer someone chose (Set as thumbnail), or the first page's visible top-level
+ * nodes, in stacking order. Null when the page that holds them isn't open. A cover on the open page that was deleted,
+ * hidden or moved into a frame no longer counts, and the card goes back to the first page.
+ */
+export function thumbnailIds(store: EditorStore): { pageId: string; ids: string[] } | null {
+  const pages = store.pages();
+  const open = store.view.pageId;
+  const cover = coverOf(pages, (pageId, nodeId) => {
+    if (pageId !== open) return true;
+    const node = store.node(nodeId);
+    return node?.pageId === pageId && node.parentId === null && !node.hidden;
+  });
+  if (cover) return cover.pageId === open ? { pageId: open, ids: [cover.nodeId] } : null;
+  const [firstPage] = pages;
+  if (!firstPage || open !== firstPage.id) return null;
   return { pageId: firstPage.id, ids: store.childIds(null, firstPage.id).filter((id) => !store.node(id)?.hidden) };
 }
 
 /**
- * Draws the first page as the dashboard card shows it: every visible top-level node in its place, the group fit to
- * THUMBNAIL_BOX and centred, on the page's background (transparent for the canvas colour). Null when the page is
- * empty or not open.
+ * Draws the card as the dashboard shows it: the cover, or every visible top-level node of the first page, in its
+ * place, the group fit to THUMBNAIL_BOX and centred, on the page's background (transparent for the canvas colour).
+ * Null when there is nothing to draw or its page is not open.
  *
  * Artboards off screen aren't mounted (canvas/board-plan.ts). Ones whose box only the DOM knows are mounted first to
  * be measured; the ones drawn are mounted a few at a time, copied, and let go again, so drawing a thumbnail of a big
  * page never mounts every layer of it at once.
  */
 export async function renderPageThumbnail(store: EditorStore): Promise<Blob | null> {
-  const page = firstPageIds(store);
+  const page = thumbnailIds(store);
   if (!page?.ids.length) return null;
   const unknown = page.ids.filter((id) => !store.rect(id));
   for (let at = 0; at < unknown.length; at += MOUNT_BATCH) {
@@ -172,13 +183,15 @@ export function useThumbnails(
         timer = setTimeout(() => void capture(), wait);
         return;
       }
-      // The first page has to be open to be drawn: try again once it is. An empty page keeps the card as it is.
-      if (!firstPageIds(store)?.ids.length) return;
+      // The page drawn (the cover's, or the first) has to be open: try again once it is. An empty page keeps the
+      // card as it is.
+      const target = thumbnailIds(store);
+      if (!target?.ids.length) return;
       running = true;
       dirty = false;
       last = Date.now();
       try {
-        if (requestRef.current && firstPageLayers(store) > SERVER_DRAWN_LAYERS) {
+        if (requestRef.current && pageLayers(store, target.pageId) > SERVER_DRAWN_LAYERS) {
           await requestRef.current();
           return;
         }

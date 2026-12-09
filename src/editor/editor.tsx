@@ -264,6 +264,7 @@ export function Editor({
           <FontLoader />
           <TeamFonts shareSlug={member ? undefined : shareSlug} />
           <CameraKeeper />
+          <AgentMotion />
           {member && !guest && (
             // The live file's page and selection, even while a version preview swaps the store the rest reads.
             // Guests can't connect agents, so there is nothing to tell.
@@ -390,6 +391,19 @@ function FocusReporter({ fileId }: { fileId: string }) {
 }
 
 /** Fits the page on first open, and remembers where each page was looked at while the file is open. */
+/**
+ * The Reduce agent animations setting, as an attribute on the document: agents' working outlines and robots are
+ * drawn in several places (the canvas, the pages list), and app.css stills them all from there.
+ */
+function AgentMotion() {
+  const calm = useView((view) => view.settings.reduceAgentMotion);
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-calm-agents", calm);
+    return () => document.documentElement.removeAttribute("data-calm-agents");
+  }, [calm]);
+  return null;
+}
+
 function CameraKeeper() {
   const editor = useEditorStore();
   const pageId = useView((view) => view.pageId);

@@ -37,3 +37,25 @@ describe("server thumbnails", () => {
     expect(drawn).toEqual(ids.slice(5));
   });
 });
+
+describe("server thumbnails with a cover", () => {
+  it("draw the chosen artboard, on any page, until it is gone", () => {
+    const doc = new CanvasDoc(new Y.Doc());
+    const first = doc.ensurePage();
+    const second = doc.createPage("Second");
+    const home = doc.createArtboard(first, { name: "Home", styles: { width: 100, height: 100 } });
+    const card = doc.createArtboard(second, { name: "Card", styles: { width: 100, height: 100 } });
+    doc.setPageBackground(second, "#222222");
+    // No cover: the first page, and a later page draws nothing.
+    expect(thumbnailPage(doc)?.nodeIds).toEqual([home]);
+    expect(thumbnailPage(doc, second)).toBeNull();
+    doc.setCover(second, card);
+    expect(thumbnailPage(doc, second)).toEqual({ nodeIds: [card], background: "#222222" });
+    doc.setHidden([card], true);
+    expect(thumbnailPage(doc, second)).toBeNull();
+    doc.setCover(first, home);
+    expect(thumbnailPage(doc)).toEqual({ nodeIds: [home], background: "" });
+    doc.deleteNodes([home]);
+    expect(thumbnailPage(doc)).toBeNull();
+  });
+});

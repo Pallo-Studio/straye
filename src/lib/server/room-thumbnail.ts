@@ -21,14 +21,25 @@ export function thumbnailDueAt({ now, lastAt, queuedAt }: { now: number; lastAt:
 }
 
 /**
- * What a thumbnail shows, as in the editor: every visible top-level node of the first page (artboards and loose
- * nodes alike), and that page's background ("" for the canvas colour). Null when the page has nothing to draw. On a
- * page with more nodes than a picture draws, the largest are kept, sized from their styles (the browser measures
- * the real boxes later); a node without a px width counts as the smallest.
+ * What a thumbnail shows, as in the editor: the cover someone chose (Set as thumbnail) when `pageId` holds it and it
+ * is still a visible top-level layer there; else, on the first page, every visible top-level node (artboards and
+ * loose nodes alike), with that page's background ("" for the canvas colour). Null when there is nothing to draw:
+ * an empty first page, or a cover page whose cover has gone. On a page with more nodes than a picture draws, the
+ * largest are kept, sized from their styles (the browser measures the real boxes later); a node without a px width
+ * counts as the smallest.
  */
-export function thumbnailPage(doc: CanvasDoc): { nodeIds: string[]; background: string } | null {
-  const [firstPage] = doc.pages();
-  if (!firstPage) return null;
+export function thumbnailPage(
+  doc: CanvasDoc,
+  pageId = doc.pages()[0]?.id,
+): { nodeIds: string[]; background: string } | null {
+  const pages = doc.pages();
+  const target = pages.find((page) => page.id === pageId);
+  if (!target) return null;
+  const cover = target.cover ? doc.node(target.cover) : null;
+  if (cover && cover.pageId === target.id && cover.parentId === null && !cover.hidden)
+    return { nodeIds: [cover.id], background: target.background };
+  if (target.id !== pages[0]?.id) return null;
+  const firstPage = target;
   const entries: { id: string; area: number }[] = [];
   for (const id of doc.childIds(null, firstPage.id)) {
     const node = doc.node(id);

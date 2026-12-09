@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import { nodesScope, type Scope } from "./components";
 import { type KeyframesEntry, keyframesNameProblem, readKeyframesEntry } from "./keyframes";
+import { readPage } from "./page-meta";
 import { type LibraryCopy, type NodeData, type Page, TOKEN_TYPES, type Token } from "./types";
 
 // Per-page rooms: a big file is one shell doc plus one doc per page, each in its own room, so no room ever holds the
@@ -94,11 +95,7 @@ export class ShellDoc {
   }
 
   pages(): Page[] {
-    return this.pagesArray.toArray().map((page) => ({
-      id: page.get("id") ?? "",
-      name: page.get("name") ?? "",
-      background: page.get("background") ?? "",
-    }));
+    return this.pagesArray.toArray().map(readPage);
   }
 
   /** The shared keyframes, sanitized, in the order CanvasDoc.keyframes() gives them. */

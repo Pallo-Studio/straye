@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { ICON_SETS, type IconSetId, iconSvg } from "@straye/doc";
+import { ICON_SETS, type IconSetId, iconSvg, isIconSet } from "@straye/doc";
 import { cn, Tooltip } from "@straye/ui";
 import { useMutation } from "convex/react";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +30,8 @@ const PAGE = 160;
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) } : DEFAULTS;
+    const saved = raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) } : DEFAULTS;
+    return isIconSet(saved.set) ? saved : DEFAULTS;
   } catch {
     return DEFAULTS;
   }
@@ -334,8 +335,8 @@ const IconTile = memo(function IconTile({
   onFavorite: () => void;
 }) {
   const markup = useMemo(
-    () => iconSvg(hit.body, { size: 20, strokeWidth: style.strokeWidth }),
-    [hit.body, style.strokeWidth],
+    () => iconSvg(hit.body, { size: 20, strokeWidth: style.strokeWidth, filled: ICON_SETS[hit.set].filled }),
+    [hit.body, hit.set, style.strokeWidth],
   );
   return (
     <div className="group relative" title={hit.name}>
@@ -389,15 +390,18 @@ function Footer({ settings, update }: { settings: Settings; update: (patch: Part
           onChange={(size) => update({ size })}
           width="w-[84px]"
         />
-        <NumberBox
-          label="Stroke"
-          value={settings.strokeWidth}
-          min={0.25}
-          max={4}
-          step={0.25}
-          onChange={(strokeWidth) => update({ strokeWidth })}
-          width="w-[96px]"
-        />
+        {/* A filled set (Reicon) has its stroke drawn into the shapes: there is no width to set. */}
+        {!ICON_SETS[settings.set].filled && (
+          <NumberBox
+            label="Stroke"
+            value={settings.strokeWidth}
+            min={0.25}
+            max={4}
+            step={0.25}
+            onChange={(strokeWidth) => update({ strokeWidth })}
+            width="w-[96px]"
+          />
+        )}
         <label
           className={cn(
             "flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-[8px] px-2",

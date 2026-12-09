@@ -108,6 +108,41 @@ export const PageIcon = ({ size = 13 }: P) => (
     <path d="M14 3v4h4" />
   </Glyph>
 );
+/** The glyphs a page can show in the pages list (@straye/doc PAGE_ICONS); anything else is the plain page. */
+const PAGE_GLYPHS: Record<string, ReactNode> = {
+  star: <path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9z" />,
+  flag: (
+    <>
+      <path d="M5 21V4" />
+      <path d="M5 4h12l-2.5 4.5L17 13H5" />
+    </>
+  ),
+  bolt: <path d="M13 3L5 13.5h6.5L10.5 21 19 10.5h-6.5z" />,
+  heart: <path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z" />,
+  check: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+    </>
+  ),
+  archive: (
+    <>
+      <path d="M3.5 5h17v4h-17z" />
+      <path d="M5 9v10h14V9" />
+      <path d="M10 13h4" />
+    </>
+  ),
+  draft: (
+    <>
+      <path d="M4 20h4L19 9l-4-4L4 16z" />
+      <path d="M13.5 6.5l4 4" />
+    </>
+  ),
+};
+export const PageGlyph = ({ icon, size = 13 }: P & { icon?: string }) => {
+  const glyph = icon ? PAGE_GLYPHS[icon] : undefined;
+  return glyph ? <Glyph size={size}>{glyph}</Glyph> : <PageIcon size={size} />;
+};
 export const RowsIcon = ({ size = 13 }: P) => (
   <Glyph size={size}>
     <path d="M4 6h16M4 12h16M4 18h16" />

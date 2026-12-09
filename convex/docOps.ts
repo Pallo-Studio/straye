@@ -256,18 +256,26 @@ const OPS: Record<string, Op> = {
     );
   },
 
-  /** What the file's thumbnail shows: its first page's visible top-level nodes (room-thumbnail.ts). */
+  /**
+   * What the file's thumbnail shows: the cover layer someone chose, else its first page's visible top-level nodes
+   * (room-thumbnail.ts).
+   */
   async thumbnailTarget(ctx, fileId) {
     const shell = await loadDoc(ctx, fileId, SHELL);
-    const first = new ShellDoc(shell.ydoc).pages()[0];
+    const pages = new ShellDoc(shell.ydoc).pages();
+    const first = pages[0];
     if (!first) return null;
-    const page = openPage(shell, await loadDoc(ctx, fileId, first.id));
-    try {
-      const target = thumbnailPage(page);
-      return target ? { pageId: first.id, ...target } : null;
-    } finally {
-      page.dispose();
+    const covered = pages.find((candidate) => candidate.cover && candidate.id !== first.id);
+    for (const candidate of covered ? [covered, first] : [first]) {
+      const page = openPage(shell, await loadDoc(ctx, fileId, candidate.id));
+      try {
+        const target = thumbnailPage(page, candidate.id);
+        if (target) return { pageId: candidate.id, ...target };
+      } finally {
+        page.dispose();
+      }
     }
+    return null;
   },
 
   /** What an agent touched on a page (or released), for its working indicator. */

@@ -13,7 +13,7 @@ import { wrapInFrame } from "../actions";
 import { readStroke, strokeStyles } from "../panels/css-values";
 import { sizeStyles } from "../panels/use-selection";
 import type { EditorStore, Rect } from "../store";
-import { selectedRange, textPieces, togglePatch } from "../text-format";
+import { selectedRange, textPieces, togglePatch, writeTextStyles } from "../text-format";
 
 // The remaining editing commands behind the shortcuts in shortcuts.ts: align and
 // distribute, resize to fit or fill, clip content, select others, unlock all, collapse layers, resize with the
@@ -177,10 +177,35 @@ function texts(store: EditorStore) {
     .filter((node) => node?.type === "text" && !store.isLocked(node.id));
 }
 
-/** One text property stepped on every selected text layer, from its computed value. */
-function stepText(store: EditorStore, read: (styles: CSSStyleDeclaration, own: Styles) => StyleInput | null) {
+/** The text values a step reads: the layer's computed ones, or a run's own over them. */
+type TextMetrics = Pick<CSSStyleDeclaration, "fontSize" | "fontWeight" | "letterSpacing" | "lineHeight">;
+
+/**
+ * One text property stepped on every selected text layer, from its computed value. With characters selected in a
+ * text being typed into, only those change (line height, a paragraph style, still goes on the layer), stepped from
+ * the first selected character's own value.
+ */
+function stepText(store: EditorStore, read: (styles: TextMetrics, own: Styles) => StyleInput | null) {
   const nodes = texts(store);
   if (!nodes.length) return;
+  const range = selectedRange(store);
+  const layer = range ? nodes.find((node) => node?.id === range.id) : undefined;
+  const element = layer && store.elements.get(layer.id);
+  if (range && layer && element) {
+    const own = textPieces(layer, range)[0]?.styles ?? layer.styles;
+    const computed = getComputedStyle(element);
+    const pick = (prop: keyof TextMetrics) => (own[prop] && /^-?[\d.]/.test(own[prop]) ? own[prop] : computed[prop]);
+    const metrics: TextMetrics = {
+      fontSize: pick("fontSize"),
+      fontWeight: pick("fontWeight"),
+      letterSpacing: pick("letterSpacing"),
+      lineHeight: computed.lineHeight,
+    };
+    const styles = read(metrics, own);
+    if (styles) writeTextStyles(store, [layer.id], styles);
+    store.checkpoint();
+    return;
+  }
   store.edit((doc) => {
     for (const node of nodes) {
       const element = node && store.elements.get(node.id);
@@ -224,6 +249,23 @@ export function stepLineHeight(store: EditorStore, delta: number) {
     const current = cs.lineHeight === "normal" ? Math.round(size * 1.2) : Number.parseFloat(cs.lineHeight);
     return { lineHeight: `${Math.max(1, Math.round(current) + delta)}px` };
   });
+}
+
+/**
+ * The text step a key asks for, or null: Ctrl Shift < > font size, Ctrl Alt < > weight, Alt < > letter spacing and
+ * Alt Shift < > line height (by the key's position, so Alt's typed characters on a Mac don't matter).
+ */
+export function textStepKey(
+  event: Pick<KeyboardEvent, "code" | "altKey" | "shiftKey">,
+  mod: boolean,
+): ((store: EditorStore) => void) | null {
+  const delta = event.code === "Comma" ? -1 : event.code === "Period" ? 1 : 0;
+  if (!delta) return null;
+  if (mod && event.shiftKey && !event.altKey) return (store) => stepFontSize(store, delta);
+  if (mod && event.altKey && !event.shiftKey) return (store) => stepFontWeight(store, delta);
+  if (!mod && event.altKey && !event.shiftKey) return (store) => stepLetterSpacing(store, delta);
+  if (!mod && event.altKey && event.shiftKey) return (store) => stepLineHeight(store, delta);
+  return null;
 }
 
 export function setTextAlign(store: EditorStore, align: "left" | "center" | "right" | "justify") {

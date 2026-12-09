@@ -22,6 +22,7 @@ import { type CSSProperties, useLayoutEffect, useRef } from "react";
 import { hasMod } from "~/lib/platform";
 import { useEditor } from "../store";
 import { backspaceEndsList, runStyles, sharedLink, textPieces, togglePatch } from "../text-format";
+import { textStepKey } from "../tools/commands";
 import { type Anchor, anchorRange, resolveAnchor, textType } from "./text-anchor";
 
 // Typing straight into the text on the canvas, formatting included (@straye/doc rich-text.ts). The element's content
@@ -763,6 +764,15 @@ export function TextEditor({
         if (mod && event.shiftKey && (event.code === "Digit8" || event.code === "Digit7")) {
           event.preventDefault();
           toggleList(event.code === "Digit8" ? "bullet" : "ordered");
+          return;
+        }
+        // Font size, weight, letter spacing and line height step as they do on a selected layer: on the selected
+        // characters, or on the whole text with only a caret.
+        const step = textStepKey(event, mod);
+        if (step) {
+          event.preventDefault();
+          publish(range());
+          step(store);
           return;
         }
         if (!mod || event.altKey) return;

@@ -8,6 +8,7 @@ import {
   componentCode,
   effectiveStyles,
   formatVideoTime,
+  ICON_SETS,
   type NodeData,
   nodeRuns,
   PrototypeCode,
@@ -673,9 +674,7 @@ function assetMeta(store: EditorStore, asset: InspectAsset): string {
     return [asset.video.type === "video/webm" ? "WebM" : "MP4", length].filter(Boolean).join(" ");
   }
   if (asset.kind === "svg")
-    return [asset.icon ? `${asset.icon.set === "lucide" ? "Lucide" : "Hugeicons"} icon` : "SVG", size]
-      .filter(Boolean)
-      .join(" ");
+    return [asset.icon ? `${ICON_SETS[asset.icon.set].label} icon` : "SVG", size].filter(Boolean).join(" ");
   return [formatLabel(asset, "original"), size].filter(Boolean).join(" ");
 }
 

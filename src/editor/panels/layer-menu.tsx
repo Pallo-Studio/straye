@@ -173,6 +173,8 @@ export function LayerContextMenu() {
   // Layers stored on this page (not drawn from an instance's main) can move to another page.
   const stored = nodes.filter((node) => !node?.source).map((node) => node?.id as string);
   const otherPages = store.pages().filter((candidate) => candidate.id !== store.view.pageId);
+  // The selected artboard is already the file's cover.
+  const cover = page && store.pages().some((each) => each.id === store.view.pageId && each.cover === first?.id);
   const hidden = any && nodes.every((node) => node?.hidden);
   const locked = any && nodes.every((node) => node?.locked);
   const image = nodes.length === 1 ? imageOf(store, first?.id) : null;
@@ -263,6 +265,20 @@ export function LayerContextMenu() {
                               </Item>
                             ))}
                           </Submenu>
+                        )}
+                        {/* An artboard can be the file's cover on the dashboard (thumbnails.ts thumbnailIds). */}
+                        {page && first && (
+                          <Item
+                            onClick={() =>
+                              run(
+                                () =>
+                                  void store.edit((doc) => doc.setCover(store.view.pageId, cover ? null : first.id)),
+                                cover ? "The file's card shows the first page again" : "Set as the file's thumbnail",
+                              )
+                            }
+                          >
+                            {cover ? "Remove as thumbnail" : "Set as thumbnail"}
+                          </Item>
                         )}
                       </>
                     )}
