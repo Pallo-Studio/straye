@@ -1365,6 +1365,10 @@ export class EditorStore {
     if (!measure) return null;
     const measured = this.measure(id);
     if (!measured) return null;
+    // Only a layer of the open page is kept. Right after a page switch the previous page stays mounted until React
+    // draws the new one, and a box read from it then (the board plan reads its old ids) would outlive the switch:
+    // agents' outlines and tags for frames on other pages landed on this one.
+    if (!node) return { box: measured, pure: false };
     // Text being typed into changes size with every key, before the doc hears of it.
     if (!this.view.editingText || this.layout.rootOf(id) !== this.layout.rootOf(this.view.editingText))
       this.layout.keep(id, measured, false);

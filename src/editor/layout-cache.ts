@@ -201,13 +201,17 @@ export class LayoutCache {
     this.scheduleSettle();
   }
 
-  /** A page switch or a full re-read: nothing kept. */
+  /**
+   * A page switch or a full re-read: nothing kept, and nothing read from the DOM kept until the next frame, since
+   * the DOM shows the page before until React has drawn this one.
+   */
   clear() {
     this.boxes.clear();
     this.versions.clear();
     this.staleRoots.clear();
     this.epoch++;
     this.geometry++;
+    this.domStale();
   }
 
   /**
