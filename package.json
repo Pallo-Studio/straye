@@ -78,8 +78,10 @@
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
     "@edge-runtime/vm": "^5.0.0",
+    "@iconify-json/reicon": "1.2.7",
     "@modelcontextprotocol/client": "^2.2.0",
     "@playwright/test": "^1.65.1",
+    "@tabler/icons": "3.56.0",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/router-plugin": "^1.168.41",
     "@types/fontkit": "^2.0.9",
@@ -90,6 +92,7 @@
     "convex-test": "^0.0.60",
     "happy-dom": "^20.14.5",
     "lucide-static": "1.49.0",
+    "reicon-react": "1.2.7",
     "tailwindcss": "^4.3.3",
     "three": "0.185.0",
     "typescript": "^7.0.2",

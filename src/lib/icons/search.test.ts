@@ -96,3 +96,19 @@ describe("inserting icons", () => {
     expect(unmodifiedIcon(node)?.component).toBe("Heart");
   });
 });
+
+describe("Tabler and Reicon data", () => {
+  it("loads both, searchable, with their packages' component names", async () => {
+    const tabler = buildIndex(await loadIconSet("tabler"));
+    const reicon = buildIndex(await loadIconSet("reicon"));
+    expect(tabler.data).toMatchObject({ set: "tabler", license: "MIT", package: "@tabler/icons-react" });
+    expect(reicon.data).toMatchObject({ set: "reicon", license: "MIT", package: "reicon-react" });
+    expect(tabler.data.icons.length).toBeGreaterThan(5000);
+    expect(reicon.data.icons.length).toBeGreaterThan(2500);
+    expect(iconByName(tabler, "arrow-up-right")?.component).toBe("IconArrowUpRight");
+    expect(iconByName(reicon, "home")?.component).toBe("Home");
+    expect(searchIcons(tabler, "search").hits[0]?.name).toBe("search");
+    expect(searchIcons(reicon, "home").hits[0]?.name).toBe("home");
+    // Two sets of several MB each: parsing them takes seconds on a busy machine.
+  }, 30_000);
+});

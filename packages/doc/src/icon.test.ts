@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
 import { CanvasDoc } from "./doc";
 import { toJsx } from "./export";
 import { iconImports, iconSpec, iconSvg, markupHash, unmodifiedIcon } from "./icon";
@@ -96,5 +97,32 @@ describe("library icons", () => {
     expect(restored.node(id)?.icon).toEqual(doc.node(id)?.icon);
     const copy = doc.duplicateNodes([id]).ids[0] as string;
     expect(unmodifiedIcon(doc.requireNode(copy))).not.toBeNull();
+  });
+});
+
+describe("Tabler and Reicon", () => {
+  const BODY = '<path d="M5 12h14"/>';
+
+  it("fill a filled set's markup and take no stroke width", () => {
+    const svg = iconSvg(BODY, { size: 24, strokeWidth: 1.5, filled: true });
+    expect(svg).toContain('fill="currentColor"');
+    expect(svg).not.toContain("stroke");
+    const spec = iconSpec({ set: "reicon", name: "home", component: "Home", body: BODY, strokeWidth: 3 });
+    expect(spec.icon?.strokeWidth).toBe(1.5);
+    expect(spec.svg).not.toContain("stroke-width");
+  });
+
+  it("copy as each package's component", () => {
+    const tabler = iconSpec({ set: "tabler", name: "home", component: "IconHome", body: BODY, strokeWidth: 1.5 });
+    const reicon = iconSpec({ set: "reicon", name: "home", component: "Home", body: BODY });
+    const doc = new CanvasDoc(new Y.Doc());
+    const pageId = doc.ensurePage();
+    const ids = doc.insertSpecs([tabler, reicon], { parentId: null, pageId });
+    const code = toJsx(doc, ids);
+    expect(code).toContain("<IconHome size={24} stroke={1.5} />");
+    expect(code).toContain("<Home size={24} />");
+    expect(iconImports([tabler.icon, reicon.icon].filter((icon) => !!icon))).toBe(
+      'import { IconHome } from "@tabler/icons-react";\nimport { Home } from "reicon-react";',
+    );
   });
 });

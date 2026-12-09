@@ -1,4 +1,4 @@
-import { ICON_SETS, type IconSetId, iconSvg } from "@straye/doc";
+import { ICON_SETS, type IconSetId, iconSvg, isIconSet } from "@straye/doc";
 import {
   buildIndex,
   type IconHit,
@@ -20,14 +20,15 @@ const FILE_ID = { type: "string", description: "Which file to act on (its ID, as
 const SET = {
   type: "string",
   enum: Object.keys(ICON_SETS),
-  description: 'Optional. "lucide" (default, ISC licence) or "hugeicons" (Hugeicons free set, MIT licence).',
+  description:
+    'Optional. "lucide" (default, ISC licence), "hugeicons" (Hugeicons free set), "tabler" (Tabler Icons) or "reicon" (Reicon outline, drawn filled, so no stroke width); all but Lucide are MIT.',
 };
 
 export const ICON_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "search_icons",
     description:
-      "Search the built-in icon library: Lucide, or the free Hugeicons set. Matches icon names and each icon's search words (\"magnifying glass\" finds search), best first.\n- Returns each icon's name (what insert_icon takes), its set, its React component (from lucide-react, or HugeiconsIcon with @hugeicons/core-free-icons) and tags.\n- An empty query lists icons alphabetically; page with offset.\n- includeSvg adds each icon's markup at 24 px.",
+      "Search the built-in icon library: Lucide, the free Hugeicons set, Tabler Icons or Reicon. Matches icon names and each icon's search words (\"magnifying glass\" finds search), best first.\n- Returns each icon's name (what insert_icon takes), its set, its React component (from lucide-react, @tabler/icons-react or reicon-react, or HugeiconsIcon with @hugeicons/core-free-icons) and tags.\n- An empty query lists icons alphabetically; page with offset.\n- includeSvg adds each icon's markup at 24 px.",
     inputSchema: {
       $schema: SCHEMA,
       type: "object",
@@ -67,7 +68,8 @@ export const ICON_TOOL_DEFINITIONS: ToolDefinition[] = [
           type: "number",
           minimum: 0.25,
           maximum: 4,
-          description: "Optional. Stroke width on the 24 px grid (default 2 for Lucide, 1.5 for Hugeicons).",
+          description:
+            "Optional. Stroke width on the 24 px grid (default 2 for Lucide and Tabler, 1.5 for Hugeicons; Reicon ignores it).",
         },
         color: { type: "string", description: "Optional. CSS colour, e.g. var(--color-primary) or #111111." },
         layerName: { type: "string", description: "Optional layer name. Defaults to the icon's name." },
@@ -92,7 +94,7 @@ export function iconIndex(set: IconSetId): Promise<IconIndex> {
   return index;
 }
 
-const setOf = (value: unknown): IconSetId => (value === "hugeicons" ? "hugeicons" : "lucide");
+const setOf = (value: unknown): IconSetId => (isIconSet(value) ? value : "lucide");
 
 export async function searchIconsTool(args: Record<string, unknown>): Promise<ToolResult> {
   const set = setOf(args.set);
@@ -115,7 +117,13 @@ export async function searchIconsTool(args: Record<string, unknown>): Promise<To
           component: hit.component,
           tags: hit.tags.slice(0, 8),
           ...(args.includeSvg === true
-            ? { svg: iconSvg(hit.body, { size: 24, strokeWidth: index.data.strokeWidth }) }
+            ? {
+                svg: iconSvg(hit.body, {
+                  size: 24,
+                  strokeWidth: index.data.strokeWidth,
+                  filled: ICON_SETS[set].filled,
+                }),
+              }
             : {}),
         })),
         ...(offset + hits.length < total ? { nextOffset: offset + hits.length } : {}),

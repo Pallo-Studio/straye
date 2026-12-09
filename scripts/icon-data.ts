@@ -1,13 +1,14 @@
 // Builds the icon library's data (src/lib/icons/data/*.json) from the icon packages, so the editor and the MCP
-// server search and insert icons without shipping either package's code. Run after updating lucide-static or
-// @hugeicons/core-free-icons:
+// server search and insert icons without shipping any package's code. Run after updating lucide-static,
+// @hugeicons/core-free-icons, @tabler/icons or @iconify-json/reicon:
 //
 //   bun scripts/icon-data.ts
 //
 // Each file holds one set: its licence and package, then one row per icon, [name, search words, React component,
-// inner SVG markup]. Lucide's words are its own tags; Hugeicons' are the aliases its package exports each icon under.
+// inner SVG markup]. Lucide's and Tabler's words are their own tags; Hugeicons' are the aliases its package exports
+// each icon under; Reicon's are its categories.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -106,7 +107,78 @@ async function hugeicons() {
   };
 }
 
-for (const data of [lucide(), await hugeicons()]) {
+/** Tabler's outline set: elements like Lucide's, stroked from the root. @tabler/icons-react names them IconArrowUp. */
+function tabler() {
+  const base = dirname(require.resolve("@tabler/icons/package.json"));
+  const pkg = JSON.parse(readFileSync(join(base, "package.json"), "utf8")) as { version: string };
+  const nodes = JSON.parse(readFileSync(join(base, "tabler-nodes-outline.json"), "utf8")) as Record<string, Element[]>;
+  const meta = JSON.parse(readFileSync(join(base, "icons.json"), "utf8")) as Record<
+    string,
+    { tags?: (string | number)[]; category?: string }
+  >;
+  const icons = Object.keys(nodes)
+    .sort()
+    .map((name) => [
+      name,
+      [...new Set([...(meta[name]?.tags ?? []), meta[name]?.category ?? ""].map((tag) => String(tag).toLowerCase()))]
+        .filter(Boolean)
+        .join(" "),
+      `Icon${lucideComponent(name)}`,
+      markup(nodes[name] ?? [], () => false),
+    ]);
+  return {
+    set: "tabler",
+    label: "Tabler",
+    version: pkg.version,
+    license: "MIT",
+    package: "@tabler/icons-react",
+    strokeWidth: 2,
+    icons,
+  };
+}
+
+/**
+ * Reicon's outline weight, as reicon-react draws it (the Filled weight is a prop, which copied code would lose, so
+ * it is left out), with its Iconify package's categories as search words. Most outlines are filled shapes with the
+ * stroke baked in, so the set is `filled`: the SVG root fills in currentColor (@straye/doc iconSvg).
+ */
+function reicon() {
+  const base = dirname(require.resolve("reicon-react/package.json"));
+  const pkg = JSON.parse(readFileSync(join(base, "package.json"), "utf8")) as { version: string };
+  const iconify = dirname(require.resolve("@iconify-json/reicon/package.json"));
+  const categories = (
+    JSON.parse(readFileSync(join(iconify, "metadata.json"), "utf8")) as { categories?: Record<string, string[]> }
+  ).categories;
+  const words = new Map<string, string[]>();
+  for (const [category, names] of Object.entries(categories ?? {}))
+    for (const name of names) words.set(name, [...(words.get(name) ?? []), category.toLowerCase()]);
+  const rows: string[][] = [];
+  for (const file of readdirSync(join(base, "icons")).filter((each) => each.endsWith(".js"))) {
+    const source = readFileSync(join(base, "icons", file), "utf8");
+    // const Archive2 = createIcon('Archive2', { O: `<g ...>...</g>`, F: `...` }); and @see .../icons/archive2
+    const component = /createIcon\('(\w+)'/.exec(source)?.[1];
+    const outline = /\bO: `([^`]*)`/.exec(source)?.[1];
+    const name = /reicon\.dev\/icons\/([\w-]+)/.exec(source)?.[1];
+    if (!component || !outline || !name) continue;
+    const body = outline
+      .replace(/\s*\n\s*/g, "")
+      .replace(/^<g fill="currentColor">([\s\S]*)<\/g>$/, "$1")
+      .replace(/-?\d*\.\d{4,}(e-?\d+)?/g, (number) => String(Number(Number(number).toFixed(3))));
+    rows.push([name, (words.get(name) ?? []).join(" "), component, body]);
+  }
+  rows.sort((a, b) => (a[0] as string).localeCompare(b[0] as string));
+  return {
+    set: "reicon",
+    label: "Reicon",
+    version: pkg.version,
+    license: "MIT",
+    package: "reicon-react",
+    strokeWidth: 1.5,
+    icons: rows,
+  };
+}
+
+for (const data of [lucide(), await hugeicons(), tabler(), reicon()]) {
   const file = join(out, `${data.set}.json`);
   const text = JSON.stringify(data);
   writeFileSync(file, `${text}\n`);
