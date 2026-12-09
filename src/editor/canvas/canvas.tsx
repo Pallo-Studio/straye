@@ -4,6 +4,7 @@ import { CommentsLayer } from "../comments/layer";
 import { useMotionPlaying } from "../motion/clock";
 import { openCanvasMenu } from "../panels/layer-menu";
 import { useEditor, useTokens, useView } from "../store";
+import { CAMERA_SETTLE_MS } from "./board-plan";
 import { WidthPreview } from "./breakpoint-preview";
 import { holdHistorySwipe } from "./history-swipe";
 import { type Handle, type Interactions, nodeAtPoint } from "./interactions";
@@ -16,7 +17,6 @@ import { PeersLayer } from "./peers";
 // top. The pixel grid appears from 600% zoom.
 
 const PIXEL_GRID_FROM = 6;
-const CAMERA_SETTLE_MS = 200;
 
 export function Canvas({ interactions }: { interactions: Interactions }) {
   const store = useEditor();

@@ -34,6 +34,7 @@ import { contains, type EditorStore, useChildIds, useEditor, useNode, useViewFie
 import { VideoLayer } from "../video-fill/layer";
 import { BoardPictures } from "./bitmaps";
 import { BITMAP_BELOW_ZOOM, type BoardPlan, planBoards } from "./board-plan";
+import { coverBoards, isCovered, setCovered, watchMotion } from "./cover";
 import { type PaintedExtent, planExtent } from "./paints-outside";
 import { TextEditor } from "./text-editor";
 
@@ -72,6 +73,8 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
       if (element) {
         ref.current = element;
         store.elements.set(id, element);
+        // An artboard covered while its element was swapped for another (cover.ts).
+        if (isCovered(store, id)) setCovered(store, id, true);
         return;
       }
       if (store.elements.get(id) === ref.current) store.elements.delete(id);
@@ -230,11 +233,24 @@ function FillLayers({ node }: { node: NodeData }) {
 export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string }) {
   const ids = useChildIds(null, pageId);
   const plan = useBoardPlan(ids);
+  const store = useEditor();
+  // A covered artboard keeps its layers mounted but skips laying them out and drawing them, under its picture.
+  useLayoutEffect(() => coverBoards(store, plan.covered.keys()), [plan, store]);
+  useEffect(() => () => coverBoards(store, []), [store]);
   return (
     <>
       <MotionClock />
       {ids.map((id) => {
-        if (plan.live.has(id)) return <NodeView key={id} id={id} />;
+        if (plan.live.has(id)) {
+          const cover = plan.covered.get(id);
+          // The same shape covered or not, so covering one never remounts its layers.
+          return (
+            <Fragment key={id}>
+              <NodeView id={id} />
+              {cover && <BoardPicture id={id} url={cover} />}
+            </Fragment>
+          );
+        }
         const picture = plan.pictures.get(id);
         if (picture) return <BoardPicture key={id} id={id} url={picture} />;
         return plan.placeholders.has(id) ? <BoardPlaceholder key={id} id={id} /> : null;
@@ -328,8 +344,19 @@ const NO_PEERS: Peer[] = [];
 /** Which top-level nodes are live, drawn from a picture, or left out, following the camera (board-plan.ts). */
 function useBoardPlan(ids: string[]): BoardPlan {
   const store = useEditor();
-  const peers = usePresenceValue((presence) => presence.peers, NO_PEERS);
+  // Selections and work only: the same array while other people's pointers move, so a cursor gliding over the canvas
+  // doesn't read the plan again every frame. Which artboards are under those pointers is read on its own, as a key.
+  const work = usePresenceValue((presence) => presence.work, NO_PEERS);
+  const underCursors = usePresenceValue(
+    (presence) => boardsUnderCursors(store, presence.peers, ids, store.view.pageId),
+    "",
+  );
   const pictures = usePictures(store);
+  /**
+   * Whether the camera is moving or a page has just opened: someone else's artboards are drawn from their pictures
+   * meanwhile (board-plan.ts).
+   */
+  const moving = useRef<() => boolean>(() => false);
   const previous = useRef<BoardPlan | null>(null);
   const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
   const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent }>());
@@ -337,8 +364,10 @@ function useBoardPlan(ids: string[]): BoardPlan {
   const wake = useMemo(() => () => store.mountsChanged(), [store]);
   const subscribe = useCallback(
     (listener: () => void) => {
+      const motion = watchMotion(store, listener);
+      moving.current = motion.moving;
       const offs = [
-        store.subscribeField("camera", listener),
+        motion.off,
         store.subscribeField("selection", listener),
         store.subscribeField("editingText", listener),
         store.subscribeField("pathEdit", listener),
@@ -353,6 +382,7 @@ function useBoardPlan(ids: string[]): BoardPlan {
         pictures.subscribe(listener),
       ];
       return () => {
+        moving.current = () => false;
         for (const off of offs) off();
       };
     },
@@ -371,18 +401,13 @@ function useBoardPlan(ids: string[]): BoardPlan {
       if (r) active.add(r);
     }
     // Collaborators' and agents' selections and work keep their artboards live; so does a cursor over one.
-    for (const peer of peers) {
+    const others = new Set<string>(underCursors ? underCursors.split(" ") : []);
+    for (const peer of work) {
       if (peer.state.page !== undefined && peer.state.page !== view.pageId) continue;
       for (const id of [...(peer.state.selection ?? []), ...(peer.state.working?.nodeIds ?? [])]) {
         const r = root(id);
-        if (r) active.add(r);
+        if (r) others.add(r);
       }
-      const cursor = peer.state.cursor;
-      if (cursor)
-        for (const id of ids) {
-          const box = store.rect(id);
-          if (box && contains(box, cursor)) active.add(id);
-        }
     }
     const extentOf = (id: string): PaintedExtent | null => {
       // Its content, and every box on the canvas (tokens, fonts, the preview drop them all).
@@ -390,7 +415,7 @@ function useBoardPlan(ids: string[]): BoardPlan {
       const known = extentCache.current.get(id);
       if (known?.version === version) return known.extent;
       // Live whatever the camera: not walked while it is being worked on, which would measure its layers every frame.
-      if (active.has(id)) {
+      if (active.has(id) || others.has(id)) {
         const box = store.rect(id);
         return known ? known.extent : box && { box, spills: false };
       }
@@ -408,6 +433,9 @@ function useBoardPlan(ids: string[]): BoardPlan {
       // Culled by where it paints, layers hanging outside it included (paints-outside.ts).
       boxOf: (id) => extentOf(id)?.box ?? null,
       active,
+      others,
+      moving: moving.current(),
+      lastPictureOf: (id) => pictures.last(id),
       pictureOf: (id) => pictures.current(id),
       still: (id) => {
         // A picture is the artboard's box alone: one with layers hanging outside it, or not yet known, stays live.
@@ -433,6 +461,20 @@ function useBoardPlan(ids: string[]): BoardPlan {
     for (const id of plan.live) pictures.request(id);
   });
   return plan;
+}
+
+/** The top-level nodes other people's pointers are over on this page, as a key ("" for none). */
+function boardsUnderCursors(store: EditorStore, peers: readonly Peer[], ids: readonly string[], pageId: string | null) {
+  let key = "";
+  for (const peer of peers) {
+    const cursor = peer.state.cursor;
+    if (!cursor || (peer.state.page !== undefined && peer.state.page !== pageId)) continue;
+    for (const id of ids) {
+      const box = store.rect(id);
+      if (box && contains(box, cursor)) key += key ? ` ${id}` : id;
+    }
+  }
+  return key;
 }
 
 /**

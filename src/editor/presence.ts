@@ -21,6 +21,13 @@ const MAX_ZOOM = 256;
 
 export class Presence {
   peers: Peer[] = [];
+  /**
+   * Everyone else without their pointers and viewports: what they have selected and are working on. The same array
+   * while only pointers and cameras move (replayed cursors change the peers every frame), so what draws from it,
+   * which artboards stay live and the outlines of others' work, isn't worked out again each frame.
+   */
+  work: Peer[] = [];
+  private workKey = "[]";
   participants: Participant[] = [];
   pageWork = new Map<string, string>();
   /** The awareness client being followed, if any. */
@@ -91,6 +98,15 @@ export class Presence {
     }
     peers.sort((a, b) => a.clientId - b.clientId);
     this.peers = peers;
+    const work = peers.map(({ clientId, state: { cursor: _cursor, viewport: _viewport, ...state } }) => ({
+      clientId,
+      state,
+    }));
+    const workKey = JSON.stringify(work);
+    if (workKey !== this.workKey) {
+      this.work = work;
+      this.workKey = workKey;
+    }
 
     // Newest tab wins for each person, and never yourself in another tab.
     const byUser = new Map<string, Participant>();

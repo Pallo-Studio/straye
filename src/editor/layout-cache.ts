@@ -111,6 +111,11 @@ export class LayoutCache {
   private readonly staleRoots = new Set<string>();
   /** The whole canvas is waiting for a frame (the camera, tokens, fonts or the preview moved). */
   private staleAll = false;
+  /**
+   * Artboards drawn from their picture with their layers skipped (canvas/cover.ts): their DOM isn't laid out, so no
+   * box read from it is kept until they are uncovered and drawn again.
+   */
+  private readonly covered = new Set<string>();
   private settleFrame = 0;
   /** Called once, when the DOM next shows the doc and the camera (whenSettled). */
   private readonly settled = new Set<() => void>();
@@ -135,7 +140,24 @@ export class LayoutCache {
 
   /** Whether the DOM under `id`'s artboard shows the doc as it is (no edit waiting to be drawn). */
   fresh(id: string): boolean {
-    return !this.staleAll && !this.staleRoots.has(this.rootOf(id));
+    const root = this.rootOf(id);
+    return !this.staleAll && !this.staleRoots.has(root) && !this.covered.has(root);
+  }
+
+  /**
+   * An artboard's layers stop being laid out (covered) or start again. Uncovered, everything inside it is read again
+   * once the DOM has drawn it: anything measured while it was covered, or edited meanwhile, is dropped.
+   */
+  cover(rootId: string, covered: boolean) {
+    if (covered) {
+      this.covered.add(rootId);
+      return;
+    }
+    if (!this.covered.delete(rootId)) return;
+    this.dropSubtree(rootId);
+    this.staleRoots.add(rootId);
+    this.geometry++;
+    this.scheduleSettle();
   }
 
   /** The top-level node `id` sits in (itself when top level). */

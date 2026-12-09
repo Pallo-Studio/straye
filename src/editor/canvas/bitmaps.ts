@@ -21,6 +21,14 @@ const MAX_PIXELS = 1600 * 1600;
 
 type Picture = { key: string; url: string };
 
+/** How long a replaced picture's URL stays valid, for an image still showing it until the canvas draws the new one. */
+const REVOKE_AFTER_MS = 2_000;
+
+/** Whether two picture keys (version:epoch:preview) are of the same look: the same tokens and preview mode. */
+export function sameLook(a: string, b: string): boolean {
+  return a.slice(a.indexOf(":")) === b.slice(b.indexOf(":"));
+}
+
 export class BoardPictures {
   private readonly pictures = new Map<string, Picture>();
   private readonly queue = new Set<string>();
@@ -79,6 +87,16 @@ export class BoardPictures {
   current(id: string): string | undefined {
     const picture = this.pictures.get(id);
     return picture && picture.key === this.key(id) ? picture.url : undefined;
+  }
+
+  /**
+   * The last picture drawn of an artboard in the canvas's current look (tokens and preview mode), even if its layers
+   * have been edited since: what covers an artboard someone else is working on while the camera moves
+   * (board-plan.ts covered). A picture of another look is never answered.
+   */
+  last(id: string): string | undefined {
+    const picture = this.pictures.get(id);
+    return picture && sameLook(picture.key, this.key(id)) ? picture.url : undefined;
   }
 
   /** Asks for a picture of a mounted artboard, drawn when the browser is next idle. */
@@ -171,12 +189,13 @@ export class BoardPictures {
     } finally {
       dispose();
     }
-    // Edited while it was drawn: this picture is already out of date.
-    if (!blob || this.disposed || key !== this.key(id)) return;
+    if (!blob || this.disposed) return;
     const old = this.pictures.get(id);
-    if (old) URL.revokeObjectURL(old.url);
+    // Kept even when it was edited while drawn, as the artboard's last picture (last); current() won't answer it.
     this.pictures.set(id, { key, url: URL.createObjectURL(blob) });
     for (const listener of this.listeners) listener();
+    // The old one may still be on screen until the canvas has drawn the new one: let go once it has.
+    if (old) setTimeout(() => URL.revokeObjectURL(old.url), REVOKE_AFTER_MS);
   }
 }
 
