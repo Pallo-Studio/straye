@@ -101,6 +101,13 @@ export const setOnce = internalMutation({
  * After a tool call: the artboards it touched join the agent's indicator, which lasts WORKING_MS from the last touch,
  * and the ones it finished leave it. The indicator names the page touched last, so browsers on another page still
  * show the work there (src/editor/page-work.ts). One row per agent and file (live.ts list reads them).
+ *
+ * An agent calls tools several times a second, often two at once, and every call lands here. So the row is written
+ * only when what browsers see changes (its frames, page or name) or its expiry needs pushing out: a touch sets the
+ * expiry WORKING_REFRESH_MS past WORKING_MS, and touches until it is that close again only read the row. Read-only
+ * calls can't conflict with each other, where writing on every call made concurrent calls for one agent conflict.
+ * One expiry job per row (expireWorking reschedules itself while the agent keeps working) rather than one per call,
+ * each of which ran 40 seconds later reading the row the agent was still writing.
  */
 export const working = internalMutation({
   args: {
@@ -118,28 +125,38 @@ export const working = internalMutation({
       .query("agentPresence")
       .withIndex("by_key", (q) => q.eq("fileId", fileId).eq("keyId", agent.keyId))
       .unique();
-    const live = row && row.expiresAt > now ? row.nodeIds : [];
+    const alive = row && row.expiresAt > now ? row : null;
+    const live = alive?.nodeIds ?? [];
     const gone = release === "all" ? null : new Set(release ?? []);
     const nodeIds = gone ? [...new Set([...live, ...touched])].filter((id) => !gone.has(id)).slice(-200) : [];
     if (!nodeIds.length) {
       if (row) await ctx.db.delete(row._id);
       return null;
     }
-    const expiresAt = touched.length ? now + WORKING_MS : (row?.expiresAt ?? now + WORKING_MS);
-    const fields = {
-      name: agent.name,
-      pageId: (touched.length ? pageId : null) ?? row?.pageId ?? pageId ?? "",
-      nodeIds,
-      expiresAt,
-    };
+    const nextPage = (touched.length ? pageId : null) ?? row?.pageId ?? pageId ?? "";
+    const unchanged =
+      !!alive && alive.name === agent.name && alive.pageId === nextPage && sameIds(alive.nodeIds, nodeIds);
+    // Still lasting WORKING_MS from now: nothing to write.
+    if (unchanged && (!touched.length || alive.expiresAt >= now + WORKING_MS)) return null;
+    const expiresAt = touched.length ? now + WORKING_MS + WORKING_REFRESH_MS : (alive?.expiresAt ?? now + WORKING_MS);
+    const fields = { name: agent.name, pageId: nextPage, nodeIds, expiresAt };
     if (row) await ctx.db.patch(row._id, fields);
     else await ctx.db.insert("agentPresence", { fileId, keyId: agent.keyId, ...fields });
-    // Gone on time, rather than at the next minute's sweep (live.ts expireAgents).
-    await ctx.scheduler.runAt(expiresAt + 50, internal.docOpsData.expireWorking, { fileId, keyId: agent.keyId });
+    // Gone on time, rather than at the next minute's sweep (live.ts expireAgents). A row already there has its job.
+    if (!row)
+      await ctx.scheduler.runAt(expiresAt + 50, internal.docOpsData.expireWorking, { fileId, keyId: agent.keyId });
     return null;
   },
 });
 
+/** How far past WORKING_MS a touch sets the expiry, so the touches in between don't write. */
+export const WORKING_REFRESH_MS = 5_000;
+
+function sameIds(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+/** Drops an agent's indicator once it has run out, or comes back when it will have (one job per row). */
 export const expireWorking = internalMutation({
   args: { fileId: v.id("files"), keyId: v.string() },
   returns: v.null(),
@@ -148,7 +165,9 @@ export const expireWorking = internalMutation({
       .query("agentPresence")
       .withIndex("by_key", (q) => q.eq("fileId", fileId).eq("keyId", keyId))
       .unique();
-    if (row && row.expiresAt <= Date.now()) await ctx.db.delete(row._id);
+    if (!row) return null;
+    if (row.expiresAt <= Date.now()) await ctx.db.delete(row._id);
+    else await ctx.scheduler.runAt(row.expiresAt + 50, internal.docOpsData.expireWorking, { fileId, keyId });
     return null;
   },
 });

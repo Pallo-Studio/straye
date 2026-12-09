@@ -200,6 +200,51 @@ describe("MCP tools on the docs in Convex", () => {
     expect(await row()).toBeNull();
   });
 
+  it("writes an agent's indicator only when it changes, with one expiry job however many calls", async () => {
+    const t = setup();
+    const { fileId, pageId } = await file(t);
+    const touch = (touched: string[], release?: string[]) =>
+      t.mutation(internal.docOpsData.working, {
+        fileId,
+        agent: AGENT,
+        pageId,
+        touched,
+        ...(release ? { release } : {}),
+      });
+    const row = () => t.run((ctx) => ctx.db.query("agentPresence").first());
+    const jobs = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.system.query("_scheduled_functions").collect()).filter(
+          (job) => job.name.includes("expireWorking") && job.state.kind === "pending",
+        ),
+      );
+    await touch(["a1"]);
+    const first = await row();
+    // Tool calls touching the same frame a moment later, two at once as agents send them: nothing written.
+    vi.advanceTimersByTime(1_000);
+    await Promise.all([touch(["a1"]), touch(["a1"])]);
+    expect(await row()).toEqual(first);
+    // A new frame is written at once.
+    await touch(["a2"]);
+    expect((await row())?.nodeIds).toEqual(["a1", "a2"]);
+    // Once the expiry is closer than WORKING_MS, a touch pushes it out again.
+    vi.advanceTimersByTime(6_000);
+    const before = (await row())?.expiresAt as number;
+    await touch(["a2"]);
+    expect((await row())?.expiresAt).toBeGreaterThan(before);
+    expect(await jobs()).toHaveLength(1);
+
+    // The one job comes back while the agent is still working, and drops the row once it has run out.
+    vi.advanceTimersByTime(40_000);
+    await t.finishInProgressScheduledFunctions();
+    expect(await row()).not.toBeNull();
+    expect(await jobs()).toHaveLength(1);
+    vi.advanceTimersByTime(10_000);
+    await t.finishInProgressScheduledFunctions();
+    expect(await row()).toBeNull();
+    expect(await jobs()).toHaveLength(0);
+  });
+
   it("notes moves between pages until they are cleared", async () => {
     const t = setup();
     const { fileId } = await file(t);
