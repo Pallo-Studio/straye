@@ -81,6 +81,14 @@ export class BoardPictures {
     return picture && picture.key === this.key(id) ? picture.url : undefined;
   }
 
+  /**
+   * The last picture drawn of an artboard, even if it has been edited since: what covers an artboard someone else is
+   * working on while the camera moves (board-plan.ts covered), where a moment-old picture reads the same.
+   */
+  last(id: string): string | undefined {
+    return this.pictures.get(id)?.url;
+  }
+
   /** Asks for a picture of a mounted artboard, drawn when the browser is next idle. */
   request(id: string) {
     if (this.disposed || this.current(id)) return;
@@ -171,11 +179,12 @@ export class BoardPictures {
     } finally {
       dispose();
     }
-    // Edited while it was drawn: this picture is already out of date.
-    if (!blob || this.disposed || key !== this.key(id)) return;
+    if (!blob || this.disposed) return;
     const old = this.pictures.get(id);
     if (old) URL.revokeObjectURL(old.url);
+    // Kept even when it was edited while drawn, as the artboard's last picture (last); current() won't answer it.
     this.pictures.set(id, { key, url: URL.createObjectURL(blob) });
+    if (key !== this.key(id)) return;
     for (const listener of this.listeners) listener();
   }
 }

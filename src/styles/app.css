@@ -171,3 +171,10 @@
     opacity: 0;
   }
 }
+
+/* An artboard someone else is in, at low zoom while the camera moves, is drawn from its picture (canvas/board-plan.ts
+   covered): its layers stay mounted but aren't laid out or painted until the camera rests. */
+[data-world] > [data-board-covered] {
+  /* biome-ignore lint/complexity/noImportantStyles: overrides the inline content-visibility of clipped artboards (node-view.tsx). */
+  content-visibility: hidden !important;
+}

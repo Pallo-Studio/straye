@@ -31,6 +31,8 @@ export function PeersLayer() {
   const store = useEditor();
   const presence = usePresence();
   const peers = usePresenceValue((value) => value.peers, EMPTY_PEERS);
+  // Outlines come from selections and work, which stay the same while others' pointers move (presence.ts work).
+  const work = usePresenceValue((value) => value.work, EMPTY_PEERS);
   const camera = useView((view) => view.camera);
   const pageId = useView((view) => view.pageId);
   const tick = useView((view) => view.layoutTick);
@@ -63,7 +65,7 @@ export function PeersLayer() {
     const next: Outline[] = [];
     const frames: WorkingFrame[] = [];
     const outlined = new Set<string>();
-    for (const peer of peers) {
+    for (const peer of work) {
       const { state } = peer;
       // Agents work across pages: the page their presence names is the one they touched last (in a paged file), and
       // their nodes only measure on the page that shows them, so an agent's outlines are looked for on every page.
@@ -97,7 +99,7 @@ export function PeersLayer() {
         })
       : [];
     setTitled((previous) => (JSON.stringify(previous) === JSON.stringify(titles) ? previous : titles));
-  }, [peers, pageId, tick, store]);
+  }, [work, pageId, tick, store]);
 
   const toScreen = (rect: Rect): Rect => ({
     x: rect.x * camera.zoom + camera.x,

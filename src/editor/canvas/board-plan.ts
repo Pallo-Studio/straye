@@ -12,11 +12,17 @@ import type { Camera, Rect } from "../store";
 //   otherwise drawn as a plain box of its size and fill until its picture is ready: opening a big page zoomed out
 //   mounts no layers at all, and pictures fill in while the browser is idle.
 // - An artboard whose box isn't known yet (it hugs its content and was never drawn) is mounted, to be measured.
+// - Below BITMAP_BELOW_ZOOM, an artboard live only because someone else is in it (an agent working on it, a
+//   collaborator's selection or cursor) is covered by its last picture while the camera moves: it stays mounted, its
+//   layers are skipped (content-visibility) and the picture is drawn over them, so a pan or zoom doesn't paint every
+//   layer of every artboard agents are working on each frame. Once the camera rests it is live again, as before.
 
 /** Extra room around the viewport, as a share of its size on each side, inside which artboards mount. */
 export const MOUNT_MARGIN = 0.5;
 /** Mounted artboards stay until they are this far out (a share of the viewport on each side). */
 export const UNMOUNT_MARGIN = 1;
+/** How long after the camera last moved it counts as resting (canvas.tsx gives the world a layer until then). */
+export const CAMERA_SETTLE_MS = 200;
 /** Below this zoom, inactive artboards draw as pictures. */
 export const BITMAP_BELOW_ZOOM = 0.25;
 
@@ -33,6 +39,8 @@ export type BoardPlan = {
    * thumbnail, the pointer) go back to their box when let go.
    */
   held: ReadonlySet<string>;
+  /** Live artboards drawn from their last picture while the camera moves: the picture's URL. */
+  covered: ReadonlyMap<string, string>;
   zoom: number;
 };
 
@@ -42,8 +50,17 @@ export type PlanInput = {
   /** The viewport's size on screen. Zero before it has been measured: then everything mounts. */
   viewport: { width: number; height: number };
   boxOf: (id: string) => Rect | null;
-  /** Artboards that stay live whatever the zoom: selection, editing, collaborators, pins, the pointer. */
+  /** Artboards that stay live whatever the zoom: selection, editing, pins, the pointer. */
   active: ReadonlySet<string>;
+  /**
+   * Artboards live because someone else is in them: an agent's work, a collaborator's selection or cursor. Below
+   * BITMAP_BELOW_ZOOM they are covered by their last picture while the camera moves.
+   */
+  others?: ReadonlySet<string>;
+  /** Whether the camera is moving (a pan or zoom under way). */
+  moving?: boolean;
+  /** The last picture drawn of an artboard, even if it has been edited since. */
+  lastPictureOf?: (id: string) => string | undefined;
   /** A current picture of an artboard, if one has been drawn for its content as it is now. */
   pictureOf: (id: string) => string | undefined;
   /** Whether an artboard may be drawn as a picture at all (no shader or video fills, which move). */
@@ -68,17 +85,21 @@ export function worldViewport(camera: Camera, viewport: { width: number; height:
 }
 
 export function planBoards(input: PlanInput): BoardPlan {
-  const { ids, camera, viewport, boxOf, active, pictureOf, still, previous } = input;
+  const { ids, camera, viewport, boxOf, pictureOf, still, previous } = input;
+  const others = input.others ?? EMPTY;
+  const active = others.size ? new Set([...input.active, ...others]) : input.active;
   const live = new Set<string>();
   const pictures = new Map<string, string>();
   const placeholders = new Set<string>();
   const held = new Set<string>();
+  const covered = new Map<string, string>();
   const result = () =>
-    same(previous, live, pictures, placeholders, held, camera.zoom) ?? {
+    same(previous, live, pictures, placeholders, held, covered, camera.zoom) ?? {
       live,
       pictures,
       placeholders,
       held,
+      covered,
       zoom: camera.zoom,
     };
   // Before the canvas has measured its viewport nothing is known to be in view: nothing mounts yet (a frame later
@@ -113,9 +134,16 @@ export function planBoards(input: PlanInput): BoardPlan {
       held.add(id);
     }
     live.add(id);
+    // Someone else's artboard, at low zoom, while the camera moves: drawn from its last picture over its layers.
+    if (low && input.moving && others.has(id) && !input.active.has(id) && still(id)) {
+      const picture = pictureOf(id) ?? input.lastPictureOf?.(id);
+      if (picture) covered.set(id, picture);
+    }
   }
   return result();
 }
+
+const EMPTY: ReadonlySet<string> = new Set();
 
 /** The previous plan when nothing changed, so what renders it doesn't. */
 function same(
@@ -124,6 +152,7 @@ function same(
   pictures: Map<string, string>,
   placeholders: Set<string>,
   held: Set<string>,
+  covered: Map<string, string>,
   zoom: number,
 ): BoardPlan | null {
   if (
@@ -132,12 +161,14 @@ function same(
     previous.live.size !== live.size ||
     previous.pictures.size !== pictures.size ||
     previous.placeholders.size !== placeholders.size ||
-    previous.held.size !== held.size
+    previous.held.size !== held.size ||
+    previous.covered.size !== covered.size
   )
     return null;
   for (const id of held) if (!previous.held.has(id)) return null;
   for (const id of live) if (!previous.live.has(id)) return null;
   for (const id of placeholders) if (!previous.placeholders.has(id)) return null;
   for (const [id, url] of pictures) if (previous.pictures.get(id) !== url) return null;
+  for (const [id, url] of covered) if (previous.covered.get(id) !== url) return null;
   return previous;
 }
