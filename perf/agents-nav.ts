@@ -13,9 +13,12 @@ import { join } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { baseURL, email, password, readSeed, root } from "./config";
+import { signedIn } from "./agents-session";
+import { baseURL, readSeed, root } from "./config";
 
-const counts = (process.argv[2] ?? "0,12,30").split(",").map(Number);
+// `merge` puts every artboard back on the first page (for perf/agents-profile.ts) and stops.
+const merging = process.argv[2] === "merge";
+const counts = (merging ? "0" : (process.argv[2] ?? "0,12,30")).split(",").map(Number);
 const switches = Number(process.argv[3] ?? 20);
 const PAGES = 4;
 const file = readSeed().layers;
@@ -37,14 +40,6 @@ type Editor = {
   setPage(id: string): void;
 };
 
-async function signIn(page: Page) {
-  await page.goto(`${baseURL}/sign-in`);
-  await page.locator("#email").fill(email);
-  await page.locator("#password").fill(password);
-  await page.getByRole("button", { name: "Sign in with email" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"), { timeout: 60_000 });
-}
-
 async function open(page: Page) {
   await page.goto(`${baseURL}/file/${file.fileId}`);
   await page.waitForFunction(() => (window as unknown as { __editor?: unknown }).__editor, null, { timeout: 60_000 });
@@ -55,7 +50,9 @@ async function open(page: Page) {
 async function split(page: Page): Promise<Map<string, string[]>> {
   const pages = await page.evaluate(async (count) => {
     const store = (window as unknown as { __editor: Editor }).__editor;
-    const { moveNodesToPage } = (await import(/* @vite-ignore */ `${"/src/editor"}/pages.ts`)) as {
+    // The dev server's module, the one the app runs: a variable, so tsc doesn't try to resolve the path.
+    const pagesUrl = "/src/editor/pages.ts";
+    const { moveNodesToPage } = (await import(/* @vite-ignore */ pagesUrl)) as {
       moveNodesToPage(store: Editor, ids: string[], pageId: string): Promise<void>;
     };
     // Resumable: a page made but not yet filled is filled on the next run.
@@ -142,12 +139,33 @@ const agent = (i: number) => ({ keyId: `nav-agent-${i}`, name: "Straye" });
 
 const browser = await chromium.launch({ executablePath: process.env.PERF_CHROME || undefined });
 const viewport = { width: 1440, height: 900 };
-const context = await browser.newContext({ viewport });
+const { context, auth } = await signedIn(browser, { viewport });
 const page = await context.newPage();
-await signIn(page);
-const auth = await context.storageState();
 await open(page);
 page.setDefaultTimeout(0);
+if (merging) {
+  await page.evaluate(async () => {
+    const store = (window as unknown as { __editor: Editor }).__editor;
+    // The dev server's module, the one the app runs: a variable, so tsc doesn't try to resolve the path.
+    const pagesUrl = "/src/editor/pages.ts";
+    const { moveNodesToPage } = (await import(/* @vite-ignore */ pagesUrl)) as {
+      moveNodesToPage(store: Editor, ids: string[], pageId: string): Promise<void>;
+    };
+    const first = store.pages()[0]?.id as string;
+    for (const { id } of store.pages().slice(1)) {
+      store.setPage(id);
+      await new Promise((done) => setTimeout(done, 2500));
+      const boards = store.childIds(null, id);
+      if (boards.length) await moveNodesToPage(store, boards, first);
+      console.log(`moved back ${boards.length}`);
+    }
+    store.setPage(first);
+  });
+  await page.waitForTimeout(5000);
+  console.log("merged");
+  await browser.close();
+  process.exit(0);
+}
 page.on("console", (message) => message.text().startsWith("moved") && console.log(message.text()));
 const pages = await split(page);
 const ids = [...pages.keys()];
