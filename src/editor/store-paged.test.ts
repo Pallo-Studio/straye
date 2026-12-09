@@ -65,6 +65,62 @@ describe("the editor's store on a file stored per page", () => {
     store.detach();
   });
 
+  it("keeps no box read from the previous page's layers while a page switch is still being drawn", async () => {
+    const { store } = await open();
+    const dom = fakeCanvas(store);
+    // p2 loaded once already, so the switch shows it at once.
+    store.setPage("p2");
+    await settle();
+    store.setPage("p1");
+    dom.draw("p1");
+    const frame1 = store.childIds(null, "p1")[0] as string;
+
+    store.setPage("p2");
+    // What the board plan does on the switch, before React has drawn the new page: p1's layers are still mounted.
+    store.rect(frame1);
+    await settle();
+    dom.draw("p2");
+    // p1's frame isn't on the page any more, so nothing (an agent's working outline, say) is drawn for it.
+    expect(store.rect(frame1)).toBeNull();
+    expect(store.rect(store.childIds(null, "p2")[0] as string)).not.toBeNull();
+    store.detach();
+  });
+
+  it("shows only the last page's layers after 20 page switches in a row, however far drawing lagged", async () => {
+    const { store } = await open(4);
+    const dom = fakeCanvas(store);
+    await settle();
+    const pages = ["p1", "p2", "p3", "p4"];
+    // Each page loaded once, so every switch after is instant.
+    for (const pageId of pages) {
+      store.setPage(pageId);
+      await settle();
+    }
+    const ids = new Map(pages.map((pageId) => [pageId, store.childIds(null, pageId).slice()]));
+    for (const pageId of pages) {
+      store.setPage(pageId);
+      ids.set(pageId, store.childIds(null, pageId).slice());
+    }
+    dom.draw("p1");
+    let drawn = "p1";
+    for (let i = 0; i < 20; i++) {
+      const pageId = pages[(i * 3 + 1) % pages.length] as string;
+      store.setPage(pageId);
+      // The page drawn last is still on screen; its layers are read before React catches up, now and then.
+      for (const id of ids.get(drawn) ?? []) store.rect(id);
+      if (i % 3 === 0) {
+        dom.draw(pageId);
+        drawn = pageId;
+      }
+    }
+    await settle();
+    const last = store.view.pageId;
+    dom.draw(last);
+    for (const [pageId, list] of ids)
+      for (const id of list) expect(store.rect(id) !== null, `${pageId}'s ${id} on ${last}`).toBe(pageId === last);
+    store.detach();
+  });
+
   it("writes the open page's edits to its room and the page list to the shell's", async () => {
     const { server, store, serverNames } = await open();
     store.edit((doc) => doc.createArtboard("p1", { name: "Added" }));
@@ -397,3 +453,22 @@ describe("the editor's store on a file stored per page", () => {
     store.detach();
   });
 });
+
+/**
+ * Stands in for the canvas's DOM: `draw` mounts a page's top-level layers in a row (and takes the previous page's
+ * down, as React does once it has drawn the new page). They are measured, as the store does for layers the model
+ * can't place.
+ */
+function fakeCanvas(store: EditorStore) {
+  const box = (left: number) => ({ left, top: 0, width: 100, height: 100 });
+  store.viewport = { getBoundingClientRect: () => box(0) } as unknown as HTMLElement;
+  return {
+    draw(pageId: string) {
+      store.elements.clear();
+      store.childIds(null, pageId).forEach((id, index) => {
+        const element = { isConnected: true, offsetParent: {}, getBoundingClientRect: () => box(500 + index * 200) };
+        store.elements.set(id, element as unknown as HTMLElement);
+      });
+    },
+  };
+}
