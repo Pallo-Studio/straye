@@ -55,7 +55,7 @@ async function open(page: Page) {
 async function split(page: Page): Promise<Map<string, string[]>> {
   const pages = await page.evaluate(async (count) => {
     const store = (window as unknown as { __editor: Editor }).__editor;
-    const { moveNodesToPage } = (await import(/* @vite-ignore */ "/src/editor/pages.ts")) as {
+    const { moveNodesToPage } = (await import(/* @vite-ignore */ `${"/src/editor"}/pages.ts`)) as {
       moveNodesToPage(store: Editor, ids: string[], pageId: string): Promise<void>;
     };
     // Resumable: a page made but not yet filled is filled on the next run.

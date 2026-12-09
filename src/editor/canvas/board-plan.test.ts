@@ -130,6 +130,29 @@ describe("which artboards the canvas mounts", () => {
     expect(moved.covered.get("b0")).toBe("blob:b0");
   });
 
+  it("never covers an artboard that can't be a picture, and prefers a current picture to the last one", () => {
+    const camera = { x: 0, y: 0, zoom: 0.1 };
+    const viewport = { width: 1600, height: 600 };
+    const base = {
+      camera,
+      viewport,
+      others: new Set(["b0", "b1"]),
+      pictureOf: (id: string) => (id === "b0" ? "blob:b0-now" : undefined),
+      lastPictureOf: (id: string) => `blob:${id}-old`,
+      // b1 holds a video (it moves): a picture would freeze it.
+      still: (id: string) => id !== "b1",
+    };
+    const resting = plan(base);
+    const moving = plan({ ...base, moving: true, previous: resting });
+    expect(moving.covered.get("b0")).toBe("blob:b0-now");
+    expect(moving.covered.has("b1")).toBe(false);
+    expect(moving.live.has("b1")).toBe(true);
+    // Not mounted yet: b1 mounts as it always did, b0 shows its current picture.
+    const opened = plan({ ...base, moving: true });
+    expect(opened.pictures.get("b0")).toBe("blob:b0-now");
+    expect(opened.live.has("b1")).toBe(true);
+  });
+
   it("hands back the same plan when nothing changed, so nothing re-renders", () => {
     const first = plan({});
     expect(plan({ previous: first, camera: { x: -5, y: -5, zoom: 1 } })).toBe(first);

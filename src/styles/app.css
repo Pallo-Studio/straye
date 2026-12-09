@@ -172,9 +172,14 @@
   }
 }
 
-/* An artboard someone else is in, at low zoom while the camera moves, is drawn from its picture (canvas/board-plan.ts
-   covered): its layers stay mounted but aren't laid out or painted until the camera rests. */
+/* An artboard someone else is in, at low zoom while the camera moves, is drawn from its picture (canvas/cover.ts): its
+   layers stay mounted but aren't laid out or painted until the camera rests, it keeps the box it had, and it paints
+   nothing of its own under the picture (its fill would show twice through a translucent one). */
 [data-world] > [data-board-covered] {
   /* biome-ignore lint/complexity/noImportantStyles: overrides the inline content-visibility of clipped artboards (node-view.tsx). */
   content-visibility: hidden !important;
+  /* biome-ignore lint/complexity/noImportantStyles: overrides the inline contain-intrinsic-size of clipped artboards. */
+  contain-intrinsic-size: var(--board-cover-size) !important;
+  /* biome-ignore lint/complexity/noImportantStyles: an artboard's own visibility is inline. */
+  visibility: hidden !important;
 }

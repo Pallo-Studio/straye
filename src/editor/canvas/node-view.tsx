@@ -33,7 +33,8 @@ import { ShaderLayer } from "../shaders/layer";
 import { contains, type EditorStore, useChildIds, useEditor, useNode, useViewField } from "../store";
 import { VideoLayer } from "../video-fill/layer";
 import { BoardPictures } from "./bitmaps";
-import { BITMAP_BELOW_ZOOM, type BoardPlan, CAMERA_SETTLE_MS, planBoards } from "./board-plan";
+import { BITMAP_BELOW_ZOOM, type BoardPlan, planBoards } from "./board-plan";
+import { coverBoards, isCovered, setCovered, watchMotion } from "./cover";
 import { type PaintedExtent, planExtent } from "./paints-outside";
 import { TextEditor } from "./text-editor";
 
@@ -72,6 +73,8 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
       if (element) {
         ref.current = element;
         store.elements.set(id, element);
+        // An artboard covered while its element was swapped for another (cover.ts).
+        if (isCovered(store, id)) setCovered(store, id, true);
         return;
       }
       if (store.elements.get(id) === ref.current) store.elements.delete(id);
@@ -231,10 +234,9 @@ export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string })
   const ids = useChildIds(null, pageId);
   const plan = useBoardPlan(ids);
   const store = useEditor();
-  // A covered artboard keeps its layers mounted but skips drawing them (app.css), under its picture.
-  useLayoutEffect(() => {
-    for (const id of plan.live) store.elements.get(id)?.toggleAttribute("data-board-covered", plan.covered.has(id));
-  }, [plan, store]);
+  // A covered artboard keeps its layers mounted but skips laying them out and drawing them, under its picture.
+  useLayoutEffect(() => coverBoards(store, plan.covered.keys()), [plan, store]);
+  useEffect(() => () => coverBoards(store, []), [store]);
   return (
     <>
       <MotionClock />
@@ -354,7 +356,7 @@ function useBoardPlan(ids: string[]): BoardPlan {
    * Whether the camera is moving or a page has just opened: someone else's artboards are drawn from their pictures
    * meanwhile (board-plan.ts).
    */
-  const moving = useRef(false);
+  const moving = useRef<() => boolean>(() => false);
   const previous = useRef<BoardPlan | null>(null);
   const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
   const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent }>());
@@ -362,21 +364,10 @@ function useBoardPlan(ids: string[]): BoardPlan {
   const wake = useMemo(() => () => store.mountsChanged(), [store]);
   const subscribe = useCallback(
     (listener: () => void) => {
-      let rest: ReturnType<typeof setTimeout> | null = null;
-      // A pan, a zoom or a page switch: moving until CAMERA_SETTLE_MS after the last of them.
-      const move = () => {
-        moving.current = true;
-        if (rest) clearTimeout(rest);
-        rest = setTimeout(() => {
-          rest = null;
-          moving.current = false;
-          listener();
-        }, CAMERA_SETTLE_MS);
-        listener();
-      };
+      const motion = watchMotion(store, listener);
+      moving.current = motion.moving;
       const offs = [
-        store.subscribeField("camera", move),
-        store.subscribeField("pageId", move),
+        motion.off,
         store.subscribeField("selection", listener),
         store.subscribeField("editingText", listener),
         store.subscribeField("pathEdit", listener),
@@ -391,8 +382,7 @@ function useBoardPlan(ids: string[]): BoardPlan {
         pictures.subscribe(listener),
       ];
       return () => {
-        if (rest) clearTimeout(rest);
-        moving.current = false;
+        moving.current = () => false;
         for (const off of offs) off();
       };
     },
@@ -444,7 +434,7 @@ function useBoardPlan(ids: string[]): BoardPlan {
       boxOf: (id) => extentOf(id)?.box ?? null,
       active,
       others,
-      moving: moving.current,
+      moving: moving.current(),
       lastPictureOf: (id) => pictures.last(id),
       pictureOf: (id) => pictures.current(id),
       still: (id) => {

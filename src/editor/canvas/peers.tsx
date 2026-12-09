@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PresenceState } from "~/lib/sync/presence-wire";
 import { WorkingRobot } from "../panels/page-working-indicator";
 import { type Peer, usePresence, usePresenceValue } from "../presence";
@@ -110,7 +110,7 @@ export function PeersLayer() {
 
   const tags = layoutWorkingTags(
     working.map((frame) => ({ clientId: frame.clientId, rect: toScreen(frame.rect) })),
-    peers,
+    work,
     titled.map((frame) => titleBox(toScreen(frame.rect), frame.name)),
   );
 
@@ -165,7 +165,14 @@ export function PeersLayer() {
         );
       })}
       {tags.map((tag) => (
-        <WorkingTag key={tag.key} tag={tag} />
+        <WorkingTag
+          key={tag.key}
+          label={tag.label}
+          color={tag.color}
+          right={tag.right}
+          top={tag.top}
+          pinned={tag.pinned}
+        />
       ))}
       {showCursors &&
         peers.map((peer) =>
@@ -185,14 +192,19 @@ export function PeersLayer() {
 /**
  * Board 5KS-0: a tag on the top right of the frames agents are working on, with the working robot. Its right edge
  * sits on the frames' and its size is fixed in screen pixels, so it reads the same at any zoom. Pinned: frames running off the left of the
- * canvas, so the tag starts at the canvas's edge instead.
+ * canvas, so the tag starts at the canvas's edge instead. Primitive props, so it draws again only when it changes.
  */
-function WorkingTag({ tag }: { tag: WorkingTagLayout }) {
-  const { label, color, top } = tag;
+const WorkingTag = memo(function WorkingTag({
+  label,
+  color,
+  right,
+  top,
+  pinned,
+}: Pick<WorkingTagLayout, "label" | "color" | "right" | "top" | "pinned">) {
   return (
     <div
-      className={`absolute flex items-center gap-[5px] rounded-[5px] px-[7px] py-[3px] whitespace-nowrap shadow-[0_1px_2px_rgb(0_0_0/0.18)] ${tag.pinned ? "" : "-translate-x-full"}`}
-      style={{ background: color, left: tag.pinned ? EDGE : tag.right + 0.75, top, height: TAG_HEIGHT }}
+      className={`absolute flex items-center gap-[5px] rounded-[5px] px-[7px] py-[3px] whitespace-nowrap shadow-[0_1px_2px_rgb(0_0_0/0.18)] ${pinned ? "" : "-translate-x-full"}`}
+      style={{ background: color, left: pinned ? EDGE : right + 0.75, top, height: TAG_HEIGHT }}
       data-working-tag={label}
     >
       <span className="flex shrink-0 text-white">
@@ -201,7 +213,7 @@ function WorkingTag({ tag }: { tag: WorkingTagLayout }) {
       <span className="text-[11px] leading-[14px] font-semibold text-white">{label}</span>
     </div>
   );
-}
+});
 
 /** Board 5KY-0: an arrow in the person's colour and their name on a matching tag. */
 function Cursor({ state, x, y }: { state: PresenceState; x: number; y: number }) {
