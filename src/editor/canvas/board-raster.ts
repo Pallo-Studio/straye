@@ -15,6 +15,7 @@ svg{display:block;vertical-align:middle}
 const IMAGE_MAX = 640;
 /** Smaller files are used as they are. */
 const IMAGE_SMALL_BYTES = 32_000;
+const IMAGE_TIMEOUT_MS = 30_000;
 /** Images kept ready to draw, the most recently used. */
 const IMAGES_KEPT = 200;
 
@@ -31,7 +32,8 @@ const dataUrl = (blob: Blob) =>
 /** An image file as a data URL, scaled down when `shrink` and it is large. Null when it can't be read. */
 async function loadImage(url: string, shrink: boolean): Promise<string | null> {
   try {
-    const response = await fetch(url, { cache: "force-cache" });
+    // Pictures are drawn one at a time: an image that never answers would hold up every one after it.
+    const response = await fetch(url, { cache: "force-cache", signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) });
     if (!response.ok) return null;
     const blob = await response.blob();
     if (!shrink || blob.size <= IMAGE_SMALL_BYTES || !/^image\/(png|jpeg|webp|avif)$/.test(blob.type))
@@ -108,7 +110,7 @@ async function inlineImages(root: DocumentFragment): Promise<number> {
     );
   }
   await Promise.all(work);
-  return work.length;
+  return root.querySelectorAll('image, img, [style*="url("]').length;
 }
 
 /** Safari, on a Mac or any browser on an iPhone or iPad. */
