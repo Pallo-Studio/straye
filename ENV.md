@@ -115,11 +115,12 @@ A repeat open paints from the browser before the network answers; Convex then br
   page (`src/editor/warm-file.ts`), which the room opens from. A doc's connection loads from Convex and IndexedDB side by
   side and sends offline edits once both are in (`lib/sync/convex-connect.ts`).
 - **One request, packed, and only what changed**: a doc opens with one `sync.open`, whose snapshot is gzipped
-  (`convex/lib/pack.ts`; ones from before are packed by the sweep, one every two seconds). The browser remembers the
-  cursor its IndexedDB copy is good up to (`lib/sync/kept.ts`, set only once nothing has moved for 6 s and nothing is
-  unsent) and asks with it: when the snapshot folded nothing newer, only the updates since come back. A copy that may
-  hold unsent edits, or turns out to hold less than its cursor says, is compared with the whole doc instead. An open tab
-  reads a doc again after a compaction only when it folded an update that tab never saw.
+  (`convex/lib/pack.ts`; ones from before are packed by the sweep, one every two seconds). Once nothing has moved for
+  6 s and nothing is unsent, the browser remembers the cursor and a fingerprint of the doc beside its IndexedDB copy
+  (`lib/sync/kept.ts`). Opening again with that cursor, only the updates since come back, when the snapshot folded
+  nothing newer and the copy still matches its fingerprint exactly. Any other copy (edits made offline or in another
+  tab, a write that never finished) is compared with the whole doc. An open tab reads a doc again after a compaction
+  only when it may have folded an update that tab never saw.
 - **The design from the first frame**: a file opens on its dashboard card's picture, placed where the canvas will fit
   the page, and that picture stays under the canvas until every artboard is drawn (`canvas/page-preview.tsx`).
 - Measure this over a connection, not on localhost: `perf/slow-link.ts` puts distance and a line speed in front of a

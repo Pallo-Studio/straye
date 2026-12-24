@@ -14,8 +14,6 @@ const part = v.optional(v.object({ group: v.string(), index: v.number(), count: 
  * function; row counts alone don't bound that when rows can be 900 KB each.
  */
 export const READ_BYTES = 8_000_000;
-/** How many folded updates a head lists. */
-const FOLDED_KEPT = 4_000;
 /** How long after a compaction commits its folded rows are deleted. */
 export const FOLD_GRACE_MS = 60_000;
 
@@ -161,6 +159,23 @@ export const append = internalMutation({
   },
 });
 
+/**
+ * Removes rows of generations never committed: a compaction that died after writing some would leave them mixed with
+ * the next one's, which takes the same number. True when some may be left.
+ */
+export const clearChunks = internalMutation({
+  args: { fileId: v.id("files"), doc: v.string(), from: v.number() },
+  returns: v.boolean(),
+  handler: async (ctx, { fileId, doc, from }) => {
+    const query = ctx.db
+      .query("docChunks")
+      .withIndex("by_doc_gen", (q) => q.eq("fileId", fileId).eq("doc", doc).gte("gen", from));
+    const { rows, more } = await takeWithin(query, 64, READ_BYTES);
+    for (const row of rows) await ctx.db.delete(row._id);
+    return more;
+  },
+});
+
 /** One chunk of a new snapshot generation, written before the generation is committed. */
 export const writeChunk = internalMutation({
   args: { fileId: v.id("files"), doc: v.string(), gen: v.number(), seq: v.number(), data: v.bytes() },
@@ -205,12 +220,15 @@ export const commitCompaction = internalMutation({
     chunks: v.number(),
     bytes: v.number(),
     upTo: v.number(),
-    folded: v.array(v.object({ id: v.string(), t: v.number() })),
+    folded: v.number(),
     foldedBytes: v.number(),
-    vector: v.bytes(),
+    /** Those updates, unless there are too many to list. */
+    foldedRows: v.optional(v.array(v.object({ id: v.string(), t: v.number() }))),
+    /** The chunks are gzipped. Not said by a compaction that was running as this was deployed. */
+    packed: v.optional(v.boolean()),
   },
   returns: v.null(),
-  handler: async (ctx, { fileId, doc, gen, chunks, bytes, upTo, folded, foldedBytes, vector }) => {
+  handler: async (ctx, { fileId, doc, gen, chunks, bytes, upTo, folded, foldedBytes, foldedRows, packed }) => {
     const head = await ctx.db
       .query("docHeads")
       .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
@@ -221,10 +239,9 @@ export const commitCompaction = internalMutation({
       chunks,
       bytes,
       upTo,
-      packed: true,
-      vector,
+      packed,
       // Unknown when there are too many to list: open tabs then read the snapshot, as they always did.
-      folded: folded.length <= FOLDED_KEPT ? folded : undefined,
+      folded: foldedRows,
     };
     if (head) await ctx.db.patch(head._id, { ...next, compactingSince: undefined });
     else await ctx.db.insert("docHeads", { fileId, doc, ...next });
@@ -234,7 +251,7 @@ export const commitCompaction = internalMutation({
       .unique();
     if (activity)
       await ctx.db.patch(activity._id, {
-        pendingUpdates: Math.max(0, activity.pendingUpdates - folded.length),
+        pendingUpdates: Math.max(0, activity.pendingUpdates - folded),
         pendingBytes: Math.max(0, activity.pendingBytes - foldedBytes),
       });
     // Readers that started on the old generation notice the head moved and start over (lib/docLoad.ts,

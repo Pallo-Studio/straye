@@ -9,8 +9,8 @@ import { OVERLAP_MS, SNAPSHOT_CHUNK_BYTES, UPDATE_PART_BYTES, UPDATES_PAGE } fro
 
 // Live sync for browsers (src/lib/sync/convex-connect.ts). A doc is read with one `open`: its snapshot, unless the
 // browser's own copy already covers it, and the updates after it, which the browser then stays subscribed to from its
-// cursor (`updates`). `head` and `chunk` read the snapshot in pieces, for one too big for a single answer and for tabs
-// from before `open`. A doc is written by appending updates (`push`). Pushing never reads another browser's rows, so saves never conflict.
+// cursor (`updates`). `chunk` reads a row of a snapshot too big for a single answer; it and `head` also serve tabs from
+// before `open`. A doc is written by appending updates (`push`). Pushing never reads another browser's rows, so saves never conflict.
 
 const wireUpdate = v.object({
   id: v.string(),
@@ -62,8 +62,8 @@ const OPEN_CHUNKS = 8;
 /**
  * Everything a browser needs to show a doc and go on from there, in one answer. `have` is the cursor of a copy it kept
  * that had settled (convex-connect.ts): when the snapshot folded nothing newer, only the updates since come back
- * (`snapshot` null, `resumed`). `snapshot` is also null with `resumed` false when it is too big to answer in one: read
- * it with `head` and `chunk`.
+ * (`snapshot` null, `resumed`). A snapshot too big for one answer comes with its row count alone: read each with
+ * `chunk`, `stored`.
  */
 export const open = publicFunction(
   query({
@@ -72,8 +72,7 @@ export const open = publicFunction(
       gen: v.number(),
       upTo: v.number(),
       resumed: v.boolean(),
-      snapshot: v.union(v.null(), v.object({ rows: v.array(v.bytes()), packed: v.boolean() })),
-      vector: v.optional(v.bytes()),
+      snapshot: v.union(v.null(), v.object({ rows: v.array(v.bytes()), count: v.number(), packed: v.boolean() })),
       updates: v.array(wireUpdate),
       more: v.boolean(),
     }),
@@ -82,8 +81,7 @@ export const open = publicFunction(
       const name = checkDocName(doc);
       const found = await headOf(ctx, access.fileId, name);
       const upTo = found?.upTo ?? 0;
-      // Without the snapshot's vector the browser couldn't tell edits it never sent, so it reads the snapshot.
-      const resumed = have !== undefined && have >= upTo && found?.vector !== undefined;
+      const resumed = have !== undefined && have >= upTo;
       const rows = !resumed && found?.chunks && found.chunks <= OPEN_CHUNKS ? await chunkRows(ctx, found) : null;
       const after = resumed ? Math.max(upTo, have - OVERLAP_MS) : upTo;
       const taken = await takeWithin(
@@ -97,12 +95,7 @@ export const open = publicFunction(
         gen: found?.gen ?? 0,
         upTo,
         resumed,
-        snapshot: rows
-          ? { rows, packed: !!found?.packed }
-          : found?.chunks || resumed
-            ? null
-            : { rows: [], packed: false },
-        ...(resumed && found?.vector ? { vector: found.vector } : {}),
+        snapshot: resumed ? null : { rows: rows ?? [], count: found?.chunks ?? 0, packed: !!found?.packed },
         updates: taken.rows.map(wireRow),
         more: taken.more,
       };
@@ -138,14 +131,21 @@ export const head = publicFunction(
 /** One chunk of a doc's snapshot. Chunks are read one per query so a big page never meets the read limit. */
 export const chunk = publicFunction(
   query({
-    args: { pass: v.string(), doc: v.string(), gen: v.number(), seq: v.number() },
+    args: {
+      pass: v.string(),
+      doc: v.string(),
+      gen: v.number(),
+      seq: v.number(),
+      /** The row as it is stored, packed or not (open says which), rather than a slice of the plain snapshot. */
+      stored: v.optional(v.boolean()),
+    },
     returns: v.union(v.null(), v.bytes()),
-    handler: async (ctx, { pass, doc, gen, seq }) => {
+    handler: async (ctx, { pass, doc, gen, seq, stored }) => {
       const access = await syncAccess(ctx, pass);
       const found = await headOf(ctx, access.fileId, checkDocName(doc));
       // Replaced while the browser was reading. Its rows may still be here, but whether they were packed isn't known.
       if (found && found.gen !== gen) return null;
-      if (found?.packed) {
+      if (found?.packed && !stored) {
         const state = await snapshotOf(ctx, found);
         return state
           ? (state.slice(seq * SNAPSHOT_CHUNK_BYTES, (seq + 1) * SNAPSHOT_CHUNK_BYTES).buffer as ArrayBuffer)

@@ -54,9 +54,7 @@ export const syncTables = {
     compactingSince: v.optional(v.number()),
     /** The chunks are slices of the gzipped state (lib/pack.ts). Absent on snapshots from before: `bytes` is unpacked. */
     packed: v.optional(v.boolean()),
-    /** The snapshot's Yjs state vector: what a browser resuming from its own copy checks its edits against. */
-    vector: v.optional(v.bytes()),
-    /** The updates the last compaction folded, so a browser that saw them all has nothing to read again. */
+    /** The updates the compaction that wrote it folded, so a browser that saw them all has nothing to read again. */
     folded: v.optional(v.array(v.object({ id: v.string(), t: v.number() }))),
   })
     .index("by_doc", ["fileId", "doc"])

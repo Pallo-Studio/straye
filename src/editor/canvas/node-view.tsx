@@ -252,6 +252,14 @@ export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string })
     }, CARD_LINGER_MS);
     return () => clearTimeout(timer);
   }, [filled, ids, plan, store]);
+  // An edit makes it a picture of how the page was: a layer dragged away would leave itself behind.
+  useEffect(() => {
+    if (filled) return;
+    return store.observeUpdates(() => {
+      setFilled(true);
+      setPageCard(store, null);
+    });
+  }, [filled, store]);
   return (
     <>
       <MotionClock />

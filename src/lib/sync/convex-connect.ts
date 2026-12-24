@@ -60,28 +60,39 @@ type OpenResult = {
   gen: number;
   upTo: number;
   resumed: boolean;
-  snapshot: { rows: ArrayBuffer[]; packed: boolean } | null;
-  vector?: ArrayBuffer;
+  /** `count` rows in all; `rows` is empty when they are too much for one answer, and each is read on its own. */
+  snapshot: { rows: ArrayBuffer[]; count: number; packed: boolean } | null;
   updates: WireUpdate[];
   more: boolean;
 };
 
+/** A doc's IndexedDB copy as it was when everything had settled: the cursor it was good up to, and what it held. */
+export type KeptState = { cursor: number; state: string };
+
 /**
- * What this browser remembers of its IndexedDB copy of a doc (kept.ts): the cursor it is good up to, and whether it
- * holds edits Convex may not have. With a cursor, opening the doc again asks only for what came after it.
+ * Where that is remembered (kept.ts). A copy found again exactly as it was needs only what came after the cursor. One
+ * that differs in any way (edits made offline or in another tab, a write that never finished) is compared with the
+ * whole of Convex's, as a copy nothing is known about is.
  */
 export type KeptCopy = {
-  /** The cursor, or null when there is none or the copy may hold unsent edits. */
-  cursor(): Promise<number | null>;
-  /** The copy holds everything up to `cursor`, and nothing unsent. */
-  settled(cursor: number): void;
-  /** Edits made here are on their way to Convex. */
-  unsent(): void;
-  /** They have all arrived. */
-  sent(): void;
-  /** The copy was compared with the whole of Convex's, and what it held beyond it was sent. */
-  reconciled(): void;
+  read(): Promise<KeptState | null>;
+  write(state: KeptState): Promise<void>;
 };
+
+/**
+ * What a doc holds, layers deleted included, as a short text: two docs with the same one hold the same updates. FNV-1a
+ * twice over with different seeds, on Yjs's own encoding of a snapshot, which is in a fixed order.
+ */
+export function fingerprint(ydoc: Y.Doc): string {
+  const bytes = Y.encodeSnapshot(Y.snapshot(ydoc));
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (const byte of bytes) {
+    a = Math.imul(a ^ byte, 0x01000193);
+    b = Math.imul(b ^ byte, 0x01000193) ^ (b >>> 15);
+  }
+  return `${bytes.byteLength}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
 
 /** Re-subscribe from a later cursor once this many updates have piled up in one subscription. */
 const RESUBSCRIBE_AFTER = 64;
@@ -147,8 +158,12 @@ export class ConvexDocConnection {
   private generation = 0;
   /** IndexedDB's copy is in the doc (or there is none). */
   private localLoaded: boolean;
+  /** What IndexedDB's copy held as it came in, when a kept state may be compared with it. */
+  private localState: string | null = null;
   /** IndexedDB was read and held nothing: there are no edits made offline to look for. */
   private localEmpty = false;
+  /** Settles once IndexedDB's copy is in, or couldn't be read. */
+  private readonly localRead: Promise<void>;
   /** Convex's copy, from loading until reconcile has compared the local copy with it. */
   private convexCopy: Y.Doc | null = null;
   private reconciled = false;
@@ -171,12 +186,15 @@ export class ConvexDocConnection {
   ) {
     ydoc.on("update", this.onLocalUpdate);
     this.localLoaded = !options.local;
-    void options.local
-      ?.catch(() => {})
+    this.localRead = (options.local ?? Promise.resolve())
+      .catch(() => {})
       .then(() => {
+        if (!options.local) return;
         this.localLoaded = true;
         this.localEmpty = ydoc.store.clients.size === 0 && !ydoc.store.pendingStructs;
+        if (options.kept && !this.localEmpty) this.localState = fingerprint(ydoc);
         this.reconcile();
+        this.settle();
       });
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", this.flushNow);
@@ -244,24 +262,25 @@ export class ConvexDocConnection {
    */
   private async start(attempt = 0): Promise<void> {
     try {
-      const [token, have] = await Promise.all([
+      const [token, kept] = await Promise.all([
         this.passToken(attempt > 0),
-        this.options.kept ? within(KEPT_WAIT_MS, this.options.kept.cursor(), null) : null,
+        this.options.kept ? within(KEPT_WAIT_MS, this.options.kept.read(), null) : null,
       ]);
-      let read = await this.read(token, true, have ?? undefined);
+      let read = await this.read(token, true, kept?.cursor);
       if (read.resumed) {
-        await within(LOCAL_WAIT_MS, this.options.local ?? Promise.resolve(), undefined);
+        await within(LOCAL_WAIT_MS, this.localRead, undefined);
         if (this.destroyed) return;
-        if (!this.resume(read)) read = await this.read(token);
+        // The copy isn't as it was left, so what it lacks or has beyond Convex's is found with the whole doc.
+        if (this.localState !== kept?.state) read = await this.read(token);
       }
       if (this.destroyed) return;
       if (read.resumed) {
-        // The copy here was all of it but the updates just applied.
+        this.reconciled = true;
+        this.applyRows(this.ydoc, read.rows);
       } else if (this.localEmpty) {
         // Nothing from an earlier visit to compare with Convex's copy, so it goes straight in, without a second doc
         // of the whole page beside this one. This tab's own edits are saved as usual.
         this.reconciled = true;
-        if (!this.unsent) this.options.kept?.reconciled();
         this.applyRead(this.ydoc, read);
       } else {
         const server = new Y.Doc();
@@ -301,44 +320,11 @@ export class ConvexDocConnection {
     Y.applyUpdate(server, missing);
     server.off("update", noteChange);
     server.destroy();
-    this.options.kept?.reconciled();
-    // Edits typed here meanwhile are saved as usual, and are still on their way.
-    if (this.unsent) this.options.kept?.unsent();
-    if (changesServer) this.send(missing);
-  }
-
-  private send(update: Uint8Array) {
-    this.pending.push(update);
-    this.options.kept?.unsent();
-    this.set({ unsent: true });
-    this.scheduleFlush(0);
-  }
-
-  /**
-   * Goes on from the copy IndexedDB held: applies what came after it, and sends what it holds that Convex doesn't
-   * (edits it had not remembered as unsent, if the browser was closed that very moment). False when the copy isn't
-   * all there after all, and the doc has to be read whole.
-   */
-  private resume(read: ServerDoc): boolean {
-    const server = Y.decodeStateVector(new Uint8Array(read.vector as ArrayBuffer));
-    const holds = (vector: Map<number, number>) => {
-      const own = Y.decodeStateVector(Y.encodeStateVector(this.ydoc));
-      for (const [client, clock] of vector) if ((own.get(client) ?? 0) < clock) return false;
-      return true;
-    };
-    if (!holds(server)) return false;
-    this.reconciled = true;
-    for (const row of joinParts(read.rows).complete)
-      for (const [client, clock] of Y.parseUpdateMeta(row).to)
-        server.set(client, Math.max(server.get(client) ?? 0, clock));
-    const ahead = Array.from(Y.decodeStateVector(Y.encodeStateVector(this.ydoc))).some(
-      ([client, clock]) => clock > (server.get(client) ?? 0),
-    );
-    // Before Convex's updates go in, so only what is this browser's own is picked out.
-    const own = ahead ? Y.encodeStateAsUpdate(this.ydoc, Y.encodeStateVector(server)) : null;
-    this.applyRows(this.ydoc, read.rows);
-    if (own) this.send(own);
-    return true;
+    if (changesServer) {
+      this.pending.push(missing);
+      this.set({ unsent: true });
+      this.scheduleFlush(0);
+    }
   }
 
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -358,11 +344,14 @@ export class ConvexDocConnection {
       !this.pending.length &&
       !this.held.size &&
       !this.filling &&
-      !this.reloading;
+      !this.reloading &&
+      !this.ydoc.store.pendingStructs &&
+      !this.ydoc.store.pendingDs;
     if (this.destroyed || !quiet()) return;
     this.settleTimer = setTimeout(() => {
       this.settleTimer = null;
-      if (!this.destroyed && quiet()) this.options.kept?.settled(this.cursor);
+      if (!this.destroyed && quiet())
+        void this.options.kept?.write({ cursor: this.cursor, state: fingerprint(this.ydoc) });
     }, SETTLED_MS);
   }
 
@@ -443,10 +432,12 @@ export class ConvexDocConnection {
       }
       if (!result) return;
       // A compaction folded updates into a new snapshot past where this subscription starts: a late row in the
-      // overlap may be gone before this browser saw it. When every one it folded was seen here, nothing is missing.
+      // overlap may be gone before this browser saw it. When every one it folded was seen here, nothing is missing
+      // (it lists only its own, so a second compaction since says nothing of the first).
       // Otherwise read the doc again from the new snapshot (what it already
       // has is skipped by Yjs) and subscribe from there.
-      if (result.gen !== this.gen && result.upTo > after && !result.folded?.every((id) => this.seen.has(id))) {
+      const sawAll = result.gen === this.gen + 1 && result.folded?.every((id) => this.seen.has(id));
+      if (result.gen !== this.gen && result.upTo > after && !sawAll) {
         void this.reload();
         return;
       }
@@ -455,8 +446,9 @@ export class ConvexDocConnection {
       // a late commit among them wouldn't change this result (it only holds the newest rows).
       if (result.more && result.updates.length) {
         const oldest = result.updates[0]?.t ?? after;
-        void this.fill(after, oldest);
-        this.later(() => void this.fill(after, oldest), OVERLAP_MS);
+        const { gen } = result;
+        void this.fill(after, oldest, gen);
+        this.later(() => void this.fill(after, oldest, gen), OVERLAP_MS);
       }
       this.applyRows(this.ydoc, result.updates);
       if (result.updates.length) this.cursor = Math.max(this.cursor, ...result.updates.map((row) => row.t));
@@ -485,7 +477,7 @@ export class ConvexDocConnection {
   }
 
   /** Reads the rows in (from, until) once, oldest first, and applies them: a gap the subscription left behind. */
-  private async fill(from: number, until: number) {
+  private async fill(from: number, until: number, gen: number) {
     if (this.destroyed) return;
     this.filling += 1;
     try {
@@ -497,6 +489,11 @@ export class ConvexDocConnection {
           doc: this.options.doc,
           after,
         });
+        // A compaction may have folded and deleted some of them meanwhile: they are only in the snapshot now.
+        if (page.gen !== gen) {
+          void this.reload();
+          return;
+        }
         const rows = page.updates.filter((row) => row.t < until);
         this.applyRows(this.ydoc, rows);
         const last = page.updates.at(-1)?.t;
@@ -504,7 +501,7 @@ export class ConvexDocConnection {
         after = last;
       }
     } catch (error) {
-      if (!this.destroyed && !this.fail(error)) this.later(() => void this.fill(from, until), 2_000);
+      if (!this.destroyed && !this.fail(error)) this.later(() => void this.fill(from, until, gen), 2_000);
     } finally {
       this.filling -= 1;
       this.settle();
@@ -567,7 +564,6 @@ export class ConvexDocConnection {
     // Saved below like any edit, so the offline edits found at reconcile needn't include it.
     this.noteConvexHas(update);
     this.pending.push(update);
-    if (!this.unsent) this.options.kept?.unsent();
     this.set({ unsent: true });
     this.scheduleFlush(this.options.saveEvery?.() ?? SAVE_ALONE_MS);
   };
@@ -643,10 +639,7 @@ export class ConvexDocConnection {
       this.flushing = null;
       // Nothing more can join what is left once this is destroyed, so it goes at once.
       if (this.pending.length) this.scheduleFlush(this.destroyed ? 0 : (this.options.saveEvery?.() ?? SAVE_ALONE_MS));
-      else {
-        if (this.unsent) this.options.kept?.sent();
-        this.set({ unsent: false });
-      }
+      else this.set({ unsent: false });
     })();
     return this.flushing;
   }
@@ -673,8 +666,6 @@ type ServerDoc = {
   gen: number;
   /** Only what came after the cursor asked with: the snapshot added nothing to the copy that cursor was for. */
   resumed: boolean;
-  /** The snapshot's state vector, when resumed. */
-  vector?: ArrayBuffer;
 };
 
 const reads = new WeakMap<SyncClient, Map<string, Promise<ServerDoc>>>();
@@ -715,19 +706,24 @@ export async function readServerDoc(client: SyncClient, token: string, doc: stri
       doc,
       ...(have === undefined ? {} : { have }),
     });
-    let snapshot: Uint8Array | null = null;
-    if (opened.snapshot) snapshot = await unpack(opened.snapshot.rows, opened.snapshot.packed);
-    else if (!opened.resumed) {
-      const head = await client.query<{ gen: number; chunks: number }>(api.sync.head, { pass: token, doc });
-      const chunks = await Promise.all(
-        Array.from({ length: head.chunks }, (_, seq) =>
-          client.query<ArrayBuffer | null>(api.sync.chunk, { pass: token, doc, gen: opened.gen, seq }),
-        ),
-      );
-      // The snapshot was replaced while it was read: read the new one.
-      if (head.gen !== opened.gen || chunks.some((chunk) => chunk === null)) continue;
-      snapshot = joinBytes(chunks as ArrayBuffer[]);
-    }
+    const { rows: together, count, packed } = opened.snapshot ?? { rows: [], count: 0, packed: false };
+    const stored =
+      together.length === count
+        ? together
+        : await Promise.all(
+            Array.from({ length: count }, (_, seq) =>
+              client.query<ArrayBuffer | null>(api.sync.chunk, {
+                pass: token,
+                doc,
+                gen: opened.gen,
+                seq,
+                stored: true,
+              }),
+            ),
+          );
+    // The snapshot was replaced while it was read: read the new one.
+    if (stored.some((row) => row === null)) continue;
+    const snapshot = await unpack(stored as ArrayBuffer[], packed);
     const rows = [...opened.updates];
     let moved = false;
     for (let more = opened.more; more; ) {
@@ -748,7 +744,6 @@ export async function readServerDoc(client: SyncClient, token: string, doc: stri
       cursor: Math.max(opened.upTo, opened.resumed ? (have ?? 0) : 0, ...rows.map((row) => row.t)),
       gen: opened.gen,
       resumed: opened.resumed,
-      ...(opened.vector ? { vector: opened.vector } : {}),
     };
   }
   throw new Error("The file kept changing while it loaded.");

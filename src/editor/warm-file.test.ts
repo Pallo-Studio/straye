@@ -17,7 +17,7 @@ function syncClient(rooms: Map<string, Y.Doc>, asked: string[]): SyncClient {
       const name = getFunctionName(query as never);
       if (name === "sync:open") {
         asked.push(args.doc as string);
-        const snapshot = { rows: [state(args.doc as string).slice().buffer], packed: false };
+        const snapshot = { rows: [state(args.doc as string).slice().buffer], count: 1, packed: false };
         return { gen: 1, upTo: 0, resumed: false, snapshot, updates: [], more: false } as T;
       }
       return { updates: [], more: false, gen: 1, upTo: 0 } as T;

@@ -20,6 +20,8 @@ import { SNAPSHOT_CHUNK_BYTES } from "./lib/syncWire";
 installDocEngines();
 
 const gzipAsync = promisify(gzip);
+/** The most folded updates listed on a snapshot's head. */
+const FOLDED_KEPT = 4_000;
 
 // The work on docs the sweep starts (syncWork.ts), in Node: compaction, publishing a page into its shell, and
 // versions. Each loads the docs it needs from Convex (lib/docLoad.ts), changes them with the same code the editor
@@ -43,6 +45,7 @@ export const compact = internalAction({
       const state = Y.encodeStateAsUpdate(loaded.ydoc);
       const stored = new Uint8Array(await gzipAsync(state));
       const gen = loaded.gen + 1;
+      while (await ctx.runMutation(internal.docStore.clearChunks, { fileId, doc, from: gen }));
       let chunks = 0;
       for (let offset = 0; offset < stored.byteLength || chunks === 0; offset += SNAPSHOT_CHUNK_BYTES) {
         const data = stored.slice(offset, offset + SNAPSHOT_CHUNK_BYTES);
@@ -62,8 +65,9 @@ export const compact = internalAction({
         chunks,
         bytes: state.byteLength,
         upTo: loaded.newest,
-        folded: loaded.folded,
-        vector: Y.encodeStateVector(loaded.ydoc).slice().buffer as ArrayBuffer,
+        folded: loaded.updates,
+        ...(loaded.updates <= FOLDED_KEPT ? { foldedRows: loaded.folded } : {}),
+        packed: true,
         foldedBytes: loaded.updateBytes,
       });
     } catch (error) {

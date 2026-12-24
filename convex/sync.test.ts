@@ -197,14 +197,13 @@ describe("opening a doc", () => {
     expect((await read(t, editor, "page1")).getMap("nodes").toJSON()).toEqual(local.getMap("nodes").toJSON());
   });
 
-  it("answers only what came after a cursor the snapshot doesn't pass, with the vector to check against", async () => {
+  it("answers only what came after a cursor the snapshot doesn't pass", async () => {
     const t = setup();
     const { editor } = await compacted(t);
     const whole = await t.query(api.sync.open, { pass: editor, doc: "page1" });
     const resumed = await t.query(api.sync.open, { pass: editor, doc: "page1", have: whole.upTo });
     expect(resumed).toMatchObject({ resumed: true, snapshot: null });
     expect(resumed.updates).toHaveLength(1);
-    expect(Y.decodeStateVector(new Uint8Array(resumed.vector as ArrayBuffer)).size).toBe(1);
     expect((await t.query(api.sync.open, { pass: editor, doc: "page1", have: whole.upTo - 1 })).resumed).toBe(false);
   });
 
@@ -214,6 +213,43 @@ describe("opening a doc", () => {
     const { folded, upTo } = await t.query(api.sync.updates, { pass: editor, doc: "page1", after: 0, newest: true });
     expect(folded).toHaveLength(1);
     expect((await t.query(api.sync.updates, { pass: editor, doc: "page1", after: upTo })).folded).toEqual([]);
+  });
+
+  it("answers a snapshot too big for one answer with its row count, each row read on its own", async () => {
+    const t = setup();
+    const { fileId, editor } = await fileWithPasses(t);
+    await t.run(async (ctx) => {
+      const id = fileId as Id<"files">;
+      for (let seq = 0; seq < 9; seq += 1)
+        await ctx.db.insert("docChunks", { fileId: id, doc: "p", gen: 1, seq, data: new Uint8Array([seq]).buffer });
+      await ctx.db.insert("docHeads", { fileId: id, doc: "p", gen: 1, chunks: 9, bytes: 90, upTo: 5, packed: true });
+    });
+    const opened = await t.query(api.sync.open, { pass: editor, doc: "p" });
+    expect(opened.snapshot).toEqual({ rows: [], count: 9, packed: true });
+    const row = await t.query(api.sync.chunk, { pass: editor, doc: "p", gen: 1, seq: 7, stored: true });
+    expect(new Uint8Array(row as ArrayBuffer)).toEqual(new Uint8Array([7]));
+  });
+
+  it("compacts over what a compaction that died partway left behind", async () => {
+    const t = setup();
+    const { fileId, editor, local } = await compacted(t);
+    await t.run(async (ctx) => {
+      for (const seq of [0, 1])
+        await ctx.db.insert("docChunks", { fileId, doc: "page1", gen: 2, seq, data: new Uint8Array([9]).buffer });
+    });
+    vi.advanceTimersByTime(31_000);
+    await t.action(internal.docWork.compact, { fileId, doc: "page1" });
+    const opened = await t.query(api.sync.open, { pass: editor, doc: "page1" });
+    expect(opened).toMatchObject({ gen: 2, snapshot: { count: 1 } });
+    const doc = new Y.Doc();
+    Y.applyUpdate(
+      doc,
+      unpackSnapshot(
+        (opened.snapshot?.rows ?? []).map((row) => new Uint8Array(row)),
+        true,
+      ),
+    );
+    expect(doc.getMap("nodes").toJSON()).toEqual(local.getMap("nodes").toJSON());
   });
 
   it("packs a snapshot from before packing on a sweep, without an edit", async () => {
@@ -231,9 +267,9 @@ describe("opening a doc", () => {
         .first();
       if (!head || !row) throw new Error("Nothing compacted.");
       await ctx.db.patch(row._id, { data: buffer(unpackSnapshot([new Uint8Array(row.data)], true)) });
-      await ctx.db.patch(head._id, { packed: undefined, vector: undefined, folded: undefined });
+      await ctx.db.patch(head._id, { packed: undefined, folded: undefined });
     });
-    expect((await t.query(api.sync.open, { pass: editor, doc: "page1", have: Date.now() * 2 })).resumed).toBe(false);
+    expect((await t.query(api.sync.open, { pass: editor, doc: "page1" })).snapshot?.packed).toBe(false);
     await t.mutation(internal.syncWork.sweep, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const fresh = await t.run(async (ctx) =>
