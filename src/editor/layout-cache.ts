@@ -225,15 +225,24 @@ export class LayoutCache {
 
   /**
    * A page switch or a full re-read: nothing kept, and nothing read from the DOM kept until the next frame, since
-   * the DOM shows the page before until React has drawn this one.
+   * the DOM shows the page before until React has drawn this one. `contentKept` on a page switch: ids are unique in a
+   * file, so content versions stay, and with them the pictures drawn of each page's artboards. A page that may have
+   * changed while it was away has its artboards touched instead (touch).
    */
-  clear() {
+  clear(contentKept = false) {
     this.boxes.clear();
-    this.versions.clear();
     this.staleRoots.clear();
-    this.epoch++;
+    if (!contentKept) {
+      this.versions.clear();
+      this.epoch++;
+    }
     this.geometry++;
     this.domStale();
+  }
+
+  /** An artboard may have changed while nobody was following it: pictures of it are drawn again. */
+  touch(rootId: string) {
+    this.versions.set(rootId, (this.versions.get(rootId) ?? 0) + 1);
   }
 
   /**

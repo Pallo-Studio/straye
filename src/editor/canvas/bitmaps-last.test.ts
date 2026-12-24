@@ -5,8 +5,8 @@ import { EditorStore } from "../store";
 import { BoardPictures, sameLook } from "./bitmaps";
 
 const drawn = vi.hoisted(() => ({ during: null as null | (() => void) }));
-vi.mock("modern-screenshot", () => ({
-  domToBlob: async () => {
+vi.mock("./board-raster", () => ({
+  rasterBoard: async () => {
     drawn.during?.();
     return new Blob(["png"], { type: "image/png" });
   },

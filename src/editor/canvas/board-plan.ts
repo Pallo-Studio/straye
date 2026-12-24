@@ -18,10 +18,20 @@ import type { Camera, Rect } from "../store";
 //   layer of every artboard agents are working on each frame. One not mounted yet (a page just opened, one coming
 //   into view) is drawn from its picture meanwhile. Once the camera rests it is live again, as before.
 
+// - Mounting is spread over frames (node-view.tsx): an artboard coming into view that `admit` holds back waits as its
+//   picture, or a box of its size and fill, so a pan onto a row of busy artboards never stops to mount them all.
+
 /** Extra room around the viewport, as a share of its size on each side, inside which artboards mount. */
 export const MOUNT_MARGIN = 0.5;
 /** Mounted artboards stay until they are this far out (a share of the viewport on each side). */
 export const UNMOUNT_MARGIN = 1;
+/**
+ * An artboard with a current picture goes live only this near the viewport, and goes back to its picture past the
+ * second: at 30% zoom the margins above hold five times the artboards on screen, thousands of layers nobody sees that
+ * every frame of a pan still went through.
+ */
+export const LIVE_MARGIN = 0.1;
+export const LIVE_KEEP_MARGIN = 0.4;
 /** How long after the camera last moved it counts as resting (canvas.tsx gives the world a layer until then). */
 export const CAMERA_SETTLE_MS = 200;
 /** Below this zoom, inactive artboards draw as pictures. */
@@ -42,6 +52,8 @@ export type BoardPlan = {
   held: ReadonlySet<string>;
   /** Live artboards drawn from their last picture while the camera moves: the picture's URL. */
   covered: ReadonlyMap<string, string>;
+  /** Artboards to be mounted, held back by `admit`: drawn as a picture or a placeholder until then. */
+  waiting: ReadonlySet<string>;
   zoom: number;
 };
 
@@ -66,6 +78,8 @@ export type PlanInput = {
   pictureOf: (id: string) => string | undefined;
   /** Whether an artboard may be drawn as a picture at all (no shader or video fills, which move). */
   still: (id: string) => boolean;
+  /** Whether an artboard not mounted yet may mount now. Everything may when it isn't given. */
+  admit?: (id: string) => boolean;
   previous: BoardPlan | null;
 };
 
@@ -94,13 +108,15 @@ export function planBoards(input: PlanInput): BoardPlan {
   const placeholders = new Set<string>();
   const held = new Set<string>();
   const covered = new Map<string, string>();
+  const waiting = new Set<string>();
   const result = () =>
-    same(previous, live, pictures, placeholders, held, covered, camera.zoom) ?? {
+    same(previous, live, pictures, placeholders, held, covered, waiting, camera.zoom) ?? {
       live,
       pictures,
       placeholders,
       held,
       covered,
+      waiting,
       zoom: camera.zoom,
     };
   // Before the canvas has measured its viewport nothing is known to be in view: nothing mounts yet (a frame later
@@ -109,6 +125,8 @@ export function planBoards(input: PlanInput): BoardPlan {
   const view = worldViewport(camera, viewport);
   const near = expanded(view, MOUNT_MARGIN);
   const far = expanded(view, UNMOUNT_MARGIN);
+  const close = expanded(view, LIVE_MARGIN);
+  const kept = expanded(view, LIVE_KEEP_MARGIN);
   const low = camera.zoom < BITMAP_BELOW_ZOOM;
   // Zooming out past the line: what was live then is held live until its picture is drawn.
   const zoomedOut = !!previous && previous.zoom >= BITMAP_BELOW_ZOOM;
@@ -143,6 +161,20 @@ export function planBoards(input: PlanInput): BoardPlan {
       }
       held.add(id);
     }
+    if (!low && box && !active.has(id) && !overlaps(box, previous?.live.has(id) ? kept : close) && still(id)) {
+      const picture = pictureOf(id);
+      if (picture) {
+        pictures.set(id, picture);
+        continue;
+      }
+    }
+    if (box && !input.active.has(id) && !previous?.live.has(id) && input.admit && !input.admit(id)) {
+      waiting.add(id);
+      const picture = still(id) ? pictureOf(id) : undefined;
+      if (picture) pictures.set(id, picture);
+      else placeholders.add(id);
+      continue;
+    }
     live.add(id);
     // Someone else's artboard, at low zoom, while the camera moves: drawn from its last picture over its layers.
     if (low && input.moving && others.has(id) && !input.active.has(id) && still(id)) {
@@ -163,6 +195,7 @@ function same(
   placeholders: Set<string>,
   held: Set<string>,
   covered: Map<string, string>,
+  waiting: Set<string>,
   zoom: number,
 ): BoardPlan | null {
   if (
@@ -172,10 +205,12 @@ function same(
     previous.pictures.size !== pictures.size ||
     previous.placeholders.size !== placeholders.size ||
     previous.held.size !== held.size ||
-    previous.covered.size !== covered.size
+    previous.covered.size !== covered.size ||
+    previous.waiting.size !== waiting.size
   )
     return null;
   for (const id of held) if (!previous.held.has(id)) return null;
+  for (const id of waiting) if (!previous.waiting.has(id)) return null;
   for (const id of live) if (!previous.live.has(id)) return null;
   for (const id of placeholders) if (!previous.placeholders.has(id)) return null;
   for (const [id, url] of pictures) if (previous.pictures.get(id) !== url) return null;

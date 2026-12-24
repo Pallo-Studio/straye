@@ -173,8 +173,14 @@ export function withFallback(family: string, fallback: string[]): string {
   return [first?.trim(), quoted, ...rest.map((part) => part.trim())].filter(Boolean).join(", ");
 }
 
+/** What drawing markup reads a file through: its doc, or the editor's cache of it (which reads each layer once). */
+export type MarkupSource = {
+  node(id: string): NodeData | null | undefined;
+  childIds(id: string): readonly string[];
+};
+
 function nodeMarkup(
-  doc: CanvasDoc,
+  doc: MarkupSource,
   id: string,
   overrides: Record<string, Styles>,
   fallback: string[] = [],
@@ -202,7 +208,7 @@ function nodeMarkup(
  * top of that, like the width a breakpoint preview draws it at. `tokens` resolve token colours in shader fills.
  */
 export function renderNodeMarkup(
-  doc: CanvasDoc,
+  doc: MarkupSource,
   id: string,
   root: Styles = {},
   tokens: Record<string, string> = {},

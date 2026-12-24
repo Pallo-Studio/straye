@@ -1,10 +1,11 @@
 import type { EditorStore } from "../store";
 import { BITMAP_BELOW_ZOOM } from "./board-plan";
+import { rasterBoard } from "./board-raster";
 
 // Pictures of artboards for low zoom (board-plan.ts): each drawn once per content version of its artboard (the
 // layout cache's version, which every edit inside it moves) and per canvas epoch (token values) and preview mode, from the
-// artboard's live DOM, with modern-screenshot, at a quarter of its size. One is drawn at a time, when the browser is
-// idle, so zooming out stays smooth while they fill in; until an artboard's picture is ready it stays live.
+// doc (board-raster.ts), at a quarter of its size, whether or not the artboard is mounted. One is drawn at a time, when
+// the browser is idle, so zooming out stays smooth while they fill in; until an artboard's picture is ready it stays live.
 
 /** Pictures are drawn at this scale: sharp up to 25% zoom on a 1x screen, where artboards go live again. */
 const SCALE = 0.25;
@@ -151,15 +152,7 @@ export class BoardPictures {
       this.queue.clear();
       return;
     }
-    // An artboard drawn as a placeholder is mounted just long enough to take its picture.
-    const release = await this.store.mounted([id]);
-    try {
-      // The camera moved while it mounted: the picture waits (drawing one takes a frame or more).
-      if (this.moving()) this.queue.add(id);
-      else await this.draw(id);
-    } finally {
-      release();
-    }
+    await this.draw(id);
   }
 
   /** Whether drawing a picture now would land in the middle of something the person is doing. */
@@ -168,26 +161,28 @@ export class BoardPictures {
     return this.pressed || now - this.cameraMovedAt < CAMERA_REST_MS || now - this.inputAt < INPUT_REST_MS;
   }
 
-  private async draw(id: string) {
+  /** An artboard's size before any turn: as it is drawn when it is mounted, else its box. */
+  private sizeOf(id: string): { width: number; height: number } | null {
     const element = this.store.elements.get(id);
-    if (!element?.isConnected) return;
+    if (element?.isConnected && element.offsetWidth && element.offsetHeight)
+      return { width: element.offsetWidth, height: element.offsetHeight };
+    return this.store.rect(id);
+  }
+
+  private async draw(id: string) {
+    const size = this.sizeOf(id);
+    if (!size?.width || !size.height) return;
     const key = this.key(id);
-    const width = element.offsetWidth;
-    const height = element.offsetHeight;
-    if (!width || !height) return;
+    const { width, height } = size;
     const scale = Math.min(SCALE, Math.sqrt(MAX_PIXELS / (width * height)));
-    const [{ domToBlob }] = await Promise.all([import("modern-screenshot"), document.fonts?.ready]);
-    const { copy, dispose } = isolate(element, width, height);
     let blob: Blob | null = null;
     try {
       // No fonts embedded: at a quarter of the size and below, text is a few pixels tall, and embedding fetches every
       // font the artboard uses for each picture.
-      blob = await domToBlob(copy, { width, height, scale, type: "image/png", font: false });
+      blob = await rasterBoard(this.store, id, width, height, scale);
     } catch {
-      // A picture that can't be drawn (a cross-origin image) leaves the artboard live.
+      // A picture that can't be drawn leaves the artboard live, or as its box.
       blob = null;
-    } finally {
-      dispose();
     }
     if (!blob || this.disposed) return;
     const old = this.pictures.get(id);
@@ -197,26 +192,4 @@ export class BoardPictures {
     // The old one may still be on screen until the canvas has drawn the new one: let go once it has.
     if (old) setTimeout(() => URL.revokeObjectURL(old.url), REVOKE_AFTER_MS);
   }
-}
-
-/** A copy of an artboard outside the canvas, in a host carrying the world's tokens and base type but not its zoom. */
-function isolate(element: HTMLElement, width: number, height: number): { copy: HTMLElement; dispose: () => void } {
-  const world = element.closest<HTMLElement>("[data-world]");
-  const host = document.createElement("div");
-  host.style.cssText = world?.style.cssText ?? "";
-  host.style.transform = "none";
-  host.style.position = "fixed";
-  host.style.left = "-100000px";
-  host.style.top = "0";
-  host.style.pointerEvents = "none";
-  const copy = element.cloneNode(true) as HTMLElement;
-  copy.style.position = "relative";
-  copy.style.left = "0";
-  copy.style.top = "0";
-  copy.style.width = `${width}px`;
-  copy.style.height = `${height}px`;
-  copy.style.contentVisibility = "visible";
-  host.appendChild(copy);
-  document.body.appendChild(host);
-  return { copy, dispose: () => host.remove() };
 }

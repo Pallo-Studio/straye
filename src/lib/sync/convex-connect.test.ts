@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { api } from "../../../convex/_generated/api";
 import type { WireUpdate } from "../../../convex/lib/syncWire";
-import { ConvexDocConnection, type SyncClient } from "./convex-connect";
+import { applyState, ConvexDocConnection, type DocState, fetchDocState, type SyncClient } from "./convex-connect";
 
 // ConvexDocConnection against an in-memory Convex: one doc's updates in a list, queries answered from it, and
 // watched queries told whenever a push lands. What matters: two browsers converge, local edits are batched, IndexedDB's
@@ -414,6 +414,38 @@ describe("ConvexDocConnection", () => {
     connection.destroy();
   });
 
+  it("sends an edit made behind a save still under way, even when the person leaves before it lands", async () => {
+    const convex = fakeConvex();
+    let land = () => {};
+    let calls = 0;
+    const slow: SyncClient = {
+      ...convex.client,
+      mutation: async <T>(mutation: unknown, args: Record<string, unknown>) => {
+        calls += 1;
+        if (calls === 1)
+          await new Promise<void>((resolve) => {
+            land = resolve;
+          });
+        return convex.client.mutation<T>(mutation, args);
+      },
+    };
+    const doc = new Y.Doc();
+    const connection = new ConvexDocConnection(slow, doc, { doc: "p1", pass, refused: vi.fn(), saveEvery: () => 100 });
+    await settle(10);
+    doc.getMap("m").set("first", 1);
+    await settle(150);
+    // The first save is still on its way when the second edit is made and the file is left.
+    doc.getMap("m").set("second", 2);
+    connection.destroy();
+    // And the network fails once on top.
+    land();
+    convex.failNextPushes(1);
+    await settle(20_000);
+    const saved = new Y.Doc();
+    for (const row of convex.rows) Y.applyUpdate(saved, new Uint8Array(row.data));
+    expect(saved.getMap("m").toJSON()).toEqual({ first: 1, second: 2 });
+  });
+
   it("stops every retry once destroyed", async () => {
     const convex = fakeConvex({ pageLimit: 5 });
     const source = new Y.Doc();
@@ -548,6 +580,50 @@ describe("ConvexDocConnection with an IndexedDB copy", () => {
     doc.getMap("nodes").set("typed", true);
     await settle(2_000);
     expect(convex.pushes).toHaveLength(1);
+    connection.destroy();
+  });
+
+  it("puts Convex's copy straight in when nothing was stored here, and still sends what is typed meanwhile", async () => {
+    const { convex, doc, reread } = await setup();
+    const slowPass = () => new Promise<{ token: string }>((resolve) => setTimeout(() => resolve({ token: "t" }), 500));
+    const connection = new ConvexDocConnection(convex.client, doc, {
+      doc: "p1",
+      pass: slowPass,
+      refused: vi.fn(),
+      local: Promise.resolve(),
+      saveEvery: () => 100,
+    });
+    await settle(10);
+    // The page shows from its fetched state (paged-room.ts seed), and this tab edits it before the connection is up.
+    applyState(doc, [new Uint8Array(convex.rows[0]?.data as ArrayBuffer)], Symbol("seed"));
+    doc.getMap("nodes").set("typed", true);
+    await settle(1_000);
+    expect(connection.synced).toBe(true);
+    expect(connection.unsent).toBe(false);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true, typed: true });
+    expect(reread()).toEqual({ shared: true, typed: true });
+    expect(convex.pushes).toHaveLength(1);
+    // And it goes on hearing of other browsers' edits.
+    const other = new Y.Doc();
+    other.getMap("nodes").set("remote", true);
+    convex.add(Y.encodeStateAsUpdate(other));
+    await settle(10);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true, typed: true, remote: true });
+    connection.destroy();
+  });
+
+  it("reads a page once when it is fetched to show and connected at the same time", async () => {
+    const { convex, doc } = await setup();
+    const before = convex.queries();
+    const state = fetchDocState(convex.client, pass, "p1");
+    const connection = new ConvexDocConnection(convex.client, doc, { doc: "p1", pass, refused: vi.fn() });
+    await settle(10);
+    // One head and one page of updates between them, and the connection's subscription.
+    expect(convex.queries() - before).toBe(3);
+    const fetched = new Y.Doc();
+    applyState(fetched, (await state) as DocState);
+    expect(fetched.getMap("nodes").toJSON()).toEqual({ shared: true });
+    expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true });
     connection.destroy();
   });
 });

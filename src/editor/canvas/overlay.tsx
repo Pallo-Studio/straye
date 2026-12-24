@@ -1,7 +1,8 @@
 import { breakpointFrames, counterpartIds, type NodeData, rangeLabel } from "@straye/doc";
-import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ComponentGlyph, ComponentSetGlyph, InstanceGlyph, SlotGlyph } from "../panels/component-icons";
 import { type Camera, type Rect, useEditor, useView } from "../store";
+import { BoardLabels } from "./board-labels";
 import { corners, groupQuad, type Point, type Quad, quadOf } from "./geometry";
 import { type Handle, type Interactions, naturalSize } from "./interactions";
 import { ToolOverlays } from "./tool-overlays";
@@ -124,6 +125,48 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
       ? { points: quad.points.map((p) => ({ x: p.x * camera.zoom + camera.x, y: p.y * camera.zoom + camera.y })) }
       : {}),
   });
+  // The same function while the canvas is, so a pan doesn't render the labels again.
+  const label = useCallback(
+    (board: Measured["boards"][number], place: { left: number; top: number; maxWidth: number }) => (
+      <div
+        key={board.id}
+        // The spare pixel keeps the last letter whole: the clip's edge falls on a whole pixel, the text's may not.
+        className="pointer-events-auto absolute w-max cursor-default truncate pr-px text-xs leading-4 tracking-[-0.01em] select-none"
+        style={{
+          // Never wider than its frame: zoomed out, a phone frame's label would run over its neighbour's.
+          ...place,
+          color: board.kind
+            ? "var(--color-violet)"
+            : board.selected
+              ? "var(--color-accent-text)"
+              : "var(--color-text-2)",
+        }}
+        onPointerDown={(event) => interactions.pressLabel(event, board.id)}
+        onPointerEnter={() => store.set({ hover: board.id })}
+        onPointerLeave={() => store.set({ hover: null })}
+      >
+        {board.kind && (
+          <span className="mr-1 inline-flex align-[-1px]">
+            {board.kind === "main" ? (
+              <ComponentGlyph size={11} />
+            ) : board.kind === "set" ? (
+              <ComponentSetGlyph size={11} />
+            ) : (
+              <InstanceGlyph size={10} />
+            )}
+          </span>
+        )}
+        {board.name}
+        {board.responsive && (
+          <span className="ml-1.5 font-mono text-[11px] text-text-2">
+            {board.responsive.range}
+            {board.responsive.base && <span className="ml-1.5 font-sans text-text-3">Base</span>}
+          </span>
+        )}
+      </div>
+    ),
+    [store, interactions],
+  );
   const showHandles =
     !view.readOnly &&
     view.selection.length > 0 &&
@@ -146,48 +189,7 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
       className="pointer-events-none absolute inset-0 overflow-hidden will-change-transform"
       aria-hidden
     >
-      {measured.boards.map((board) => {
-        const rect = screen(board.rect);
-        return (
-          <div
-            key={board.id}
-            className="pointer-events-auto absolute max-w-full cursor-default truncate text-xs leading-4 tracking-[-0.01em] select-none"
-            style={{
-              left: rect.x,
-              top: rect.y - 20,
-              // Never wider than its frame: zoomed out, a phone frame's label would run over its neighbour's.
-              maxWidth: rect.width,
-              color: board.kind
-                ? "var(--color-violet)"
-                : board.selected
-                  ? "var(--color-accent-text)"
-                  : "var(--color-text-2)",
-            }}
-            onPointerDown={(event) => interactions.pressLabel(event, board.id)}
-            onPointerEnter={() => store.set({ hover: board.id })}
-            onPointerLeave={() => store.set({ hover: null })}
-          >
-            {board.kind && (
-              <span className="mr-1 inline-flex align-[-1px]">
-                {board.kind === "main" ? (
-                  <ComponentGlyph size={11} />
-                ) : board.kind === "set" ? (
-                  <ComponentSetGlyph size={11} />
-                ) : (
-                  <InstanceGlyph size={10} />
-                )}
-              </span>
-            )}
-            {board.name}
-            {board.responsive && (
-              <span className="ml-1.5 font-mono text-[11px] text-text-2">
-                {board.responsive.range}
-                {board.responsive.base && <span className="ml-1.5 font-sans text-text-3">Base</span>}
-              </span>
-            )}
-          </div>
-        );
-      })}
+      <BoardLabels boards={measured.boards}>{label}</BoardLabels>
 
       {measured.dropTarget && <Outline rect={screen(measured.dropTarget)} width={2} />}
       {!busy &&

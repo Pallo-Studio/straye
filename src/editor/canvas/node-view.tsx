@@ -33,7 +33,7 @@ import { ShaderLayer } from "../shaders/layer";
 import { contains, type EditorStore, useChildIds, useEditor, useNode, useViewField } from "../store";
 import { VideoLayer } from "../video-fill/layer";
 import { BoardPictures } from "./bitmaps";
-import { BITMAP_BELOW_ZOOM, type BoardPlan, planBoards } from "./board-plan";
+import { BITMAP_BELOW_ZOOM, type BoardPlan, type PlanInput, planBoards, worldViewport } from "./board-plan";
 import { coverBoards, isCovered, setCovered, watchMotion } from "./cover";
 import { type PaintedExtent, planExtent } from "./paints-outside";
 import { TextEditor } from "./text-editor";
@@ -234,6 +234,7 @@ export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string })
   const ids = useChildIds(null, pageId);
   const plan = useBoardPlan(ids);
   const store = useEditor();
+  useIsolatedBoards(plan);
   // A covered artboard keeps its layers mounted but skips laying them out and drawing them, under its picture.
   useLayoutEffect(() => coverBoards(store, plan.covered.keys()), [plan, store]);
   useEffect(() => () => coverBoards(store, []), [store]);
@@ -341,6 +342,9 @@ function wakeBoard(store: EditorStore, id: string) {
 
 const NO_PEERS: Peer[] = [];
 
+/** Layers mounted in one frame, about: at least one artboard, however big. More would hold up the frame. */
+const MOUNT_LAYERS = 250;
+
 /** Which top-level nodes are live, drawn from a picture, or left out, following the camera (board-plan.ts). */
 function useBoardPlan(ids: string[]): BoardPlan {
   const store = useEditor();
@@ -358,8 +362,10 @@ function useBoardPlan(ids: string[]): BoardPlan {
    */
   const moving = useRef<() => boolean>(() => false);
   const previous = useRef<BoardPlan | null>(null);
-  const stillCache = useRef(new Map<string, { version: number; still: boolean }>());
-  const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent }>());
+  /** Artboards let through to be mounted, until the plan has them live. */
+  const admitted = useRef(new Set<string>());
+  const mountFrame = useRef(0);
+  const extentCache = useRef(new Map<string, { version: string; extent: PaintedExtent; exact: boolean }>());
   // Reads the plan again once the DOM has caught up, for artboards held back on a box it couldn't give yet.
   const wake = useMemo(() => () => store.mountsChanged(), [store]);
   const subscribe = useCallback(
@@ -413,20 +419,23 @@ function useBoardPlan(ids: string[]): BoardPlan {
       // Its content, and every box on the canvas (tokens, fonts, the preview drop them all).
       const version = `${store.layout.version(id)}:${store.layout.geometry}`;
       const known = extentCache.current.get(id);
-      if (known?.version === version) return known.extent;
+      const fresh = store.layout.fresh(id);
+      // While the camera moves the DOM isn't read, so what the doc alone gave a moment ago still stands: working it
+      // out again walked every layer of every artboard on each frame of a zoom.
+      if (known?.version === version && (known.exact || !fresh)) return known.extent;
       // Live whatever the camera: not walked while it is being worked on, which would measure its layers every frame.
       if (active.has(id) || others.has(id)) {
         const box = store.rect(id);
         return known ? known.extent : box && { box, spills: false };
       }
-      const fresh = store.layout.fresh(id);
       // Only boxes the store holds while the DOM lags the doc or the camera (paints-outside.ts planExtent).
       const extent = planExtent(store, id, wake);
-      // Not kept while unknown (it is mounted to be measured) or until the DOM has caught up.
-      if (extent && fresh) extentCache.current.set(id, { version, extent });
+      // Not kept while unknown (it is mounted to be measured). A mounted one is worked out again once the DOM has
+      // caught up, with the boxes only the DOM gives.
+      if (extent) extentCache.current.set(id, { version, extent, exact: fresh || !store.elements.has(id) });
       return extent;
     };
-    const plan = planBoards({
+    const input: PlanInput = {
       ids,
       camera: view.camera,
       viewport: store.viewportSize,
@@ -441,19 +450,66 @@ function useBoardPlan(ids: string[]): BoardPlan {
         // A picture is the artboard's box alone: one with layers hanging outside it, or not yet known, stays live.
         const extent = extentOf(id);
         if (!extent || extent.spills) return false;
-        const version = store.layout.version(id);
-        const known = stillCache.current.get(id);
-        if (known?.version === version) return known.still;
-        const still = !hasMedia(store, id);
-        stillCache.current.set(id, { version, still });
-        return still;
+        return boardContent(store, id).still;
       },
+      admit: (id) => admitted.current.has(id),
       previous: previous.current,
-    });
+    };
+    let plan = planBoards(input);
+    if (plan.waiting.size) {
+      // Few enough layers for one frame mount at once, with no box in between.
+      let layers = 0;
+      for (const id of plan.waiting) layers += boardContent(store, id).layers;
+      if (layers <= MOUNT_LAYERS) {
+        for (const id of plan.waiting) admitted.current.add(id);
+        plan = planBoards(input);
+      }
+    }
+    for (const id of admitted.current) if (!plan.waiting.has(id)) admitted.current.delete(id);
     previous.current = plan;
     return plan;
   };
   const plan = useSyncExternalStore(subscribe, read, read);
+  // Artboards waiting to mount go in a few each frame, nearest the middle of the screen first. One with a picture to
+  // show meanwhile waits for the camera to rest.
+  useEffect(() => {
+    if (!plan.waiting.size || mountFrame.current) return;
+    const next = () => {
+      mountFrame.current = 0;
+      const waiting = previous.current?.waiting;
+      if (!waiting?.size) return;
+      const view = worldViewport(store.view.camera, store.viewportSize);
+      const distance = (id: string) => {
+        const box = store.knownRect(id);
+        if (!box) return 0;
+        return Math.hypot(
+          box.x + box.width / 2 - view.x - view.width / 2,
+          box.y + box.height / 2 - view.y - view.height / 2,
+        );
+      };
+      const resting = !moving.current();
+      const order = Array.from(waiting)
+        .filter((id) => resting || !previous.current?.pictures.has(id))
+        .map((id) => ({ id, at: distance(id) }))
+        .sort((a, b) => a.at - b.at);
+      let layers = 0;
+      for (const { id } of order) {
+        layers += boardContent(store, id).layers;
+        if (layers > MOUNT_LAYERS && admitted.current.size) break;
+        admitted.current.add(id);
+      }
+      mountFrame.current = requestAnimationFrame(next);
+      if (order.length) store.mountsChanged();
+    };
+    mountFrame.current = requestAnimationFrame(next);
+  }, [plan, store]);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(mountFrame.current);
+      mountFrame.current = 0;
+    },
+    [],
+  );
   // At low zoom, artboards that could be pictures get one drawn while the browser is idle: placeholders first.
   useEffect(() => {
     if (store.view.camera.zoom >= BITMAP_BELOW_ZOOM) return;
@@ -478,15 +534,54 @@ function boardsUnderCursors(store: EditorStore, peers: readonly Peer[], ids: rea
 }
 
 /**
- * Whether an artboard holds a shader or video fill, an embed or an animated layer, which move, or a layer drawn in 3D
- * (or through transform CSS the fields can't say), which a picture flattens: never drawn as a picture.
+ * What an artboard holds, walked once per content version.
+ * - layers: how many.
+ * - still: false when it holds a shader or video fill, an embed or an animated layer, which move, or a layer drawn in
+ *   3D (or through transform CSS the fields can't say), which a picture flattens. Those are never drawn as a picture.
+ * - apart: nothing in it can draw under or between what is outside it, so isolating it changes nothing on screen.
+ *   Blend modes mix with what is behind the artboard, a z-index places a layer among other artboards' (a negative one
+ *   behind its own background), and isolation would flatten 3D.
  */
-function hasMedia(store: EditorStore, id: string): boolean {
+type BoardContent = { version: number; layers: number; still: boolean; apart: boolean };
+
+const contents = new WeakMap<EditorStore, Map<string, BoardContent>>();
+
+function boardContent(store: EditorStore, id: string): BoardContent {
+  const known = contents.get(store) ?? new Map<string, BoardContent>();
+  contents.set(store, known);
+  const version = store.layout.version(id);
+  const cached = known.get(id);
+  if (cached?.version === version) return cached;
   const stack = [id];
+  let still = true;
+  let apart = true;
+  let layers = 0;
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    layers++;
     const node = store.node(next);
-    if (node?.shader || node?.video || node?.embed || node?.animation?.length || needsProjection(node)) return true;
+    if (node?.shader || node?.video || node?.embed || node?.animation?.length || needsProjection(node)) still = false;
+    if (node && (node.styles.zIndex || node.styles.mixBlendMode || needsProjection(node) || preserves3d(node)))
+      apart = false;
     for (const child of store.childIds(next)) stack.push(child);
   }
-  return false;
+  const content = { version, layers, still, apart };
+  known.set(id, content);
+  return content;
+}
+
+/**
+ * Isolates mounted artboards whose layers stay within them (boardContent apart). The browser keeps what it recorded of
+ * an isolated artboard while the canvas pans; without it, it went through every nested layer of every artboard on
+ * each frame.
+ */
+function useIsolatedBoards(plan: BoardPlan) {
+  const store = useEditor();
+  useLayoutEffect(() => {
+    const isolate = () => {
+      for (const id of plan.live)
+        store.elements.get(id)?.toggleAttribute("data-board-isolated", boardContent(store, id).apart);
+    };
+    isolate();
+    return store.subscribeField("docTick", isolate);
+  }, [plan, store]);
 }

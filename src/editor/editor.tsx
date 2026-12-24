@@ -2,6 +2,7 @@ import { docFromSnapshot, isManifest, type LibraryCopy } from "@straye/doc";
 import { useToast } from "@straye/ui";
 import { useConvex, useMutation } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useQuery } from "~/lib/live";
 import { THUMBNAIL_FORMAT } from "~/lib/page-thumbnail";
 import { colorFor } from "~/lib/sync/presence-wire";
 import { api } from "../../convex/_generated/api";
@@ -243,7 +244,15 @@ export function Editor({
   const requestServerThumbnail = useCallback(async () => {
     await convex.mutation(api.thumbnailWork.request, { pass: (await room.pass()).token });
   }, [room, convex]);
-  const flushThumbnail = useThumbnails(store, uploadThumbnail, staleThumbnail, thumbnailUrl, requestServerThumbnail);
+  const serverDraws = useQuery(api.thumbnailWork.available, readOnly ? "skip" : {});
+  const flushThumbnail = useThumbnails(
+    store,
+    uploadThumbnail,
+    staleThumbnail,
+    thumbnailUrl,
+    requestServerThumbnail,
+    serverDraws,
+  );
 
   useShortcuts(active, interactions, collab);
   useTouchGestures(active, phone);

@@ -13,6 +13,8 @@ export const MAX_ZOOM = 256;
 const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
 function viewportSize(store: EditorStore) {
+  // Kept by the canvas: reading it from the DOM lays the whole canvas out in the middle of a zoom's frame.
+  if (store.viewport && store.viewportSize.width && store.viewportSize.height) return store.viewportSize;
   const viewport = store.viewport;
   return { width: viewport?.clientWidth ?? 1200, height: viewport?.clientHeight ?? 800 };
 }

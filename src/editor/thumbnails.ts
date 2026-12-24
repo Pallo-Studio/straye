@@ -147,7 +147,7 @@ async function thumbnailMissing(url: string): Promise<boolean> {
 }
 
 /**
- * Returns `flush`, which draws a pending thumbnail now; call it before leaving the editor. `stale` (read when the
+ * Returns `flush`, which has a pending thumbnail drawn (by the server when it can); call it on leaving the editor. `stale` (read when the
  * file opens) draws one soon after opening even without an edit, and so does a `thumbnailUrl` that no longer loads.
  */
 export function useThumbnails(
@@ -155,8 +155,10 @@ export function useThumbnails(
   upload: (blob: Blob) => Promise<void>,
   stale = false,
   thumbnailUrl: string | null = null,
-  /** Asks the server to draw the card instead (big pages). */
+  /** Asks the server to draw the card instead (big pages, and on leaving the file). */
   requestServer?: () => Promise<void>,
+  /** Whether the server has anything to draw with. Until it is known to, leaving draws the card here. */
+  serverDraws = false,
 ): () => Promise<void> {
   const flush = useRef<() => Promise<void>>(async () => {});
   // The upload function is rebuilt whenever the editor re-renders (a new room object comes with every Convex
@@ -165,6 +167,8 @@ export function useThumbnails(
   uploadRef.current = upload;
   const requestRef = useRef(requestServer);
   requestRef.current = requestServer;
+  const serverDrawsRef = useRef(serverDraws);
+  serverDrawsRef.current = serverDraws;
   const staleAtOpen = useRef(stale);
   const urlAtOpen = useRef(thumbnailUrl);
   useEffect(() => {
@@ -205,7 +209,15 @@ export function useThumbnails(
       }
     };
 
-    flush.current = () => capture(true);
+    // Leaving the file: the server draws the card from what was saved, whatever the page's size, and nothing is waited
+    // for. Drawing it here held the person in the file for up to a few seconds after they pressed Back.
+    flush.current = async () => {
+      const request = requestRef.current;
+      if (!request || !serverDrawsRef.current) return capture(true);
+      if (!dirty) return;
+      dirty = false;
+      void request().catch((error: unknown) => console.warn("Thumbnail request failed", error));
+    };
 
     const onUpdate = (_update: Uint8Array, origin: unknown) => {
       if (origin !== store.origin) return;

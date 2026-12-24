@@ -157,4 +157,57 @@ describe("which artboards the canvas mounts", () => {
     const first = plan({});
     expect(plan({ previous: first, camera: { x: -5, y: -5, zoom: 1 } })).toBe(first);
   });
+
+  it("draws artboards past the edge of the screen from their picture until they come close", () => {
+    const camera = { x: 0, y: 0, zoom: 1 };
+    const pictureOf = (id: string) => `blob:${id}`;
+    // The viewport ends at 800 and b10 starts at 1060: mounted ahead without a picture, drawn from one it has.
+    expect(plan({ camera }).live.has("b10")).toBe(true);
+    const result = plan({ camera, pictureOf });
+    expect([...result.live]).toEqual(["b0"]);
+    expect(result.pictures.get("b10")).toBe("blob:b10");
+    // Panned to 60 from it, it goes live, and stays live until it is well out again.
+    const near = plan({ camera: { ...camera, y: -200 }, pictureOf, previous: result });
+    expect(near.live.has("b10")).toBe(true);
+    expect(plan({ camera, pictureOf, previous: near }).live.has("b10")).toBe(true);
+    expect(plan({ camera: { ...camera, y: 100 }, pictureOf, previous: near }).live.has("b10")).toBe(false);
+    // One being worked in stays live wherever it is, and so does one that moves.
+    expect(plan({ camera, pictureOf, active: new Set(["b10"]) }).live.has("b10")).toBe(true);
+    expect(plan({ camera, pictureOf, still: () => false }).live.has("b10")).toBe(true);
+  });
+
+  it("holds artboards back until they are let through, as their picture or a box", () => {
+    const camera = { x: 0, y: 0, zoom: 0.3 };
+    const viewport = { width: 1000, height: 300 };
+    const admitted = new Set<string>();
+    const held = () =>
+      plan({
+        camera,
+        viewport,
+        admit: (id) => admitted.has(id),
+        pictureOf: (id) => (id === "b1" ? "blob:b1" : undefined),
+        // One edited since its picture was drawn never shows how it was.
+        lastPictureOf: () => "blob:old",
+        active: new Set(["b2"]),
+      });
+    const first = held();
+    expect([...first.live]).toEqual(["b2"]);
+    expect(first.waiting.has("b0")).toBe(true);
+    expect(first.placeholders.has("b0")).toBe(true);
+    expect(first.pictures.get("b1")).toBe("blob:b1");
+    admitted.add("b0");
+    const next = held();
+    expect(next.live.has("b0")).toBe(true);
+    expect(next.waiting.has("b0")).toBe(false);
+    // Once live it stays, whatever is let through after.
+    admitted.clear();
+    expect(plan({ camera, viewport, admit: () => false, previous: next }).live.has("b0")).toBe(true);
+  });
+
+  it("hands back the same plan while the same artboards wait", () => {
+    const waiting = { camera: { x: 0, y: 0, zoom: 0.3 }, admit: () => false };
+    const first = plan(waiting);
+    expect(first.waiting.size).toBeGreaterThan(0);
+    expect(plan({ ...waiting, previous: first })).toBe(first);
+  });
 });

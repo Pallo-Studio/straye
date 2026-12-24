@@ -18,17 +18,34 @@ import { PeersLayer } from "./peers";
 
 const PIXEL_GRID_FROM = 6;
 
+function PixelGrid() {
+  // Null below the zoom the grid shows from, so panning there renders nothing.
+  const camera = useView((view) =>
+    view.settings.pixelGrid && view.camera.zoom >= PIXEL_GRID_FROM ? view.camera : null,
+  );
+  if (!camera) return null;
+  return (
+    <div
+      className="pointer-events-none absolute inset-0"
+      style={{
+        backgroundImage:
+          "linear-gradient(to right, rgb(128 128 128 / 0.18) 1px, transparent 1px), linear-gradient(to bottom, rgb(128 128 128 / 0.18) 1px, transparent 1px)",
+        backgroundSize: `${camera.zoom}px ${camera.zoom}px`,
+        backgroundPosition: `${camera.x}px ${camera.y}px`,
+      }}
+    />
+  );
+}
+
 export function Canvas({ interactions }: { interactions: Interactions }) {
   const store = useEditor();
   const ref = useRef<HTMLDivElement | null>(null);
   const world = useRef<HTMLDivElement | null>(null);
-  const camera = useView((view) => view.camera);
   const pageId = useView((view) => view.pageId);
   const tool = useView((view) => view.tool);
   const panning = useView((view) => view.panning);
   const preview = useView((view) => view.preview);
   const playing = useMotionPlaying();
-  const pixelGrid = useView((view) => view.settings.pixelGrid);
   const background = useView(() => store.pages().find((page) => page.id === store.view.pageId)?.background ?? "");
   const tokens = useTokens();
 
@@ -93,6 +110,16 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     };
   }, [store, interactions]);
 
+  // The camera goes straight to the world's transform: panning and zooming don't render the canvas again.
+  useLayoutEffect(() => {
+    const place = () => {
+      const { x, y, zoom } = store.view.camera;
+      if (world.current) world.current.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+    };
+    place();
+    return store.subscribeField("camera", place);
+  }, [store]);
+
   // While the camera moves, the world gets a layer of its own, so a pan or zoom only moves pixels the GPU already
   // has instead of painting every layer of the file again each frame. Once it settles the layer goes, and the
   // browser draws the world again at the new zoom, sharp.
@@ -114,13 +141,14 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     };
   }, [store]);
 
-  // The first frame that paints a layer of the open page (lib/perf.ts MARKS.canvasFirstPaint): what the perf suite
+  // The first frame that paints a layer of the open page, live or in its artboard's picture (a page opened zoomed out
+  // may mount none at all), for lib/perf.ts MARKS.canvasFirstPaint: what the perf suite
   // times a file's opening by.
   useLayoutEffect(() => {
     const element = world.current;
     if (!element) return;
     const painted = () => {
-      if (!element.querySelector("[data-node-id]")) return false;
+      if (!element.querySelector("[data-node-id], [data-board-picture]")) return false;
       markPaintOnce(MARKS.canvasFirstPaint);
       return true;
     };
@@ -135,7 +163,6 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
   // Tokens are CSS variables on the world, with the light or dark value the preview asks for.
   const worldStyle = useMemo(() => {
     const style: Record<string, string> = {
-      transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`,
       transformOrigin: "0 0",
       fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
       fontSize: "16px",
@@ -145,7 +172,7 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     };
     for (const token of tokens) style[`--${token.name}`] = preview === "dark" ? token.dark : token.light;
     return style as CSSProperties;
-  }, [camera, tokens, preview]);
+  }, [tokens, preview]);
 
   const cursor =
     panning || tool === "hand"
@@ -157,7 +184,6 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
           : tool === "zoom"
             ? "zoom-in"
             : "crosshair";
-  const grid = pixelGrid && camera.zoom >= PIXEL_GRID_FROM;
 
   return (
     <div
@@ -196,17 +222,7 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
         {pageId && <PageNodes pageId={pageId} />}
         <WidthPreview />
       </div>
-      {grid && (
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, rgb(128 128 128 / 0.18) 1px, transparent 1px), linear-gradient(to bottom, rgb(128 128 128 / 0.18) 1px, transparent 1px)",
-            backgroundSize: `${camera.zoom}px ${camera.zoom}px`,
-            backgroundPosition: `${camera.x}px ${camera.y}px`,
-          }}
-        />
-      )}
+      <PixelGrid />
       <PeersLayer />
       <Overlay interactions={interactions} />
       <LinkPopover />

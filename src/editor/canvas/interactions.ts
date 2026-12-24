@@ -1104,7 +1104,7 @@ export class Interactions {
     event.preventDefault();
     const viewport = store.viewport;
     if (!viewport) return;
-    const origin = viewport.getBoundingClientRect();
+    const origin = store.viewportOrigin();
     const anchor = { x: event.clientX - origin.left, y: event.clientY - origin.top };
     const zooming = event.ctrlKey || event.metaKey || (store.view.settings.wheelZooms && !event.shiftKey);
     if (zooming) {

@@ -1,8 +1,9 @@
 import { v } from "convex/values";
+import { rendererConfig } from "../src/lib/server/render/page";
 import { THUMBNAIL_GAP_MS, THUMBNAIL_MAX_FAILURES, thumbnailDueAt } from "../src/lib/server/room-thumbnail";
 import { internal } from "./_generated/api";
 import type { DataModel, Id } from "./_generated/dataModel";
-import { internalQuery, type MutationCtx, mutation } from "./_generated/server";
+import { internalQuery, type MutationCtx, mutation, query } from "./_generated/server";
 import { publicFunction } from "./lib/access";
 import { pool } from "./lib/docPool";
 import { mayWrite, syncAccess } from "./lib/syncAccess";
@@ -98,6 +99,15 @@ export const drawn = pool.defineOnComplete<DataModel, typeof drawnContext>({
     });
   },
 });
+
+/** Whether this deployment can draw cards itself (render.ts): a self-hosted one often has no renderer. */
+export const available = publicFunction(
+  query({
+    args: {},
+    returns: v.boolean(),
+    handler: async () => rendererConfig(process.env) !== null,
+  }),
+);
 
 /**
  * An editor's browser asks for the file's card to be drawn on the server: its first page is too big to copy in the

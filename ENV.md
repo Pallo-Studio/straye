@@ -122,7 +122,7 @@ Performance marks (`performance.getEntriesByName(name, "mark")`, `src/lib/perf.t
 | `straye:boot` | `src/boot.ts` starts running |
 | `straye:cache-restored` | the persisted queries are back in memory (or there were none) |
 | `straye:dashboard-grid-painted` | the frame Recents or Files first paints with files in it (`detail.files`: how many) |
-| `straye:canvas-first-paint` | the frame the editor's canvas first paints a layer of the open page |
+| `straye:canvas-first-paint` | the frame the editor's canvas first paints a layer of the open page, live or in its artboard's picture |
 
 ## Files and email
 
