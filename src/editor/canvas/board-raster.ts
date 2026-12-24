@@ -72,8 +72,11 @@ function image(url: string, shrink: boolean): Promise<string | null> {
 const CSS_URL = /url\(\s*(["']?)(.*?)\1\s*\)/g;
 const inlined = (url: string) => url.startsWith("data:") || url.startsWith("#");
 
-/** An SVG drawn as an image loads nothing from outside itself: every image a layer uses is put in as data. */
-async function inlineImages(root: DocumentFragment) {
+/**
+ * An SVG drawn as an image loads nothing from outside itself: every image a layer uses is put in as data. Answers how
+ * many layers have one.
+ */
+async function inlineImages(root: DocumentFragment): Promise<number> {
   const work: Promise<void>[] = [];
   for (const element of root.querySelectorAll('[style*="url("]')) {
     const style = element.getAttribute("style") ?? "";
@@ -105,7 +108,14 @@ async function inlineImages(root: DocumentFragment) {
     );
   }
   await Promise.all(work);
+  return work.length;
 }
+
+/** Safari, on a Mac or any browser on an iPhone or iPad. */
+const isSafari = () => /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium/.test(navigator.userAgent);
+/** Between the draws Safari needs, and how many of them at most. */
+const REDRAW_MS = 100;
+const REDRAWS = 4;
 
 /** Characters XML can't hold, which text pasted from elsewhere sometimes carries. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are what is being removed.
@@ -127,7 +137,7 @@ export async function rasterBoard(
   host.style.willChange = "";
   const template = document.createElement("template");
   template.innerHTML = renderNodeMarkup(store, id, { width: `${width}px`, height: `${height}px` });
-  await inlineImages(template.content);
+  const imageCount = await inlineImages(template.content);
 
   host.append(template.content);
   const style = document.createElement("style");
@@ -153,5 +163,11 @@ export async function rasterBoard(
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
   context.drawImage(picture, 0, 0, w, h);
+  // Safari says an SVG has loaded before the images in it are decoded, and leaves them out of the first draws.
+  for (let pass = isSafari() ? Math.min(imageCount, REDRAWS) : 0; pass > 0; pass--) {
+    await new Promise((resolve) => setTimeout(resolve, REDRAW_MS));
+    context.clearRect(0, 0, w, h);
+    context.drawImage(picture, 0, 0, w, h);
+  }
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }

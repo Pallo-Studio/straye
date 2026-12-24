@@ -506,7 +506,8 @@ export class ConvexDocConnection {
         return;
       }
       this.flushing = null;
-      if (this.pending.length) this.scheduleFlush(this.options.saveEvery?.() ?? SAVE_ALONE_MS);
+      // Nothing more can join what is left once this is destroyed, so it goes at once.
+      if (this.pending.length) this.scheduleFlush(this.destroyed ? 0 : (this.options.saveEvery?.() ?? SAVE_ALONE_MS));
       else this.set({ unsent: false });
     })();
     return this.flushing;
