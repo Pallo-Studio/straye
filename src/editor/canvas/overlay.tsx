@@ -130,7 +130,8 @@ export function Overlay({ interactions }: { interactions: Interactions }) {
     (board: Measured["boards"][number], place: { left: number; top: number; maxWidth: number }) => (
       <div
         key={board.id}
-        className="pointer-events-auto absolute w-max cursor-default truncate text-xs leading-4 tracking-[-0.01em] select-none"
+        // The spare pixel keeps the last letter whole: the clip's edge falls on a whole pixel, the text's may not.
+        className="pointer-events-auto absolute w-max cursor-default truncate pr-px text-xs leading-4 tracking-[-0.01em] select-none"
         style={{
           // Never wider than its frame: zoomed out, a phone frame's label would run over its neighbour's.
           ...place,
