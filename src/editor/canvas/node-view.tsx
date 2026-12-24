@@ -23,6 +23,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import { EmbedLayer } from "../embeds/embed-layer";
@@ -35,6 +36,7 @@ import { VideoLayer } from "../video-fill/layer";
 import { BoardPictures } from "./bitmaps";
 import { BITMAP_BELOW_ZOOM, type BoardPlan, type PlanInput, planBoards, worldViewport } from "./board-plan";
 import { coverBoards, isCovered, setCovered, watchMotion } from "./cover";
+import { hasPageCard, PagePreview, setPageCard } from "./page-preview";
 import { type PaintedExtent, planExtent } from "./paints-outside";
 import { TextEditor } from "./text-editor";
 
@@ -238,9 +240,30 @@ export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string })
   // A covered artboard keeps its layers mounted but skips laying them out and drawing them, under its picture.
   useLayoutEffect(() => coverBoards(store, plan.covered.keys()), [plan, store]);
   useEffect(() => () => coverBoards(store, []), [store]);
+  // The card stands in until every artboard has been drawn for a moment: the first plans come before the page is fitted
+  // to the screen, when none of them is waiting yet.
+  const [filled, setFilled] = useState(false);
+  const card = !filled && hasPageCard(store);
+  useEffect(() => {
+    if (filled || !ids.length || plan.placeholders.size || !(plan.live.size || plan.pictures.size)) return;
+    const timer = setTimeout(() => {
+      setFilled(true);
+      setPageCard(store, null);
+    }, CARD_LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [filled, ids, plan, store]);
+  // An edit makes it a picture of how the page was: a layer dragged away would leave itself behind.
+  useEffect(() => {
+    if (filled) return;
+    return store.observeUpdates(() => {
+      setFilled(true);
+      setPageCard(store, null);
+    });
+  }, [filled, store]);
   return (
     <>
       <MotionClock />
+      {card && <PagePreview />}
       {ids.map((id) => {
         if (plan.live.has(id)) {
           const cover = plan.covered.get(id);
@@ -254,7 +277,7 @@ export const PageNodes = memo(function PageNodes({ pageId }: { pageId: string })
         }
         const picture = plan.pictures.get(id);
         if (picture) return <BoardPicture key={id} id={id} url={picture} />;
-        return plan.placeholders.has(id) ? <BoardPlaceholder key={id} id={id} /> : null;
+        return plan.placeholders.has(id) ? <BoardPlaceholder key={id} id={id} clear={card} /> : null;
       })}
     </>
   );
@@ -281,7 +304,7 @@ function BoardPicture({ id, url }: { id: string; url: string }) {
 }
 
 /** An artboard at low zoom whose picture isn't drawn yet: its box and fill, the way it reads from far away. */
-function BoardPlaceholder({ id }: { id: string }) {
+function BoardPlaceholder({ id, clear }: { id: string; clear: boolean }) {
   const store = useEditor();
   const node = useNode(id);
   const box = store.rect(id);
@@ -297,7 +320,8 @@ function BoardPlaceholder({ id }: { id: string }) {
         top: box.y,
         width: box.width,
         height: box.height,
-        background: background ?? backgroundColor ?? "#ffffff",
+        // The page's card shows through where there is one (page-preview.tsx).
+        background: clear ? undefined : (background ?? backgroundColor ?? "#ffffff"),
         borderRadius,
       }}
     />
@@ -341,6 +365,9 @@ function wakeBoard(store: EditorStore, id: string) {
 }
 
 const NO_PEERS: Peer[] = [];
+
+/** How long every artboard must have been drawn before the page's card under them goes. */
+const CARD_LINGER_MS = 600;
 
 /** Layers mounted in one frame, about: at least one artboard, however big. More would hold up the frame. */
 const MOUNT_LAYERS = 250;

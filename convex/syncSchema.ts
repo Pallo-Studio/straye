@@ -52,9 +52,14 @@ export const syncTables = {
     upTo: v.number(),
     /** Set while a compaction runs, so a doc is compacted by one job at a time. */
     compactingSince: v.optional(v.number()),
+    /** The chunks are slices of the gzipped state (lib/pack.ts). Absent on snapshots from before: `bytes` is unpacked. */
+    packed: v.optional(v.boolean()),
+    /** The updates the compaction that wrote it folded, so a browser that saw them all has nothing to read again. */
+    folded: v.optional(v.array(v.object({ id: v.string(), t: v.number() }))),
   })
     .index("by_doc", ["fileId", "doc"])
-    .index("by_file", ["fileId"]),
+    .index("by_file", ["fileId"])
+    .index("by_packed", ["packed"]),
 
   /**
    * What the sweep knows about a doc's recent activity: what still needs doing for it. Written only by the sweep and

@@ -1,7 +1,7 @@
 import { ShellDoc } from "@straye/doc";
 import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { applyState, type DocState, type SyncStatus } from "~/lib/sync/convex-connect";
+import { applyState, type DocState, SEED_ORIGIN, type SyncStatus } from "~/lib/sync/convex-connect";
 
 // A file stored per page (packages/doc shell.ts), in the browser: the shell's doc over its own socket (pages,
 // tokens, libraries, the index of mains, each page's meta, and everyone's presence), and one doc per open page over
@@ -31,8 +31,6 @@ export const WARM_CONCURRENCY = 4;
 export const WARM_DELAY_MS = 300;
 /** Pages fetched ahead on each side of the open one. */
 export const WARM_NEIGHBOURS = 2;
-/** The origin of a page state applied from HTTP (`state`), not from IndexedDB or the page's socket. */
-export const SEED_ORIGIN = Symbol("page-seed");
 
 /** A file's shell state and some of its pages' states (warm-file.ts). */
 export type WarmState = { shell: DocState; pages: Map<string, DocState> };
@@ -64,6 +62,8 @@ export type PagedConnect = {
       refused: (reason: string) => void;
       /** The doc's IndexedDB copy loading, which the socket waits for (briefly) before it connects. */
       local?: Promise<unknown>;
+      /** That copy's IndexedDB name. */
+      store: string;
     },
   ): Connection;
   local(name: string, ydoc: Y.Doc): Local;
@@ -72,6 +72,8 @@ export type PagedConnect = {
    * `signal` aborts it when the file closes.
    */
   state?(pageId: string, signal?: AbortSignal): Promise<DocState | null>;
+  /** Whether IndexedDB holds a doc's copy that can show it, by its name: such a page isn't fetched ahead. */
+  stored?(name: string): Promise<boolean>;
   /** Deletes an IndexedDB database. */
   forget(name: string): Promise<void>;
 };
@@ -181,6 +183,7 @@ export class PagedRoom implements PageSource {
         ...(options.awareness ? { awareness: options.awareness } : {}),
         refused: (reason) => options.onShellRefused?.(reason),
         local: this.shellLocal.whenSynced,
+        store: shellStore(fileId),
       },
     );
     const unsubscribe = this.shellConnection.subscribe(() => this.changed());
@@ -358,7 +361,11 @@ export class PagedRoom implements PageSource {
     const connection = this.connect.socket(
       ydoc,
       { kind: "page", pageId },
-      { refused: (reason) => this.rollBack(pageId, reason), local: local.whenSynced },
+      {
+        refused: (reason) => this.rollBack(pageId, reason),
+        local: local.whenSynced,
+        store: pageStore(this.fileId, pageId),
+      },
     );
     const entry: PageEntry = {
       pageId,
@@ -450,7 +457,8 @@ export class PagedRoom implements PageSource {
       .map(({ id }) => id);
     const next = async (): Promise<void> => {
       for (let id = queue.shift(); id !== undefined && !this.destroyed; id = queue.shift())
-        if (!this.pages.has(id) && !this.seeds.has(id)) await this.fetchState(id);
+        if (!this.pages.has(id) && !this.seeds.has(id) && !(await this.connect.stored?.(pageStore(this.fileId, id))))
+          await this.fetchState(id);
     };
     await Promise.all(Array.from({ length: WARM_CONCURRENCY }, next));
   }

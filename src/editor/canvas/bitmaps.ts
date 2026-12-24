@@ -10,13 +10,13 @@ import { rasterBoard } from "./board-raster";
 /** Pictures are drawn at this scale: sharp up to 25% zoom on a 1x screen, where artboards go live again. */
 const SCALE = 0.25;
 /** How long the camera must have been still before a picture is drawn. */
-const CAMERA_REST_MS = 250;
+const CAMERA_REST_MS = 120;
 /**
  * How long after the person last pressed, moved a pressed pointer, scrolled or typed before a picture is drawn.
- * Drawing one blocks the page for a few hundred milliseconds on a busy artboard and can't be split, so it never
- * starts while someone is dragging, drawing or typing: only in the pauses.
+ * Drawing one takes a frame or so on a busy artboard, so it never starts while someone is dragging, drawing or
+ * typing: only in the pauses.
  */
-const INPUT_REST_MS = 800;
+const INPUT_REST_MS = 300;
 /** Bigger artboards are drawn smaller, so no picture holds more than this many pixels. */
 const MAX_PIXELS = 1600 * 1600;
 

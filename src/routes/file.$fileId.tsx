@@ -231,6 +231,7 @@ function LiveFile({
     <Loading
       header={<FileHeader name={name} onBack={() => onBack()} onTogglePanel={() => {}} panelOpen />}
       refused={room.refused}
+      preview={file.thumbnailUrl}
     />
   );
   if (!isOpen(room)) return loading;
@@ -292,7 +293,20 @@ function RenameFile({ file, onDone }: { file: FileView; onDone: () => void }) {
   );
 }
 
-function Loading({ header, refused }: { header?: React.ReactNode; refused?: string | null }) {
+/**
+ * The file before its editor can show it. `preview`: its dashboard card, a picture of the whole first page that the
+ * browser already has, placed where the canvas will fit that page, so the design is there from the first frame.
+ */
+function Loading({
+  header,
+  refused,
+  preview,
+}: {
+  header?: React.ReactNode;
+  refused?: string | null;
+  preview?: string | null;
+}) {
+  const [failed, setFailed] = useState(false);
   return (
     <div className="flex h-dvh bg-canvas text-text">
       <aside className="flex h-full w-[240px] shrink-0 flex-col gap-3 bg-card shadow-[inset_-1px_0_0_var(--color-border)] max-sm:hidden">
@@ -307,8 +321,20 @@ function Loading({ header, refused }: { header?: React.ReactNode; refused?: stri
           <Skeleton className="h-3 w-24" />
         </div>
       </aside>
-      <div className="flex flex-1 items-center justify-center">
-        {refused ? (
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden sm:pl-11">
+        {!refused && preview && !failed ? (
+          <div className="relative size-full">
+            <img
+              alt=""
+              src={preview}
+              data-page-preview=""
+              onError={() => setFailed(true)}
+              // The card keeps 24 of its 640 by 400 clear round the page (lib/page-thumbnail.ts); the canvas keeps 64.
+              className="absolute top-1/2 left-1/2 h-[calc((100%-128px)*400/352)] w-[calc((100%-128px)*640/592)] max-w-none -translate-x-1/2 -translate-y-1/2 object-contain"
+            />
+            <span className="sr-only">Opening file…</span>
+          </div>
+        ) : refused ? (
           <p className="max-w-xs text-center text-sm leading-[1.45] tracking-normal text-text-2">
             This file couldn't open: {refused}
           </p>

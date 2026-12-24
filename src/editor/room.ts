@@ -5,6 +5,7 @@ import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { ConvexDocConnection, fetchDocState, type SyncClient, type SyncStatus } from "~/lib/sync/convex-connect";
 import { ConvexPresence } from "~/lib/sync/convex-presence";
+import { forgetKept, isKept, keptCopy } from "~/lib/sync/kept";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { SAVE_ALONE_MS, SAVE_TOGETHER_MS } from "../../convex/lib/syncWire";
@@ -48,13 +49,13 @@ function convexConnect(client: SyncClient, pass: (fresh?: boolean) => Promise<Pa
   let presence: ConvexPresence | null = null;
   const saveEvery = () => ((presence?.others() ?? 0) > 0 ? SAVE_TOGETHER_MS : SAVE_ALONE_MS);
   return {
-    socket: (ydoc, target, { awareness, refused, local }) => {
+    socket: (ydoc, target, { awareness, refused, local, store }) => {
       const connection = new ConvexDocConnection(client, ydoc, {
         doc: target.kind === "shell" ? "shell" : target.pageId,
         pass,
         refused,
         saveEvery,
-        ...(local ? { local } : {}),
+        ...(local ? { local, kept: keptCopy(store) } : {}),
       });
       if (!awareness) return connection;
       const shellPresence = new ConvexPresence(client, awareness, pass);
@@ -84,8 +85,16 @@ function convexConnect(client: SyncClient, pass: (fresh?: boolean) => Promise<Pa
         },
       };
     },
-    local: (name, ydoc) => new IndexeddbPersistence(name, ydoc),
-    forget: (name) => clearDocument(name),
+    local: (name, ydoc) => {
+      const copy = new IndexeddbPersistence(name, ydoc);
+      return {
+        whenSynced: copy.whenSynced,
+        destroy: () => copy.destroy(),
+        clearData: () => forgetKept(name).then(() => copy.clearData()),
+      };
+    },
+    forget: (name) => forgetKept(name).then(() => clearDocument(name)),
+    stored: isKept,
     state: (pageId) => fetchDocState(client, pass, pageId),
   };
 }
