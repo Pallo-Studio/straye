@@ -1,5 +1,7 @@
 "use node";
 
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { ShellDoc, toPageSnapshot, toShellSnapshot } from "@straye/doc";
 import { installDocEngines } from "@straye/doc/engines";
 import { v } from "convex/values";
@@ -17,6 +19,8 @@ import { SNAPSHOT_CHUNK_BYTES } from "./lib/syncWire";
 // Booleans (paper.js) and shader fills load up front here; the editor loads them only when a file needs them.
 installDocEngines();
 
+const gzipAsync = promisify(gzip);
+
 // The work on docs the sweep starts (syncWork.ts), in Node: compaction, publishing a page into its shell, and
 // versions. Each loads the docs it needs from Convex (lib/docLoad.ts), changes them with the same code the editor
 // and the old rooms use, and appends what changed.
@@ -24,23 +28,24 @@ installDocEngines();
 /**
  * Folds a doc's settled updates into a new snapshot generation: chunks first, then the head moves to them in one
  * mutation, then the old chunks and folded updates are deleted. Readers part way through the old generation see its
- * chunks disappear and start over.
+ * chunks disappear and start over. `pack`: also when nothing was folded, to store an older snapshot gzipped.
  */
 export const compact = internalAction({
-  args: { fileId: v.id("files"), doc: v.string() },
+  args: { fileId: v.id("files"), doc: v.string(), pack: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { fileId, doc }) => {
+  handler: async (ctx, { fileId, doc, pack }) => {
     try {
       const loaded = await loadDoc(ctx, fileId, doc, { until: Date.now() - 30_000 });
-      if (!loaded.updates) {
+      if (!loaded.updates && !(pack && !loaded.packed)) {
         await ctx.runMutation(internal.docStore.releaseCompaction, { fileId, doc });
         return null;
       }
       const state = Y.encodeStateAsUpdate(loaded.ydoc);
+      const stored = new Uint8Array(await gzipAsync(state));
       const gen = loaded.gen + 1;
       let chunks = 0;
-      for (let offset = 0; offset < state.byteLength || chunks === 0; offset += SNAPSHOT_CHUNK_BYTES) {
-        const data = state.slice(offset, offset + SNAPSHOT_CHUNK_BYTES);
+      for (let offset = 0; offset < stored.byteLength || chunks === 0; offset += SNAPSHOT_CHUNK_BYTES) {
+        const data = stored.slice(offset, offset + SNAPSHOT_CHUNK_BYTES);
         await ctx.runMutation(internal.docStore.writeChunk, {
           fileId,
           doc,
@@ -57,11 +62,13 @@ export const compact = internalAction({
         chunks,
         bytes: state.byteLength,
         upTo: loaded.newest,
-        folded: loaded.updates,
+        folded: loaded.folded,
+        vector: Y.encodeStateVector(loaded.ydoc).slice().buffer as ArrayBuffer,
         foldedBytes: loaded.updateBytes,
       });
     } catch (error) {
-      await ctx.runMutation(internal.docStore.releaseCompaction, { fileId, doc });
+      // One only being packed keeps its booking, so a doc that can't be is tried again minutes later, not every sweep.
+      if (!pack) await ctx.runMutation(internal.docStore.releaseCompaction, { fileId, doc });
       throw error;
     }
     return null;

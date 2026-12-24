@@ -1,7 +1,7 @@
 "use node";
 
 import { deflateSync } from "node:zlib";
-import { type Animation, CanvasDoc, type NodeSpec, presetAnimation, ShellDoc } from "@straye/doc";
+import { type Animation, CanvasDoc, createComponent, type NodeSpec, presetAnimation, ShellDoc } from "@straye/doc";
 import { v } from "convex/values";
 import * as Y from "yjs";
 import { internal } from "./_generated/api";
@@ -217,9 +217,15 @@ const largeSeed = v.object({
  * each. Found by name on a rerun, like the rest.
  */
 export const seedLarge = internalAction({
-  args: { email: v.string(), boards: v.array(v.number()) },
+  args: {
+    email: v.string(),
+    boards: v.array(v.number()),
+    /** How many artboards of the last page are components: a design system, which every page's shell carries whole. */
+    components: v.optional(v.number()),
+    name: v.optional(v.string()),
+  },
   returns: largeSeed,
-  handler: async (ctx, { email, boards }): Promise<typeof largeSeed.type> => {
+  handler: async (ctx, { email, boards, components = 0, name = LARGE_FILE }): Promise<typeof largeSeed.type> => {
     assertPerfSeedAllowed();
     const member: { teamId: Id<"teams">; userId: string } | null = await ctx.runQuery(internal.perfSeedData.memberOf, {
       email,
@@ -227,7 +233,7 @@ export const seedLarge = internalAction({
     if (!member) throw new Error(`${email} isn't on the team yet: sign it up through the setup invite first.`);
     const [had]: { fileId: Id<"files"> }[] = await ctx.runQuery(internal.perfSeedData.filesNamed, {
       teamId: member.teamId,
-      names: [LARGE_FILE],
+      names: [name],
     });
     if (had) {
       const shell = new ShellDoc((await loadDoc(ctx, had.fileId, SHELL)).ydoc);
@@ -242,7 +248,7 @@ export const seedLarge = internalAction({
     }
     const fileId = await ctx.runMutation(internal.perfSeedData.createFile, {
       ...member,
-      name: LARGE_FILE,
+      name,
       shell: false,
     });
     const shellY = new Y.Doc();
@@ -270,6 +276,7 @@ export const seedLarge = internalAction({
           },
         });
         doc.insertSpecs(screenContent(board), { parentId: id });
+        if (i === boards.length - 1 && board < components) createComponent(doc, [id]);
         if ((board + 1) % 20 === 0 || board === count - 1) {
           updates.push(Y.encodeStateAsUpdate(ydoc, sent));
           sent = Y.encodeStateVector(ydoc);

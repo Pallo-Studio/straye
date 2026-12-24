@@ -14,6 +14,8 @@ const part = v.optional(v.object({ group: v.string(), index: v.number(), count: 
  * function; row counts alone don't bound that when rows can be 900 KB each.
  */
 export const READ_BYTES = 8_000_000;
+/** How many folded updates a head lists. */
+const FOLDED_KEPT = 4_000;
 /** How long after a compaction commits its folded rows are deleted. */
 export const FOLD_GRACE_MS = 60_000;
 
@@ -44,6 +46,7 @@ export const readHead = internalQuery({
       bytes: v.number(),
       upTo: v.number(),
       compactingSince: v.optional(v.number()),
+      packed: v.optional(v.boolean()),
     }),
   ),
   handler: async (ctx, { fileId, doc }) => {
@@ -58,6 +61,7 @@ export const readHead = internalQuery({
           bytes: head.bytes,
           upTo: head.upTo,
           ...(head.compactingSince ? { compactingSince: head.compactingSince } : {}),
+          ...(head.packed ? { packed: true } : {}),
         }
       : null;
   },
@@ -201,25 +205,36 @@ export const commitCompaction = internalMutation({
     chunks: v.number(),
     bytes: v.number(),
     upTo: v.number(),
-    folded: v.number(),
+    folded: v.array(v.object({ id: v.string(), t: v.number() })),
     foldedBytes: v.number(),
+    vector: v.bytes(),
   },
   returns: v.null(),
-  handler: async (ctx, { fileId, doc, gen, chunks, bytes, upTo, folded, foldedBytes }) => {
+  handler: async (ctx, { fileId, doc, gen, chunks, bytes, upTo, folded, foldedBytes, vector }) => {
     const head = await ctx.db
       .query("docHeads")
       .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
       .unique();
     if (head && head.gen >= gen) return null;
-    if (head) await ctx.db.patch(head._id, { gen, chunks, bytes, upTo, compactingSince: undefined });
-    else await ctx.db.insert("docHeads", { fileId, doc, gen, chunks, bytes, upTo });
+    const next = {
+      gen,
+      chunks,
+      bytes,
+      upTo,
+      packed: true,
+      vector,
+      // Unknown when there are too many to list: open tabs then read the snapshot, as they always did.
+      folded: folded.length <= FOLDED_KEPT ? folded : undefined,
+    };
+    if (head) await ctx.db.patch(head._id, { ...next, compactingSince: undefined });
+    else await ctx.db.insert("docHeads", { fileId, doc, ...next });
     const activity = await ctx.db
       .query("docActivity")
       .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
       .unique();
     if (activity)
       await ctx.db.patch(activity._id, {
-        pendingUpdates: Math.max(0, activity.pendingUpdates - folded),
+        pendingUpdates: Math.max(0, activity.pendingUpdates - folded.length),
         pendingBytes: Math.max(0, activity.pendingBytes - foldedBytes),
       });
     // Readers that started on the old generation notice the head moved and start over (lib/docLoad.ts,

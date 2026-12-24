@@ -1,7 +1,8 @@
 import { ShellDoc } from "@straye/doc";
 import * as Y from "yjs";
 import { applyState, type DocState, fetchDocState, type SyncClient } from "~/lib/sync/convex-connect";
-import type { WarmState } from "./paged-room";
+import { isKept } from "~/lib/sync/kept";
+import { shellStore, type WarmState } from "./paged-room";
 import { type Pass, passGeneration, peekPrimedPass } from "./room-pass";
 
 // A file's shell and first page, fetched while the pointer rests on its card (the file route's loader starts this
@@ -55,6 +56,8 @@ export function warmFile(fileId: string, client: SyncClient, mint: () => Promise
   const pass = async () => (await peekPrimedPass(fileId)) ?? (await mint());
   queue.push(async () => {
     try {
+      // Opened here before: it shows from IndexedDB, and only what changed since is read (convex-connect.ts).
+      if (await isKept(shellStore(fileId))) return;
       const shell = await fetchDocState(client, pass, "shell");
       if (!shell || warmed.get(fileId) !== entry) return;
       const doc = new Y.Doc();

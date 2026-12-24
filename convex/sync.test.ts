@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { unpackSnapshot } from "./lib/pack";
 import { joinParts } from "./lib/syncWire";
 import { envForTests, setup, type T, team } from "./test.setup";
 
@@ -158,6 +159,106 @@ describe("compaction", () => {
     // The folded updates are gone; the one that came after the cutoff stays.
     expect((await t.query(api.sync.updates, { pass: editor, doc: "page1", after: 0 })).updates).toHaveLength(1);
     expect((await read(t, editor, "page1")).getMap("nodes").toJSON()).toEqual(newer.getMap("nodes").toJSON());
+  });
+});
+
+describe("opening a doc", () => {
+  /** A doc of 40 layers' worth of repeated styles, compacted, with one update after it. */
+  async function compacted(t: T) {
+    const { fileId, editor } = await fileWithPasses(t);
+    const local = new Y.Doc();
+    for (let i = 0; i < 400; i += 1) local.getMap("nodes").set(`n${i}`, { color: "#101828", fontFamily: "Inter" });
+    await t.mutation(api.sync.push, { pass: editor, doc: "page1", data: buffer(Y.encodeStateAsUpdate(local)) });
+    vi.advanceTimersByTime(31_000);
+    await t.action(internal.docWork.compact, { fileId: fileId as Id<"files">, doc: "page1" });
+    const vector = Y.encodeStateVector(local);
+    local.getMap("nodes").set("newest", 1);
+    await t.mutation(api.sync.push, {
+      pass: editor,
+      doc: "page1",
+      data: buffer(Y.encodeStateAsUpdate(local, vector)),
+    });
+    return { fileId: fileId as Id<"files">, editor, local };
+  }
+
+  it("answers the packed snapshot and the updates after it at once", async () => {
+    const t = setup();
+    const { editor, local } = await compacted(t);
+    const opened = await t.query(api.sync.open, { pass: editor, doc: "page1" });
+    expect(opened).toMatchObject({ gen: 1, resumed: false, more: false, snapshot: { packed: true } });
+    const rows = (opened.snapshot?.rows ?? []).map((row) => new Uint8Array(row));
+    const state = unpackSnapshot(rows, true);
+    expect(rows.reduce((sum, row) => sum + row.byteLength, 0)).toBeLessThan(state.byteLength / 4);
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, state);
+    for (const update of joinParts(opened.updates).complete) Y.applyUpdate(doc, update);
+    expect(doc.getMap("nodes").toJSON()).toEqual(local.getMap("nodes").toJSON());
+    // A tab from before packing reads the same doc in plain chunks.
+    expect((await read(t, editor, "page1")).getMap("nodes").toJSON()).toEqual(local.getMap("nodes").toJSON());
+  });
+
+  it("answers only what came after a cursor the snapshot doesn't pass, with the vector to check against", async () => {
+    const t = setup();
+    const { editor } = await compacted(t);
+    const whole = await t.query(api.sync.open, { pass: editor, doc: "page1" });
+    const resumed = await t.query(api.sync.open, { pass: editor, doc: "page1", have: whole.upTo });
+    expect(resumed).toMatchObject({ resumed: true, snapshot: null });
+    expect(resumed.updates).toHaveLength(1);
+    expect(Y.decodeStateVector(new Uint8Array(resumed.vector as ArrayBuffer)).size).toBe(1);
+    expect((await t.query(api.sync.open, { pass: editor, doc: "page1", have: whole.upTo - 1 })).resumed).toBe(false);
+  });
+
+  it("names the updates a compaction folded to the tabs still subscribed from before them", async () => {
+    const t = setup();
+    const { editor } = await compacted(t);
+    const { folded, upTo } = await t.query(api.sync.updates, { pass: editor, doc: "page1", after: 0, newest: true });
+    expect(folded).toHaveLength(1);
+    expect((await t.query(api.sync.updates, { pass: editor, doc: "page1", after: upTo })).folded).toEqual([]);
+  });
+
+  it("packs a snapshot from before packing on a sweep, without an edit", async () => {
+    const t = setup();
+    const { fileId, editor, local } = await compacted(t);
+    // As a deployment from before left it: plain rows and a head that says nothing of them.
+    await t.run(async (ctx) => {
+      const head = await ctx.db
+        .query("docHeads")
+        .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", "page1"))
+        .unique();
+      const row = await ctx.db
+        .query("docChunks")
+        .withIndex("by_file", (q) => q.eq("fileId", fileId))
+        .first();
+      if (!head || !row) throw new Error("Nothing compacted.");
+      await ctx.db.patch(row._id, { data: buffer(unpackSnapshot([new Uint8Array(row.data)], true)) });
+      await ctx.db.patch(head._id, { packed: undefined, vector: undefined, folded: undefined });
+    });
+    expect((await t.query(api.sync.open, { pass: editor, doc: "page1", have: Date.now() * 2 })).resumed).toBe(false);
+    await t.mutation(internal.syncWork.sweep, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const fresh = await t.run(async (ctx) =>
+      ctx.db
+        .query("docHeads")
+        .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", "page1"))
+        .unique(),
+    );
+    expect(fresh).toMatchObject({ gen: 2, packed: true });
+    expect(fresh?.compactingSince).toBeUndefined();
+    const state = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query("docChunks")
+        .withIndex("by_doc_gen", (q) => q.eq("fileId", fileId).eq("doc", "page1").eq("gen", 2))
+        .collect();
+      return Array.from(
+        unpackSnapshot(
+          rows.map((r) => new Uint8Array(r.data)),
+          true,
+        ),
+      );
+    });
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, new Uint8Array(state));
+    expect(doc.getMap("nodes").size).toBeGreaterThanOrEqual(local.getMap("nodes").size - 1);
   });
 });
 

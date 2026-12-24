@@ -64,6 +64,8 @@ export type PagedConnect = {
       refused: (reason: string) => void;
       /** The doc's IndexedDB copy loading, which the socket waits for (briefly) before it connects. */
       local?: Promise<unknown>;
+      /** That copy's IndexedDB name. */
+      store: string;
     },
   ): Connection;
   local(name: string, ydoc: Y.Doc): Local;
@@ -72,6 +74,8 @@ export type PagedConnect = {
    * `signal` aborts it when the file closes.
    */
   state?(pageId: string, signal?: AbortSignal): Promise<DocState | null>;
+  /** Whether IndexedDB holds a doc's copy that can show it, by its name: such a page isn't fetched ahead. */
+  stored?(name: string): Promise<boolean>;
   /** Deletes an IndexedDB database. */
   forget(name: string): Promise<void>;
 };
@@ -181,6 +185,7 @@ export class PagedRoom implements PageSource {
         ...(options.awareness ? { awareness: options.awareness } : {}),
         refused: (reason) => options.onShellRefused?.(reason),
         local: this.shellLocal.whenSynced,
+        store: shellStore(fileId),
       },
     );
     const unsubscribe = this.shellConnection.subscribe(() => this.changed());
@@ -358,7 +363,11 @@ export class PagedRoom implements PageSource {
     const connection = this.connect.socket(
       ydoc,
       { kind: "page", pageId },
-      { refused: (reason) => this.rollBack(pageId, reason), local: local.whenSynced },
+      {
+        refused: (reason) => this.rollBack(pageId, reason),
+        local: local.whenSynced,
+        store: pageStore(this.fileId, pageId),
+      },
     );
     const entry: PageEntry = {
       pageId,
@@ -450,7 +459,8 @@ export class PagedRoom implements PageSource {
       .map(({ id }) => id);
     const next = async (): Promise<void> => {
       for (let id = queue.shift(); id !== undefined && !this.destroyed; id = queue.shift())
-        if (!this.pages.has(id) && !this.seeds.has(id)) await this.fetchState(id);
+        if (!this.pages.has(id) && !this.seeds.has(id) && !(await this.connect.stored?.(pageStore(this.fileId, id))))
+          await this.fetchState(id);
     };
     await Promise.all(Array.from({ length: WARM_CONCURRENCY }, next));
   }

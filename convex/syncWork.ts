@@ -30,6 +30,8 @@ export const EDIT_REPORT_MS = 10_000;
 export const SETTLE_MS = 30_000;
 /** A compaction or publish that started this long ago and never finished is started again. */
 export const STUCK_MS = 5 * 60_000;
+/** Unpacked snapshots looked through for one to pack; ones just booked or without a snapshot are passed over. */
+const PACK_LOOK = 100;
 const SWEEP_PAGE = 1_000;
 /** Bytes of updates one sweep reads, forward and looking back each (Convex allows 16 MiB per function). */
 const SWEEP_BYTES = 6_000_000;
@@ -121,6 +123,7 @@ export const sweep = internalMutation({
     await startPublishes(ctx, now);
     await startAutosaves(ctx, now);
     await startThumbnails(ctx, now);
+    await packOne(ctx, now);
 
     await countUsage(ctx, { updates: fresh.length, bytes: fresh.reduce((sum, row) => sum + row.data.byteLength, 0) });
 
@@ -170,6 +173,23 @@ async function noteEdits(
   }
 }
 
+/**
+ * Snapshots from before they were gzipped are written again packed, one a sweep, so opening them is as quick as any
+ * other without anyone having to edit them first.
+ */
+async function packOne(ctx: MutationCtx, now: number) {
+  const heads = await ctx.db
+    .query("docHeads")
+    .withIndex("by_packed", (q) => q.eq("packed", undefined))
+    .take(PACK_LOOK);
+  const next = heads.find(
+    (head) => head.chunks > 0 && !(head.compactingSince && now - head.compactingSince < STUCK_MS),
+  );
+  if (!next) return;
+  await ctx.db.patch(next._id, { compactingSince: now });
+  await pool.enqueueAction(ctx, internal.docWork.compact, { fileId: next.fileId, doc: next.doc, pack: true });
+}
+
 async function startCompaction(ctx: MutationCtx, fileId: Id<"files">, doc: string, now: number) {
   const head = await ctx.db
     .query("docHeads")
@@ -177,7 +197,17 @@ async function startCompaction(ctx: MutationCtx, fileId: Id<"files">, doc: strin
     .unique();
   if (head?.compactingSince && now - head.compactingSince < STUCK_MS) return;
   if (head) await ctx.db.patch(head._id, { compactingSince: now });
-  else await ctx.db.insert("docHeads", { fileId, doc, gen: 0, chunks: 0, bytes: 0, upTo: 0, compactingSince: now });
+  else
+    await ctx.db.insert("docHeads", {
+      fileId,
+      doc,
+      gen: 0,
+      chunks: 0,
+      bytes: 0,
+      upTo: 0,
+      packed: true,
+      compactingSince: now,
+    });
   await pool.enqueueAction(ctx, internal.docWork.compact, { fileId, doc });
 }
 

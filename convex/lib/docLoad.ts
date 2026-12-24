@@ -2,6 +2,7 @@ import * as Y from "yjs";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
+import { unpackSnapshot } from "./pack";
 import { joinParts, splitUpdate, type WireUpdate } from "./syncWire";
 
 // Loading a doc in an action, and saving what the action changed. A loaded doc collects the updates made to it after
@@ -24,6 +25,10 @@ export type LoadedDoc = {
   /** Updates read after the snapshot, and their bytes (compaction folds these). */
   updates: number;
   updateBytes: number;
+  /** Those updates, by id and time. */
+  folded: { id: string; t: number }[];
+  /** Whether its snapshot is stored gzipped (lib/pack.ts), or it has none. */
+  packed: boolean;
 };
 
 /**
@@ -54,7 +59,7 @@ export async function loadDoc(
       // A compaction replaced the generation while it was being read: read the new one.
       if (!complete) continue;
       // A head booked for a first compaction has no chunks yet.
-      if (chunks.length) Y.applyUpdate(ydoc, joinBytes(chunks));
+      if (chunks.length) Y.applyUpdate(ydoc, unpackSnapshot(chunks, head.packed));
     }
     const upTo = head?.upTo ?? 0;
     const rows: WireUpdate[] = [];
@@ -88,6 +93,8 @@ export async function loadDoc(
       newest: settled.length ? Math.max(...settled.map((row) => row.t)) : upTo,
       updates: settled.length,
       updateBytes: settled.reduce((sum, row) => sum + row.data.byteLength, 0),
+      folded: settled.map((row) => ({ id: row.id, t: row.t })),
+      packed: !head?.chunks || !!head.packed,
     };
   }
   throw new Error(`The doc ${doc} kept changing while it was read.`);

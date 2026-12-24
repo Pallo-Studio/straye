@@ -10,6 +10,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { zoomToFit } from "./actions";
 import { Canvas } from "./canvas/canvas";
 import { Interactions } from "./canvas/interactions";
+import { setPageCard } from "./canvas/page-preview";
 import { Collab, CollabContext } from "./collab";
 import { CommentsPanel } from "./comments/panel";
 import { ThreadPopover } from "./comments/thread";
@@ -83,7 +84,13 @@ export function Editor({
   const locked = readOnly || phone;
   // The store swaps the open page's doc in as the page changes (paged-room.ts).
   // biome-ignore lint/correctness/useExhaustiveDependencies: one store per file's rooms; `locked` is kept current below.
-  const store = useMemo(() => new EditorStore(null, { readOnly: locked, source: room.paged }), [room.paged]);
+  const store = useMemo(() => {
+    const made = new EditorStore(null, { readOnly: locked, source: room.paged });
+    // Its first page goes on showing as its card, as the loading screen did, until its artboards are drawn. One a few
+    // edits behind is still closer to the design than a row of empty boxes.
+    setPageCard(made, thumbnailUrl);
+    return made;
+  }, [room.paged]);
   // A role that changes while the file is open (an admin made them a viewer, or an editor again) flips the store in
   // place, so the camera, page and selection stay where they were.
   useEffect(() => {

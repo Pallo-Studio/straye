@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { api } from "../../../convex/_generated/api";
 import type { WireUpdate } from "../../../convex/lib/syncWire";
-import { applyState, ConvexDocConnection, type DocState, fetchDocState, type SyncClient } from "./convex-connect";
+import {
+  applyState,
+  ConvexDocConnection,
+  type DocState,
+  fetchDocState,
+  type KeptCopy,
+  type SyncClient,
+} from "./convex-connect";
 
 // ConvexDocConnection against an in-memory Convex: one doc's updates in a list, queries answered from it, and
 // watched queries told whenever a push lands. What matters: two browsers converge, local edits are batched, IndexedDB's
@@ -17,7 +24,16 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
   let refuseAll: string | null = null;
   const pushes: number[] = [];
   /** The doc's snapshot as compaction left it (gen 0: none), and the newest update folded into it. */
-  const head = { gen: 0, upTo: 0, snapshot: null as Uint8Array | null };
+  const head = {
+    gen: 0,
+    upTo: 0,
+    snapshot: null as Uint8Array | null,
+    /** As a compaction from now leaves it; absent on ones from before. */
+    vector: null as Uint8Array | null,
+    folded: null as string[] | null,
+  };
+  /** The `have` each open came with, and whether it was answered with a snapshot. */
+  const opens: { have: number | undefined; whole: boolean }[] = [];
   /** Part indexes whose next push fails once. */
   const failParts = new Set<number>();
   let watches = 0;
@@ -29,6 +45,21 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
       queries += 1;
       if (failQueries) throw new Error("network");
       const name = getFunctionName(query as never);
+      if (name === "sync:open") {
+        const have = args.have as number | undefined;
+        const resumed = have !== undefined && have >= head.upTo && head.vector !== null;
+        opens.push({ have, whole: !resumed });
+        const after = resumed ? Math.max(head.upTo, have - 5_000) : head.upTo;
+        return {
+          gen: head.gen,
+          upTo: head.upTo,
+          resumed,
+          snapshot: resumed ? null : { rows: head.snapshot ? [head.snapshot.slice().buffer] : [], packed: false },
+          ...(resumed ? { vector: head.vector?.slice().buffer } : {}),
+          updates: rows.filter((row) => row.doc === args.doc && row.t > after).sort((a, b) => a.t - b.t),
+          more: false,
+        } as T;
+      }
       if (name === "sync:head")
         return { gen: head.gen, chunks: head.snapshot ? 1 : 0, upTo: head.upTo, bytes: 0, writable: true } as T;
       if (name === "sync:chunk") return (head.snapshot ? head.snapshot.slice().buffer : null) as T;
@@ -37,7 +68,13 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
         const all = rows.filter((row) => row.doc === args.doc && row.t > after).sort((a, b) => a.t - b.t);
         const limit = options.pageLimit ?? Number.POSITIVE_INFINITY;
         const updates = args.newest ? all.slice(Math.max(0, all.length - limit)) : all.slice(0, limit);
-        return { updates, more: all.length > updates.length, gen: head.gen, upTo: head.upTo } as T;
+        return {
+          updates,
+          more: all.length > updates.length,
+          gen: head.gen,
+          upTo: head.upTo,
+          ...(head.folded ? { folded: head.folded } : {}),
+        } as T;
       }
       throw new Error("unexpected query");
     },
@@ -114,6 +151,7 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
       refuseAll = message;
     },
     head,
+    opens,
     failParts,
     watches: () => watches,
     queries: () => queries,
@@ -121,11 +159,13 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
       failQueries = fail;
     },
     /** Folds every row up to `upTo` into a snapshot and deletes them, as compaction does. */
-    compact(upTo: number) {
+    compact(upTo: number, listed = false) {
       const doc = new Y.Doc();
       if (head.snapshot) Y.applyUpdate(doc, head.snapshot);
       for (const row of rows.filter((r) => r.t <= upTo && !r.part)) Y.applyUpdate(doc, new Uint8Array(row.data));
       head.snapshot = Y.encodeStateAsUpdate(doc);
+      head.vector = Y.encodeStateVector(doc);
+      head.folded = listed ? rows.filter((r) => r.t <= upTo).map((r) => r.id) : null;
       head.gen += 1;
       head.upTo = upTo;
       for (let i = rows.length - 1; i >= 0; i -= 1) if ((rows[i] as { t: number }).t <= upTo) rows.splice(i, 1);
@@ -618,12 +658,159 @@ describe("ConvexDocConnection with an IndexedDB copy", () => {
     const state = fetchDocState(convex.client, pass, "p1");
     const connection = new ConvexDocConnection(convex.client, doc, { doc: "p1", pass, refused: vi.fn() });
     await settle(10);
-    // One head and one page of updates between them, and the connection's subscription.
-    expect(convex.queries() - before).toBe(3);
+    // One read between them, and the connection's subscription.
+    expect(convex.queries() - before).toBe(2);
     const fetched = new Y.Doc();
     applyState(fetched, (await state) as DocState);
     expect(fetched.getMap("nodes").toJSON()).toEqual({ shared: true });
     expect(doc.getMap("nodes").toJSON()).toEqual({ shared: true });
+    connection.destroy();
+  });
+});
+
+describe("ConvexDocConnection opening a doc this browser kept", () => {
+  /** A stand-in for kept.ts, remembering what it was told. */
+  function keeps(cursor: number | null) {
+    const state = { cursor, unsent: false, reconciled: 0 };
+    return {
+      state,
+      kept: {
+        cursor: async () => (state.unsent ? null : state.cursor),
+        settled: (next: number) => {
+          state.cursor = next;
+        },
+        unsent: () => {
+          state.unsent = true;
+        },
+        sent: () => {
+          state.unsent = false;
+        },
+        reconciled: () => {
+          state.reconciled += 1;
+          state.unsent = false;
+        },
+      } satisfies KeptCopy,
+    };
+  }
+
+  /** Convex holding a compacted doc, and this browser's copy of it as IndexedDB gives it back. */
+  async function setup(cursor: number | null) {
+    const convex = fakeConvex();
+    const server = new Y.Doc();
+    server.getMap("nodes").set("a", 1);
+    server.getMap("nodes").set("b", 2);
+    convex.add(Y.encodeStateAsUpdate(server), undefined, 2_000);
+    convex.compact(2_000);
+    const stored = new Y.Doc();
+    Y.applyUpdate(stored, Y.encodeStateAsUpdate(server));
+    const doc = new Y.Doc();
+    const { state, kept } = keeps(cursor);
+    const open = (copy: Y.Doc | null = stored) => {
+      const local = Promise.resolve().then(() => {
+        if (copy) Y.applyUpdate(doc, Y.encodeStateAsUpdate(copy), "indexeddb");
+      });
+      return new ConvexDocConnection(convex.client, doc, { doc: "p1", pass, refused: vi.fn(), local, kept });
+    };
+    const saved = () => {
+      const copy = new Y.Doc();
+      if (convex.head.snapshot) Y.applyUpdate(copy, convex.head.snapshot);
+      for (const row of convex.rows) Y.applyUpdate(copy, new Uint8Array(row.data));
+      return copy.getMap("nodes").toJSON();
+    };
+    return { convex, server, stored, doc, state, open, saved };
+  }
+
+  it("asks only for what came since, and never for the snapshot", async () => {
+    const { convex, doc, state, open } = await setup(2_000);
+    const other = new Y.Doc();
+    other.getMap("nodes").set("since", true);
+    convex.add(Y.encodeStateAsUpdate(other), undefined, 9_000);
+    const connection = open();
+    await settle(10);
+    expect(convex.opens).toEqual([{ have: 2_000, whole: false }]);
+    expect(connection.synced).toBe(true);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ a: 1, b: 2, since: true });
+    expect(convex.pushes).toHaveLength(0);
+    // Once nothing has moved for a while it is good up to the newest update.
+    expect(state.cursor).toBe(2_000);
+    await settle(7_000);
+    expect(state.cursor).toBe(9_000);
+    connection.destroy();
+  });
+
+  it("reads the whole doc when the snapshot has folded updates it never saw", async () => {
+    const { convex, doc, open } = await setup(1_500);
+    const connection = open();
+    await settle(10);
+    expect(convex.opens).toEqual([{ have: 1_500, whole: true }]);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ a: 1, b: 2 });
+    connection.destroy();
+  });
+
+  it("reads the whole doc when IndexedDB turns out not to hold what the cursor promised", async () => {
+    const { convex, doc, open } = await setup(2_000);
+    const connection = open(null);
+    await settle(10);
+    expect(convex.opens.map((read) => read.whole)).toEqual([false, true]);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ a: 1, b: 2 });
+    connection.destroy();
+  });
+
+  it("sends an edit the copy holds that was never marked as unsent", async () => {
+    const { convex, stored, open, saved } = await setup(2_000);
+    stored.getMap("nodes").set("lost", true);
+    const connection = open();
+    await settle(2_000);
+    expect(convex.opens).toEqual([{ have: 2_000, whole: false }]);
+    expect(saved()).toEqual({ a: 1, b: 2, lost: true });
+    connection.destroy();
+  });
+
+  it("compares with the whole doc when a tab left edits unsent, deletions included", async () => {
+    const { convex, stored, state, open, saved } = await setup(2_000);
+    stored.getMap("nodes").delete("a");
+    state.unsent = true;
+    const connection = open();
+    await settle(2_000);
+    expect(convex.opens[0]).toEqual({ have: undefined, whole: true });
+    expect(saved()).toEqual({ b: 2 });
+    expect(state.unsent).toBe(false);
+    connection.destroy();
+  });
+
+  it("is never remembered as good while an edit made here is unsent", async () => {
+    const { convex, doc, state, open } = await setup(2_000);
+    const connection = open();
+    await settle(10);
+    convex.failNextPushes(1_000);
+    doc.getMap("nodes").set("typed", true);
+    expect(state.unsent).toBe(true);
+    await settle(60_000);
+    expect(state).toMatchObject({ cursor: 2_000, unsent: true });
+    connection.destroy();
+  });
+
+  it("goes on without reading the doc again when a compaction folded only updates it had seen", async () => {
+    const { convex, doc, open } = await setup(2_000);
+    const connection = open();
+    await settle(10);
+    const other = new Y.Doc();
+    other.getMap("nodes").set("live", true);
+    convex.add(Y.encodeStateAsUpdate(other), undefined, 9_000);
+    await settle(10);
+    convex.compact(9_000, true);
+    const next = new Y.Doc();
+    next.getMap("nodes").set("after", true);
+    convex.add(Y.encodeStateAsUpdate(next), undefined, 9_500);
+    await settle(10);
+    expect(convex.opens).toHaveLength(1);
+    expect(doc.getMap("nodes").toJSON()).toEqual({ a: 1, b: 2, live: true, after: true });
+    // One it never saw sends it back to the snapshot.
+    convex.rows.push({ id: "missed", t: 9_600, data: Y.encodeStateAsUpdate(new Y.Doc()).slice().buffer, doc: "p1" });
+    convex.compact(9_600, true);
+    convex.add(new Uint8Array([0, 0]), undefined, 9_700);
+    await settle(10);
+    expect(convex.opens).toHaveLength(2);
     connection.destroy();
   });
 });

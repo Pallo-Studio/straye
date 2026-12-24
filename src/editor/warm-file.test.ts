@@ -15,11 +15,11 @@ function syncClient(rooms: Map<string, Y.Doc>, asked: string[]): SyncClient {
   return {
     async query<T>(query: unknown, args: Record<string, unknown>): Promise<T> {
       const name = getFunctionName(query as never);
-      if (name === "sync:head") {
+      if (name === "sync:open") {
         asked.push(args.doc as string);
-        return { gen: 1, chunks: 1, upTo: 0 } as T;
+        const snapshot = { rows: [state(args.doc as string).slice().buffer], packed: false };
+        return { gen: 1, upTo: 0, resumed: false, snapshot, updates: [], more: false } as T;
       }
-      if (name === "sync:chunk") return state(args.doc as string).slice().buffer as T;
       return { updates: [], more: false, gen: 1, upTo: 0 } as T;
     },
     mutation: async () => {
