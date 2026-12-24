@@ -57,6 +57,11 @@ function image(url: string, shrink: boolean): Promise<string | null> {
   // Last in the map is the most recently used.
   images.delete(key);
   images.set(key, loading);
+  // One that didn't load is asked for again next time, rather than missing from every picture after a network blip.
+  if (!known)
+    void loading.then((data) => {
+      if (data === null && images.get(key) === loading) images.delete(key);
+    });
   for (const old of images.keys()) {
     if (images.size <= IMAGES_KEPT) break;
     images.delete(old);
