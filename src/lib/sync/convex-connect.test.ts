@@ -782,6 +782,57 @@ describe("ConvexDocConnection opening a doc this browser kept", () => {
     }
   });
 
+  it("finds an edit the copy holds back for a layer it never stored", async () => {
+    const { convex, stored, open, saved, record } = await setup();
+    // A colleague's layer arrived, wasn't stored, and was then edited here offline.
+    const theirs = new Y.Doc();
+    theirs.getMap("nodes").set("layer", new Y.Map([["x", 0]]));
+    convex.add(Y.encodeStateAsUpdate(theirs), undefined, 9_000);
+    const here = new Y.Doc();
+    Y.applyUpdate(here, Y.encodeStateAsUpdate(theirs));
+    const before = Y.encodeStateVector(here);
+    (here.getMap("nodes").get("layer") as Y.Map<number>).set("x", 500);
+    Y.applyUpdate(stored, Y.encodeStateAsUpdate(here, before));
+    expect(fingerprint(stored)).toBe(record.kept?.state);
+    const connection = open();
+    await settle(3_000);
+    expect(saved()).toEqual({ a: 1, b: 2, layer: { x: 500 } });
+    connection.destroy();
+  });
+
+  it("doesn't vouch for a copy IndexedDB has mixed another tab's edits into", async () => {
+    const { convex, doc, record, open } = await setup();
+    const connection = open();
+    await settle(10);
+    // As y-indexeddb does when it trims its store: what the other tab stored and never sent comes in here.
+    Y.applyUpdate(doc, edit("onlyInTheOtherTab"), "indexeddb");
+    convex.add(edit("live"), undefined, 9_000);
+    await settle(10_000);
+    expect(record.kept?.cursor).toBe(2_000);
+    connection.destroy();
+  });
+
+  it("isn't remembered as settled while a reload it needs hasn't got through", async () => {
+    const { convex, record, open } = await setup();
+    const connection = open();
+    await settle(10);
+    convex.rows.push({ id: "missed", t: 8_000, data: edit("missed").slice().buffer, doc: "p1" });
+    convex.compact(8_000, true);
+    const query = convex.client.query.bind(convex.client);
+    let down = true;
+    convex.client.query = async <T>(name: unknown, args: Record<string, unknown>) => {
+      if (down && getFunctionName(name as never) === "sync:open") throw new Error("network");
+      return query<T>(name, args);
+    };
+    convex.add(edit("after"), undefined, 9_000);
+    await settle(30_000);
+    expect(record.kept?.cursor).toBe(2_000);
+    down = false;
+    await settle(10_000);
+    expect(record.kept?.cursor).toBe(9_000);
+    connection.destroy();
+  });
+
   it("isn't remembered as settled while an edit made here is unsent", async () => {
     const { convex, doc, record, open } = await setup();
     const connection = open();

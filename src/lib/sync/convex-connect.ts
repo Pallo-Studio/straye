@@ -31,6 +31,9 @@ export type SyncClient = {
 
 export type SyncPass = (fresh?: boolean) => Promise<{ token: string }>;
 
+/** The origin of a doc's state applied ahead of its connection (paged-room.ts), which came from Convex too. */
+export const SEED_ORIGIN = Symbol("page-seed");
+
 /** A doc's state as one update, or as the updates that make it up, in order. */
 export type DocState = Uint8Array | readonly Uint8Array[];
 
@@ -192,7 +195,9 @@ export class ConvexDocConnection {
         if (!options.local) return;
         this.localLoaded = true;
         this.localEmpty = ydoc.store.clients.size === 0 && !ydoc.store.pendingStructs;
-        if (options.kept && !this.localEmpty) this.localState = fingerprint(ydoc);
+        // An edit held back for a layer the copy lacks isn't in the fingerprint: such a copy is compared whole.
+        const heldBack = ydoc.store.pendingStructs || ydoc.store.pendingDs;
+        if (options.kept && !this.localEmpty && !heldBack) this.localState = fingerprint(ydoc);
         this.reconcile();
         this.settle();
       });
@@ -344,7 +349,8 @@ export class ConvexDocConnection {
       !this.pending.length &&
       !this.held.size &&
       !this.filling &&
-      !this.reloading &&
+      !this.behind &&
+      !this.mixed &&
       !this.ydoc.store.pendingStructs &&
       !this.ydoc.store.pendingDs;
     if (this.destroyed || !quiet()) return;
@@ -509,11 +515,14 @@ export class ConvexDocConnection {
   }
 
   private reloading = false;
+  /** Convex holds something this doc is known to lack, until a reload gets through. */
+  private behind = false;
 
   /** Reads the doc again from its current snapshot and subscribes after it (a compaction overtook this browser). */
   private async reload() {
     if (this.reloading || this.destroyed) return;
     this.reloading = true;
+    this.behind = true;
     try {
       const token = this.token ?? (await this.passToken());
       const read = await this.read(token);
@@ -524,6 +533,7 @@ export class ConvexDocConnection {
       this.noteConvexHas(Y.encodeStateAsUpdate(server));
       server.destroy();
       this.subscribedAfter = -1;
+      this.behind = false;
       this.watch();
     } catch (error) {
       if (!this.destroyed && !this.fail(error)) this.later(() => void this.reload(), 2_000);
@@ -557,7 +567,14 @@ export class ConvexDocConnection {
     return false;
   }
 
+  /**
+   * IndexedDB brought in something after its copy had loaded: y-indexeddb reads the store again as it trims it, and
+   * finds what other tabs put there, sent or not. This tab can't vouch for a copy with that in it.
+   */
+  private mixed = false;
+
   private onLocalUpdate = (update: Uint8Array, origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
+    if (transaction.local === false && origin !== this && origin !== SEED_ORIGIN && this.localLoaded) this.mixed = true;
     // Remote state (Convex, IndexedDB's copy, a page seed) is applied as non-local; only this tab's edits are saved.
     // What IndexedDB holds that Convex lacks is found and sent once both copies are in (reconcile).
     if (origin === this || this.destroyed || transaction.local === false) return;

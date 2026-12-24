@@ -187,7 +187,12 @@ async function packOne(ctx: MutationCtx, now: number) {
   );
   if (!next) return;
   await ctx.db.patch(next._id, { compactingSince: now });
-  await pool.enqueueAction(ctx, internal.docWork.compact, { fileId: next.fileId, doc: next.doc, pack: true });
+  await pool.enqueueAction(ctx, internal.docWork.compact, {
+    fileId: next.fileId,
+    doc: next.doc,
+    pack: true,
+    booked: now,
+  });
 }
 
 async function startCompaction(ctx: MutationCtx, fileId: Id<"files">, doc: string, now: number) {
@@ -208,7 +213,7 @@ async function startCompaction(ctx: MutationCtx, fileId: Id<"files">, doc: strin
       packed: true,
       compactingSince: now,
     });
-  await pool.enqueueAction(ctx, internal.docWork.compact, { fileId, doc });
+  await pool.enqueueAction(ctx, internal.docWork.compact, { fileId, doc, booked: now });
 }
 
 async function startPublishes(ctx: MutationCtx, now: number) {

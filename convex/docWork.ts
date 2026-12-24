@@ -33,19 +33,26 @@ const FOLDED_KEPT = 4_000;
  * chunks disappear and start over. `pack`: also when nothing was folded, to store an older snapshot gzipped.
  */
 export const compact = internalAction({
-  args: { fileId: v.id("files"), doc: v.string(), pack: v.optional(v.boolean()) },
+  args: {
+    fileId: v.id("files"),
+    doc: v.string(),
+    pack: v.optional(v.boolean()),
+    /** The booking the sweep made for it (docStore.ts holdBooking). */
+    booked: v.optional(v.number()),
+  },
   returns: v.null(),
-  handler: async (ctx, { fileId, doc, pack }) => {
+  handler: async (ctx, { fileId, doc, pack, booked: given }) => {
+    const booked = given ?? (await ctx.runMutation(internal.docStore.bookCompaction, { fileId, doc }));
     try {
       const loaded = await loadDoc(ctx, fileId, doc, { until: Date.now() - 30_000 });
       if (!loaded.updates && !(pack && !loaded.packed)) {
-        await ctx.runMutation(internal.docStore.releaseCompaction, { fileId, doc });
+        await ctx.runMutation(internal.docStore.releaseCompaction, { fileId, doc, booked });
         return null;
       }
       const state = Y.encodeStateAsUpdate(loaded.ydoc);
       const stored = new Uint8Array(await gzipAsync(state));
       const gen = loaded.gen + 1;
-      while (await ctx.runMutation(internal.docStore.clearChunks, { fileId, doc, from: gen }));
+      while (await ctx.runMutation(internal.docStore.clearChunks, { fileId, doc, from: gen, booked }));
       let chunks = 0;
       for (let offset = 0; offset < stored.byteLength || chunks === 0; offset += SNAPSHOT_CHUNK_BYTES) {
         const data = stored.slice(offset, offset + SNAPSHOT_CHUNK_BYTES);
@@ -55,6 +62,7 @@ export const compact = internalAction({
           gen,
           seq: chunks,
           data: data.buffer as ArrayBuffer,
+          booked,
         });
         chunks += 1;
       }
@@ -68,11 +76,12 @@ export const compact = internalAction({
         folded: loaded.updates,
         ...(loaded.updates <= FOLDED_KEPT ? { foldedRows: loaded.folded } : {}),
         packed: true,
+        booked,
         foldedBytes: loaded.updateBytes,
       });
     } catch (error) {
       // One only being packed keeps its booking, so a doc that can't be is tried again minutes later, not every sweep.
-      if (!pack) await ctx.runMutation(internal.docStore.releaseCompaction, { fileId, doc });
+      if (!pack) await ctx.runMutation(internal.docStore.releaseCompaction, { fileId, doc, booked });
       throw error;
     }
     return null;

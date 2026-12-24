@@ -1,7 +1,7 @@
 import { ShellDoc } from "@straye/doc";
 import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { applyState, type DocState, type SyncStatus } from "~/lib/sync/convex-connect";
+import { applyState, type DocState, SEED_ORIGIN, type SyncStatus } from "~/lib/sync/convex-connect";
 
 // A file stored per page (packages/doc shell.ts), in the browser: the shell's doc over its own socket (pages,
 // tokens, libraries, the index of mains, each page's meta, and everyone's presence), and one doc per open page over
@@ -31,8 +31,6 @@ export const WARM_CONCURRENCY = 4;
 export const WARM_DELAY_MS = 300;
 /** Pages fetched ahead on each side of the open one. */
 export const WARM_NEIGHBOURS = 2;
-/** The origin of a page state applied from HTTP (`state`), not from IndexedDB or the page's socket. */
-export const SEED_ORIGIN = Symbol("page-seed");
 
 /** A file's shell state and some of its pages' states (warm-file.ts). */
 export type WarmState = { shell: DocState; pages: Map<string, DocState> };

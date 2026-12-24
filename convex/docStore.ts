@@ -159,14 +159,57 @@ export const append = internalMutation({
   },
 });
 
+const LOST_BOOKING = "Another compaction of this doc took over.";
+
+/**
+ * A compaction works under its booking: the head's compactingSince, which the sweep gives away again when it takes too
+ * long. One whose booking went to another stops at its next write, so two never clear or commit each other's rows.
+ */
+async function holdBooking(ctx: MutationCtx, fileId: Id<"files">, doc: string, booked: number) {
+  const head = await ctx.db
+    .query("docHeads")
+    .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
+    .unique();
+  if (head?.compactingSince !== booked) throw new Error(LOST_BOOKING);
+  return head;
+}
+
+/** Books a doc's compaction for a run nobody booked (by hand, or one queued before bookings were handed over). */
+export const bookCompaction = internalMutation({
+  args: { fileId: v.id("files"), doc: v.string() },
+  returns: v.number(),
+  handler: async (ctx, { fileId, doc }) => {
+    const booked = Date.now();
+    const head = await ctx.db
+      .query("docHeads")
+      .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
+      .unique();
+    if (head) await ctx.db.patch(head._id, { compactingSince: booked });
+    else
+      await ctx.db.insert("docHeads", {
+        fileId,
+        doc,
+        gen: 0,
+        chunks: 0,
+        bytes: 0,
+        upTo: 0,
+        packed: true,
+        compactingSince: booked,
+      });
+    return booked;
+  },
+});
+
 /**
  * Removes rows of generations never committed: a compaction that died after writing some would leave them mixed with
  * the next one's, which takes the same number. True when some may be left.
  */
 export const clearChunks = internalMutation({
-  args: { fileId: v.id("files"), doc: v.string(), from: v.number() },
+  args: { fileId: v.id("files"), doc: v.string(), from: v.number(), booked: v.number() },
   returns: v.boolean(),
-  handler: async (ctx, { fileId, doc, from }) => {
+  handler: async (ctx, { fileId, doc, from, booked }) => {
+    const head = await holdBooking(ctx, fileId, doc, booked);
+    if (from <= head.gen) throw new Error(LOST_BOOKING);
     const query = ctx.db
       .query("docChunks")
       .withIndex("by_doc_gen", (q) => q.eq("fileId", fileId).eq("doc", doc).gte("gen", from));
@@ -178,9 +221,17 @@ export const clearChunks = internalMutation({
 
 /** One chunk of a new snapshot generation, written before the generation is committed. */
 export const writeChunk = internalMutation({
-  args: { fileId: v.id("files"), doc: v.string(), gen: v.number(), seq: v.number(), data: v.bytes() },
+  args: {
+    fileId: v.id("files"),
+    doc: v.string(),
+    gen: v.number(),
+    seq: v.number(),
+    data: v.bytes(),
+    booked: v.optional(v.number()),
+  },
   returns: v.null(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { booked, ...args }) => {
+    if (booked !== undefined) await holdBooking(ctx, args.fileId, args.doc, booked);
     if (args.data.byteLength > SNAPSHOT_CHUNK_BYTES) throw new Error("A snapshot chunk is too big.");
     await ctx.db.insert("docChunks", args);
     return null;
@@ -226,9 +277,11 @@ export const commitCompaction = internalMutation({
     foldedRows: v.optional(v.array(v.object({ id: v.string(), t: v.number() }))),
     /** The chunks are gzipped. Not said by a compaction that was running as this was deployed. */
     packed: v.optional(v.boolean()),
+    booked: v.optional(v.number()),
   },
   returns: v.null(),
-  handler: async (ctx, { fileId, doc, gen, chunks, bytes, upTo, folded, foldedBytes, foldedRows, packed }) => {
+  handler: async (ctx, { fileId, doc, gen, chunks, bytes, upTo, folded, foldedBytes, foldedRows, packed, booked }) => {
+    if (booked !== undefined) await holdBooking(ctx, fileId, doc, booked);
     const head = await ctx.db
       .query("docHeads")
       .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
@@ -276,14 +329,15 @@ export const dropFolded = internalMutation({
 
 /** A compaction that failed lets the doc be compacted again by the next sweep. */
 export const releaseCompaction = internalMutation({
-  args: { fileId: v.id("files"), doc: v.string() },
+  args: { fileId: v.id("files"), doc: v.string(), booked: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { fileId, doc }) => {
+  handler: async (ctx, { fileId, doc, booked }) => {
     const head = await ctx.db
       .query("docHeads")
       .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
       .unique();
-    if (head?.compactingSince) await ctx.db.patch(head._id, { compactingSince: undefined });
+    if (head?.compactingSince && (booked === undefined || head.compactingSince === booked))
+      await ctx.db.patch(head._id, { compactingSince: undefined });
     return null;
   },
 });

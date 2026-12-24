@@ -252,6 +252,51 @@ describe("opening a doc", () => {
     expect(doc.getMap("nodes").toJSON()).toEqual(local.getMap("nodes").toJSON());
   });
 
+  it("stops a compaction whose booking went to another, leaving the live snapshot alone", async () => {
+    const t = setup();
+    const { fileId, editor, local } = await compacted(t);
+    const first = await t.mutation(internal.docStore.bookCompaction, { fileId, doc: "page1" });
+    vi.advanceTimersByTime(31_000);
+    // The second is booked after the first stalled, and commits; the first then wakes up where it was.
+    await t.action(internal.docWork.compact, { fileId, doc: "page1" });
+    const stale = { fileId, doc: "page1", booked: first };
+    await expect(t.mutation(internal.docStore.clearChunks, { ...stale, from: 2 })).rejects.toThrow(/took over/);
+    await expect(
+      t.mutation(internal.docStore.writeChunk, { ...stale, gen: 2, seq: 0, data: new ArrayBuffer(1) }),
+    ).rejects.toThrow(/took over/);
+    await expect(
+      t.mutation(internal.docStore.commitCompaction, {
+        ...stale,
+        gen: 3,
+        chunks: 1,
+        bytes: 1,
+        upTo: 1,
+        folded: 0,
+        foldedBytes: 0,
+      }),
+    ).rejects.toThrow(/took over/);
+    expect((await read(t, editor, "page1")).getMap("nodes").toJSON()).toEqual(local.getMap("nodes").toJSON());
+  });
+
+  it("lets a compaction that was running from before commit its plain snapshot", async () => {
+    const t = setup();
+    const { fileId, editor, local } = await compacted(t);
+    const state = Y.encodeStateAsUpdate(local);
+    await t.mutation(internal.docStore.writeChunk, { fileId, doc: "page1", gen: 2, seq: 0, data: buffer(state) });
+    await t.mutation(internal.docStore.commitCompaction, {
+      fileId,
+      doc: "page1",
+      gen: 2,
+      chunks: 1,
+      bytes: state.byteLength,
+      upTo: Date.now(),
+      folded: 1,
+      foldedBytes: 1,
+    });
+    expect((await t.query(api.sync.open, { pass: editor, doc: "page1" })).snapshot?.packed).toBe(false);
+    expect((await read(t, editor, "page1")).getMap("nodes").toJSON()).toEqual(local.getMap("nodes").toJSON());
+  });
+
   it("packs a snapshot from before packing on a sweep, without an edit", async () => {
     const t = setup();
     const { fileId, editor, local } = await compacted(t);
