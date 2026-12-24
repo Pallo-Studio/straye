@@ -55,7 +55,8 @@ export const BoardLabels = memo(function BoardLabels<T extends BoardLabel>({
   useLayoutEffect(() => {
     const place = () => {
       const { x, y } = store.view.camera;
-      if (ref.current) ref.current.style.transform = `translate(${x}px, ${y}px)`;
+      // Whole pixels, here and for each label: text in a layer between two pixels is drawn blurred.
+      if (ref.current) ref.current.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     };
     place();
     return store.subscribeField("camera", place);
@@ -66,8 +67,8 @@ export const BoardLabels = memo(function BoardLabels<T extends BoardLabel>({
       {boards.map((board) =>
         near(board.rect, camera, store.viewportSize)
           ? children(board, {
-              left: board.rect.x * zoom,
-              top: board.rect.y * zoom - 20,
+              left: Math.round(board.rect.x * zoom),
+              top: Math.round(board.rect.y * zoom) - 20,
               maxWidth: board.rect.width * zoom,
             })
           : null,
