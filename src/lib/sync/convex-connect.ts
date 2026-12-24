@@ -194,9 +194,10 @@ export class ConvexDocConnection {
       .then(() => {
         if (!options.local) return;
         this.localLoaded = true;
-        this.localEmpty = ydoc.store.clients.size === 0 && !ydoc.store.pendingStructs;
-        // An edit held back for a layer the copy lacks isn't in the fingerprint: such a copy is compared whole.
+        // An edit or deletion held back for a layer the copy lacks isn't in the fingerprint, and a copy holding only
+        // that isn't empty: either is compared with the whole doc.
         const heldBack = ydoc.store.pendingStructs || ydoc.store.pendingDs;
+        this.localEmpty = ydoc.store.clients.size === 0 && !heldBack;
         if (options.kept && !this.localEmpty && !heldBack) this.localState = fingerprint(ydoc);
         this.reconcile();
         this.settle();

@@ -174,16 +174,21 @@ async function holdBooking(ctx: MutationCtx, fileId: Id<"files">, doc: string, b
   return head;
 }
 
-/** Books a doc's compaction for a run nobody booked (by hand, or one queued before bookings were handed over). */
+/**
+ * Starts a compaction's booking over as it begins, since it may have waited in the pool for as long as a booking lasts.
+ * Null when it went to another meanwhile. A run nobody booked (by hand, or one queued before bookings were handed over)
+ * books itself.
+ */
 export const bookCompaction = internalMutation({
-  args: { fileId: v.id("files"), doc: v.string() },
-  returns: v.number(),
-  handler: async (ctx, { fileId, doc }) => {
+  args: { fileId: v.id("files"), doc: v.string(), held: v.optional(v.number()) },
+  returns: v.union(v.null(), v.number()),
+  handler: async (ctx, { fileId, doc, held }) => {
     const booked = Date.now();
     const head = await ctx.db
       .query("docHeads")
       .withIndex("by_doc", (q) => q.eq("fileId", fileId).eq("doc", doc))
       .unique();
+    if (held !== undefined && head?.compactingSince !== held) return null;
     if (head) await ctx.db.patch(head._id, { compactingSince: booked });
     else
       await ctx.db.insert("docHeads", {

@@ -42,7 +42,8 @@ export const compact = internalAction({
   },
   returns: v.null(),
   handler: async (ctx, { fileId, doc, pack, booked: given }) => {
-    const booked = given ?? (await ctx.runMutation(internal.docStore.bookCompaction, { fileId, doc }));
+    const booked = await ctx.runMutation(internal.docStore.bookCompaction, { fileId, doc, held: given });
+    if (booked === null) return null;
     try {
       const loaded = await loadDoc(ctx, fileId, doc, { until: Date.now() - 30_000 });
       if (!loaded.updates && !(pack && !loaded.packed)) {

@@ -800,6 +800,22 @@ describe("ConvexDocConnection opening a doc this browser kept", () => {
     connection.destroy();
   });
 
+  it("finds a deletion that is all the copy holds, the page it was made on never having been stored", async () => {
+    const { convex, stored, open, saved } = await setup(null);
+    const here = new Y.Doc();
+    Y.applyUpdate(here, Y.encodeStateAsUpdate(stored));
+    const before = Y.encodeStateVector(here);
+    here.getMap("nodes").delete("a");
+    const only = new Y.Doc();
+    Y.applyUpdate(only, Y.encodeStateAsUpdate(here, before));
+    expect(only.store.clients.size).toBe(0);
+    const connection = open(only);
+    await settle(3_000);
+    expect(convex.pushes).toHaveLength(1);
+    expect(saved()).toEqual({ b: 2 });
+    connection.destroy();
+  });
+
   it("doesn't vouch for a copy IndexedDB has mixed another tab's edits into", async () => {
     const { convex, doc, record, open } = await setup();
     const connection = open();

@@ -259,7 +259,11 @@ describe("opening a doc", () => {
     vi.advanceTimersByTime(31_000);
     // The second is booked after the first stalled, and commits; the first then wakes up where it was.
     await t.action(internal.docWork.compact, { fileId, doc: "page1" });
-    const stale = { fileId, doc: "page1", booked: first };
+    // One that only waited in the pool finds out as it begins.
+    expect(
+      await t.mutation(internal.docStore.bookCompaction, { fileId, doc: "page1", held: first as number }),
+    ).toBeNull();
+    const stale = { fileId, doc: "page1", booked: first as number };
     await expect(t.mutation(internal.docStore.clearChunks, { ...stale, from: 2 })).rejects.toThrow(/took over/);
     await expect(
       t.mutation(internal.docStore.writeChunk, { ...stale, gen: 2, seq: 0, data: new ArrayBuffer(1) }),
