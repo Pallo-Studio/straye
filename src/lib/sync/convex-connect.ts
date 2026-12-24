@@ -437,8 +437,12 @@ export class ConvexDocConnection {
     this.scheduleFlush(this.options.saveEvery?.() ?? SAVE_ALONE_MS);
   };
 
+  /**
+   * Once destroyed (the person left the file or the page let go) only what was made before is left to send: an edit
+   * waiting behind a save still under way goes up after it, with a few retries, not when the page is next opened.
+   */
   private scheduleFlush(delay: number) {
-    if (this.flushTimer || this.destroyed) return;
+    if (this.flushTimer || (this.destroyed && this.failures > RETRY_MS.length)) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.flush();
@@ -484,6 +488,8 @@ export class ConvexDocConnection {
             save.group ? { group: save.group, index: save.next, count: save.parts.length } : undefined,
           );
           if (result.refused) {
+            // The page goes back to the room's copy, and what was typed on this one goes with it.
+            this.pending = [];
             this.options.refused(result.refused);
             break;
           }

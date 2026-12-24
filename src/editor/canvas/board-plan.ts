@@ -19,7 +19,7 @@ import type { Camera, Rect } from "../store";
 //   into view) is drawn from its picture meanwhile. Once the camera rests it is live again, as before.
 
 // - Mounting is spread over frames (node-view.tsx): an artboard coming into view that `admit` holds back waits as its
-//   last picture, or a box of its size and fill, so a pan onto a row of busy artboards never stops to mount them all.
+//   picture, or a box of its size and fill, so a pan onto a row of busy artboards never stops to mount them all.
 
 /** Extra room around the viewport, as a share of its size on each side, inside which artboards mount. */
 export const MOUNT_MARGIN = 0.5;
@@ -170,7 +170,7 @@ export function planBoards(input: PlanInput): BoardPlan {
     }
     if (box && !input.active.has(id) && !previous?.live.has(id) && input.admit && !input.admit(id)) {
       waiting.add(id);
-      const picture = still(id) ? (pictureOf(id) ?? input.lastPictureOf?.(id)) : undefined;
+      const picture = still(id) ? pictureOf(id) : undefined;
       if (picture) pictures.set(id, picture);
       else placeholders.add(id);
       continue;

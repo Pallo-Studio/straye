@@ -176,7 +176,7 @@ describe("which artboards the canvas mounts", () => {
     expect(plan({ camera, pictureOf, still: () => false }).live.has("b10")).toBe(true);
   });
 
-  it("holds artboards back until they are let through, as their last picture or a box", () => {
+  it("holds artboards back until they are let through, as their picture or a box", () => {
     const camera = { x: 0, y: 0, zoom: 0.3 };
     const viewport = { width: 1000, height: 300 };
     const admitted = new Set<string>();
@@ -185,7 +185,9 @@ describe("which artboards the canvas mounts", () => {
         camera,
         viewport,
         admit: (id) => admitted.has(id),
-        lastPictureOf: (id) => (id === "b1" ? "blob:b1" : undefined),
+        pictureOf: (id) => (id === "b1" ? "blob:b1" : undefined),
+        // One edited since its picture was drawn never shows how it was.
+        lastPictureOf: () => "blob:old",
         active: new Set(["b2"]),
       });
     const first = held();

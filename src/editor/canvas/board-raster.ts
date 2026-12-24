@@ -119,15 +119,16 @@ export async function rasterBoard(
   height: number,
   scale: number,
 ): Promise<Blob | null> {
-  const template = document.createElement("template");
-  template.innerHTML = renderNodeMarkup(store, id, { width: `${width}px`, height: `${height}px` });
-  await inlineImages(template.content);
-
-  // The world's base type and token values, without its place on the canvas.
+  // The world's base type and token values, without its place on the canvas. Read before anything is waited for: the
+  // picture is kept for the preview mode it was asked for in.
   const host = document.createElement("div");
   host.style.cssText = store.viewport?.querySelector<HTMLElement>("[data-world]")?.style.cssText ?? "";
   host.style.transform = "none";
   host.style.willChange = "";
+  const template = document.createElement("template");
+  template.innerHTML = renderNodeMarkup(store, id, { width: `${width}px`, height: `${height}px` });
+  await inlineImages(template.content);
+
   host.append(template.content);
   const style = document.createElement("style");
   style.textContent = BASE_CSS;
@@ -135,7 +136,9 @@ export async function rasterBoard(
   const body = (xml.serializeToString(style) + xml.serializeToString(host)).replace(NOT_XML, "");
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${body}</foreignObject></svg>`;
+  // At its full size, scaled only as it is drawn: Safari leaves a placed layer in a foreignObject unscaled when the SVG
+  // around it is.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="${width}" height="${height}">${body}</foreignObject></svg>`;
 
   const picture = new Image();
   await new Promise<void>((resolve, reject) => {

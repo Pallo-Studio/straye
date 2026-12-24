@@ -414,6 +414,38 @@ describe("ConvexDocConnection", () => {
     connection.destroy();
   });
 
+  it("sends an edit made behind a save still under way, even when the person leaves before it lands", async () => {
+    const convex = fakeConvex();
+    let land = () => {};
+    let calls = 0;
+    const slow: SyncClient = {
+      ...convex.client,
+      mutation: async <T>(mutation: unknown, args: Record<string, unknown>) => {
+        calls += 1;
+        if (calls === 1)
+          await new Promise<void>((resolve) => {
+            land = resolve;
+          });
+        return convex.client.mutation<T>(mutation, args);
+      },
+    };
+    const doc = new Y.Doc();
+    const connection = new ConvexDocConnection(slow, doc, { doc: "p1", pass, refused: vi.fn(), saveEvery: () => 100 });
+    await settle(10);
+    doc.getMap("m").set("first", 1);
+    await settle(150);
+    // The first save is still on its way when the second edit is made and the file is left.
+    doc.getMap("m").set("second", 2);
+    connection.destroy();
+    // And the network fails once on top.
+    land();
+    convex.failNextPushes(1);
+    await settle(20_000);
+    const saved = new Y.Doc();
+    for (const row of convex.rows) Y.applyUpdate(saved, new Uint8Array(row.data));
+    expect(saved.getMap("m").toJSON()).toEqual({ first: 1, second: 2 });
+  });
+
   it("stops every retry once destroyed", async () => {
     const convex = fakeConvex({ pageLimit: 5 });
     const source = new Y.Doc();
