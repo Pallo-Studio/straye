@@ -4,7 +4,7 @@
 export type ProbeArgs = {
   /** /files: every one of these names showing in the grid (or list). */
   dashboardNames: string[];
-  /** /file/<id>: these layers drawn on the canvas with a size (any one of them counts). */
+  /** /file/<id>: these layers drawn on the canvas with a size, live or as an artboard's picture (any one counts). */
   canvasNodeIds: string[];
   /** /sign-in (or / redirecting to it): the email field visible. */
   signInSelector: string;
@@ -57,7 +57,9 @@ export function installProbe(args: ProbeArgs): void {
     },
     canvas: () =>
       args.canvasNodeIds.some((id) => {
-        const element = document.querySelector(`[data-world] [data-node-id="${CSS.escape(id)}"]`);
+        const element = document.querySelector(
+          `[data-world] :is([data-node-id="${CSS.escape(id)}"], [data-board-picture="${CSS.escape(id)}"])`,
+        );
         return !!element && shown(element);
       }),
     "sign-in": () => {

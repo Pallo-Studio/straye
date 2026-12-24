@@ -141,13 +141,14 @@ export function Canvas({ interactions }: { interactions: Interactions }) {
     };
   }, [store]);
 
-  // The first frame that paints a layer of the open page (lib/perf.ts MARKS.canvasFirstPaint): what the perf suite
+  // The first frame that paints a layer of the open page, live or in its artboard's picture (a page opened zoomed out
+  // may mount none at all), for lib/perf.ts MARKS.canvasFirstPaint: what the perf suite
   // times a file's opening by.
   useLayoutEffect(() => {
     const element = world.current;
     if (!element) return;
     const painted = () => {
-      if (!element.querySelector("[data-node-id]")) return false;
+      if (!element.querySelector("[data-node-id], [data-board-picture]")) return false;
       markPaintOnce(MARKS.canvasFirstPaint);
       return true;
     };
