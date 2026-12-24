@@ -204,9 +204,7 @@ await cdp.send("Performance.enable");
 const shown = (ids: string[]) =>
   page.waitForFunction(
     (selector) => !!document.querySelector(selector),
-    ids
-      .map((id) => `[data-node-id="${id}"],[data-board-picture="${id}"],[data-board-placeholder="${id}"]`)
-      .join(","),
+    ids.map((id) => `[data-node-id="${id}"],[data-board-picture="${id}"],[data-board-placeholder="${id}"]`).join(","),
     { timeout: 60_000, polling: "raf" },
   );
 
@@ -229,67 +227,66 @@ if (!canvas) throw new Error("No canvas.");
 const centre = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 };
 
 if (only !== "pages") {
-await page.mouse.move(centre.x, centre.y);
+  await page.mouse.move(centre.x, centre.y);
 
-// Whole turns, so a pan ends where it started and never leaves the artboards.
-const swing = (i: number) => ({
-  x: Math.sin((i / 30) * 2 * Math.PI) * 60,
-  y: Math.cos((i / 45) * 2 * Math.PI) * 30,
-});
-await step(page, cdp, "pan fitted", () => wheel(page, 90, swing));
-await step(page, cdp, "zoom in and out", () =>
-  wheel(page, 120, (i) => ({ x: 0, y: i < 60 ? -7 : 7 }), true),
-);
-for (const zoom of [0.3, 0.6, 1]) {
-  await zoomTo(page, zoom);
-  await step(page, cdp, `pan ${zoom * 100}%`, () => wheel(page, 90, swing));
-  await step(page, cdp, `travel ${zoom * 100}%`, () =>
-    wheel(page, 120, (i) => (i < 60 ? { x: 90, y: 20 } : { x: -90, y: -20 })),
-  );
-}
-await step(page, cdp, "hover", async () => {
-  for (let i = 0; i < 90; i++) await page.mouse.move(centre.x + Math.sin(i / 9) * 350, centre.y + Math.cos(i / 7) * 250);
-  return 90;
-});
-await step(page, cdp, "select", async () => {
-  for (let i = 0; i < 12; i++) {
-    await page.mouse.click(centre.x + Math.sin(i) * 300, centre.y + Math.cos(i * 2) * 200);
-    await page.waitForTimeout(60);
+  // Whole turns, so a pan ends where it started and never leaves the artboards.
+  const swing = (i: number) => ({
+    x: Math.sin((i / 30) * 2 * Math.PI) * 60,
+    y: Math.cos((i / 45) * 2 * Math.PI) * 30,
+  });
+  await step(page, cdp, "pan fitted", () => wheel(page, 90, swing));
+  await step(page, cdp, "zoom in and out", () => wheel(page, 120, (i) => ({ x: 0, y: i < 60 ? -7 : 7 }), true));
+  for (const zoom of [0.3, 0.6, 1]) {
+    await zoomTo(page, zoom);
+    await step(page, cdp, `pan ${zoom * 100}%`, () => wheel(page, 90, swing));
+    await step(page, cdp, `travel ${zoom * 100}%`, () =>
+      wheel(page, 120, (i) => (i < 60 ? { x: 90, y: 20 } : { x: -90, y: -20 })),
+    );
   }
-  return 12;
-});
-await page.keyboard.press("Escape");
+  await step(page, cdp, "hover", async () => {
+    for (let i = 0; i < 90; i++)
+      await page.mouse.move(centre.x + Math.sin(i / 9) * 350, centre.y + Math.cos(i / 7) * 250);
+    return 90;
+  });
+  await step(page, cdp, "select", async () => {
+    for (let i = 0; i < 12; i++) {
+      await page.mouse.click(centre.x + Math.sin(i) * 300, centre.y + Math.cos(i * 2) * 200);
+      await page.waitForTimeout(60);
+    }
+    return 12;
+  });
+  await page.keyboard.press("Escape");
 }
 
 if (only !== "canvas") {
-const switches: number[] = [];
-for (const target of [second, third, first, second, third, first]) {
-  const ms = await page.evaluate(
-    ({ pageId, selector }) =>
-      new Promise<number>((done) => {
-        const row = document.querySelector<HTMLElement>(`[data-page="${CSS.escape(pageId)}"]`);
-        if (!row) throw new Error("No page row.");
-        const started = performance.now();
-        row.click();
-        const frame = () => {
-          if (document.querySelector(selector)) requestAnimationFrame((now) => done(now - started));
-          else requestAnimationFrame(frame);
-        };
-        requestAnimationFrame(frame);
-      }),
-    {
-      pageId: target.pageId,
-      selector: target.artboardIds
-        .map((id) => `[data-node-id="${id}"],[data-board-picture="${id}"],[data-board-placeholder="${id}"]`)
-        .join(","),
-    },
-  );
-  switches.push(Math.round(ms));
-  console.log(`switch ${Math.round(ms)} ms`);
-  await page.waitForTimeout(700);
-}
-rows.push({ step: "page switch", ms: Math.round(quantile(switches, 0.5)), worst: Math.max(...switches) });
-console.log(JSON.stringify({ step: "page switch", runs: switches }));
+  const switches: number[] = [];
+  for (const target of [second, third, first, second, third, first]) {
+    const ms = await page.evaluate(
+      ({ pageId, selector }) =>
+        new Promise<number>((done) => {
+          const row = document.querySelector<HTMLElement>(`[data-page="${CSS.escape(pageId)}"]`);
+          if (!row) throw new Error("No page row.");
+          const started = performance.now();
+          row.click();
+          const frame = () => {
+            if (document.querySelector(selector)) requestAnimationFrame((now) => done(now - started));
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+      {
+        pageId: target.pageId,
+        selector: target.artboardIds
+          .map((id) => `[data-node-id="${id}"],[data-board-picture="${id}"],[data-board-placeholder="${id}"]`)
+          .join(","),
+      },
+    );
+    switches.push(Math.round(ms));
+    console.log(`switch ${Math.round(ms)} ms`);
+    await page.waitForTimeout(700);
+  }
+  rows.push({ step: "page switch", ms: Math.round(quantile(switches, 0.5)), worst: Math.max(...switches) });
+  console.log(JSON.stringify({ step: "page switch", runs: switches }));
 }
 
 if (process.env.PERF_SHOT) await page.screenshot({ path: process.env.PERF_SHOT });

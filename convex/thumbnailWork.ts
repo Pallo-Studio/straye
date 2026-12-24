@@ -1,6 +1,6 @@
 import { v } from "convex/values";
-import { THUMBNAIL_GAP_MS, THUMBNAIL_MAX_FAILURES, thumbnailDueAt } from "../src/lib/server/room-thumbnail";
 import { rendererConfig } from "../src/lib/server/render/page";
+import { THUMBNAIL_GAP_MS, THUMBNAIL_MAX_FAILURES, thumbnailDueAt } from "../src/lib/server/room-thumbnail";
 import { internal } from "./_generated/api";
 import type { DataModel, Id } from "./_generated/dataModel";
 import { internalQuery, type MutationCtx, mutation, query } from "./_generated/server";
