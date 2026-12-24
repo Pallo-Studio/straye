@@ -30,7 +30,7 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
     gen: 0,
     upTo: 0,
     snapshot: null as Uint8Array | null,
-    folded: null as string[] | null,
+    folded: null as { id: string; t: number }[] | null,
   };
   /** The `have` each open came with, and whether it was answered with a snapshot. */
   const opens: { have: number | undefined; whole: boolean }[] = [];
@@ -78,7 +78,7 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
           more: all.length > updates.length,
           gen: head.gen,
           upTo: head.upTo,
-          ...(head.folded ? { folded: head.folded } : {}),
+          ...(head.folded ? { folded: head.folded.filter((row) => row.t > after).map((row) => row.id) } : {}),
         } as T;
       }
       throw new Error("unexpected query");
@@ -169,7 +169,7 @@ function fakeConvex(options: { writable?: boolean; pageLimit?: number } = {}) {
       if (head.snapshot) Y.applyUpdate(doc, head.snapshot);
       for (const row of rows.filter((r) => r.t <= upTo && !r.part)) Y.applyUpdate(doc, new Uint8Array(row.data));
       head.snapshot = Y.encodeStateAsUpdate(doc);
-      head.folded = listed ? rows.filter((r) => r.t <= upTo).map((r) => r.id) : null;
+      head.folded = listed ? rows.filter((r) => r.t <= upTo).map(({ id, t }) => ({ id, t })) : null;
       head.gen += 1;
       head.upTo = upTo;
       for (let i = rows.length - 1; i >= 0; i -= 1) if ((rows[i] as { t: number }).t <= upTo) rows.splice(i, 1);
@@ -813,23 +813,38 @@ describe("ConvexDocConnection opening a doc this browser kept", () => {
   });
 
   it("isn't remembered as settled while a reload it needs hasn't got through", async () => {
-    const { convex, record, open } = await setup();
+    const { convex, doc, record, open } = await setup(2_000, { pageLimit: 70 });
     const connection = open();
     await settle(10);
-    convex.rows.push({ id: "missed", t: 8_000, data: edit("missed").slice().buffer, doc: "p1" });
-    convex.compact(8_000, true);
+    // Back after a while: more rows than one answer holds, so the subscription moves on past the oldest, whose own read
+    // fails, and a compaction then takes them.
+    for (let i = 0; i < 79; i += 1)
+      convex.rows.push({
+        id: `r${i}`,
+        t: i < 10 ? 9_000 + i : 20_000 + i,
+        data: edit(`k${i}`).slice().buffer,
+        doc: "p1",
+      });
     const query = convex.client.query.bind(convex.client);
     let down = true;
     convex.client.query = async <T>(name: unknown, args: Record<string, unknown>) => {
-      if (down && getFunctionName(name as never) === "sync:open") throw new Error("network");
+      const read = getFunctionName(name as never);
+      if (down && (read === "sync:open" || (!args.newest && convex.head.gen === 1))) throw new Error("network");
       return query<T>(name, args);
     };
-    convex.add(edit("after"), undefined, 9_000);
-    await settle(30_000);
+    convex.add(edit("k80"), undefined, 20_080);
+    await settle(10);
+    convex.compact(20_079, true);
+    convex.add(edit("k81"), undefined, 30_000);
+    await settle(7_000);
+    // Edits still arrive while the doc waits to be read again, and nothing moves for a while after this one.
+    convex.add(edit("k82"), undefined, 40_000);
+    await settle(20_000);
     expect(record.kept?.cursor).toBe(2_000);
     down = false;
     await settle(10_000);
-    expect(record.kept?.cursor).toBe(9_000);
+    expect(Object.keys(doc.getMap("nodes").toJSON())).toHaveLength(84);
+    expect(record.kept).toEqual({ cursor: 40_000, state: fingerprint(doc) });
     connection.destroy();
   });
 
