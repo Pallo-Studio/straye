@@ -65,6 +65,33 @@ describe("the editor's store on a file stored per page", () => {
     store.detach();
   });
 
+  it("keeps artboards' pictures over a page switch, except on a page edited while it was away", async () => {
+    const { server, store } = await open();
+    /** What a picture of the page's artboard is kept by (canvas/bitmaps.ts key). */
+    const look = () => {
+      const [id] = store.childIds(null);
+      return `${id} ${store.layout.version(id as string)}:${store.layout.epoch}`;
+    };
+    const first = look();
+    store.setPage("p2");
+    await settle();
+    const second = look();
+    store.setPage("p1");
+    expect(look()).toBe(first);
+    store.setPage("p2");
+    expect(look()).toBe(second);
+    // Someone edits p1 while p2 is open here: its picture is drawn again, and p2's stays.
+    const page = server.page("p1");
+    page.updateStyles(page.childIds(null, "p1")[0] as string, { width: "777px" });
+    await settle();
+    store.setPage("p1");
+    expect(store.node(store.childIds(null)[0])?.styles.width).toBe("777px");
+    expect(look()).not.toBe(first);
+    store.setPage("p2");
+    expect(look()).toBe(second);
+    store.detach();
+  });
+
   it("keeps no box read from the previous page's layers while a page switch is still being drawn", async () => {
     const { store } = await open();
     const dom = fakeCanvas(store);

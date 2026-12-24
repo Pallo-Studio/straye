@@ -1,6 +1,6 @@
 import { ShellDoc } from "@straye/doc";
 import * as Y from "yjs";
-import { fetchDocState, type SyncClient } from "~/lib/sync/convex-connect";
+import { applyState, type DocState, fetchDocState, type SyncClient } from "~/lib/sync/convex-connect";
 import type { WarmState } from "./paged-room";
 import { type Pass, passGeneration, peekPrimedPass } from "./room-pass";
 
@@ -58,10 +58,10 @@ export function warmFile(fileId: string, client: SyncClient, mint: () => Promise
       const shell = await fetchDocState(client, pass, "shell");
       if (!shell || warmed.get(fileId) !== entry) return;
       const doc = new Y.Doc();
-      Y.applyUpdate(doc, shell);
+      applyState(doc, shell);
       const first = new ShellDoc(doc).pages()[0]?.id;
       doc.destroy();
-      const pages = new Map<string, Uint8Array>();
+      const pages = new Map<string, DocState>();
       const page = first ? await fetchDocState(client, pass, first) : null;
       if (first && page) pages.set(first, page);
       if (warmed.get(fileId) === entry) entry.state = { shell, pages };

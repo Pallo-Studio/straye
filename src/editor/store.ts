@@ -680,11 +680,15 @@ export class EditorStore {
     const entry = ydoc ? this.pageDoc(pageId, ydoc) : this.blankPage(pageId);
     if (entry.doc !== this.currentDoc) {
       if (this.attached) this.unfollowPage();
+      this.leftAt.set(this.currentYdoc, this.contentStamp(this.currentYdoc));
       this.currentYdoc = entry.ydoc;
       this.currentDoc = entry.doc;
       if (this.attached) {
         this.followPage();
-        this.rebuildAll();
+        this.rebuildAll(true);
+        // Edited while another page was open (by someone else, or an edit across pages): its pictures are out of date.
+        if (this.leftAt.get(entry.ydoc) !== this.contentStamp(entry.ydoc))
+          for (const id of this.childIds(null, pageId)) this.layout.touch(id);
       }
     }
     if (this.view.pageLoading !== !ydoc) this.view = { ...this.view, pageLoading: !ydoc };
@@ -693,6 +697,16 @@ export class EditorStore {
       this.migrateTransforms(pageId);
     }
     this.queueEmit();
+  }
+
+  /** Updates each page doc has had, and changes to what pages share (mains, libraries), which instances draw. */
+  private readonly docUpdates = new WeakMap<Y.Doc, number>();
+  private sharedUpdates = 0;
+  /** Each page's content stamp when it was last shown. */
+  private readonly leftAt = new WeakMap<Y.Doc, string>();
+
+  private contentStamp(ydoc: Y.Doc): string {
+    return `${this.docUpdates.get(ydoc) ?? 0}:${this.sharedUpdates}`;
   }
 
   /** Pages whose transform CSS was moved into the fields this session. */
@@ -730,7 +744,8 @@ export class EditorStore {
     if (writer && writer.ydoc === this.currentYdoc) catchUpRenames(writer);
   }
 
-  private onAnyUpdate = (update: Uint8Array, origin: unknown) => {
+  private onAnyUpdate = (update: Uint8Array, origin: unknown, ydoc: Y.Doc) => {
+    this.docUpdates.set(ydoc, (this.docUpdates.get(ydoc) ?? 0) + 1);
     for (const listener of this.updateListeners) listener(update, origin);
   };
 
@@ -774,6 +789,7 @@ export class EditorStore {
   }
 
   private onMains = (event: Y.YMapEvent<MainEntry>) => {
+    this.sharedUpdates++;
     const touched = new Set<string>();
     for (const [key, change] of event.changes.keys) {
       touched.add(key);
@@ -929,13 +945,14 @@ export class EditorStore {
 
   // ---- Doc cache ----
 
-  private rebuildAll() {
+  /** Reads the whole cache again. `switched`: another page is shown, whose artboards keep their content versions. */
+  private rebuildAll(switched = false) {
     this.allDirty = true;
     this.nodes.clear();
     this.fonts.clear();
     this.expanded.clear();
     this.childDrafts.clear();
-    this.layout.clear();
+    this.layout.clear(switched);
     this.bulk = true;
     for (const [id, map] of this.doc.nodesMap.entries()) this.cacheNode(id, presented(readNode(id, map)));
     for (const node of Array.from(this.nodes.values())) if (linked(node)) this.expand(node.id);
@@ -1122,6 +1139,7 @@ export class EditorStore {
   }
 
   private onLibraries = (event: Y.YMapEvent<LibraryCopy>) => {
+    this.sharedUpdates++;
     const touched = new Set(Array.from(event.changes.keys.keys(), (fileId) => `lib:${fileId}`));
     this.refreshInstances(touched);
     this.commitChildren();
@@ -1415,7 +1433,7 @@ export class EditorStore {
    * window resizes): measuring a selection or a marquee asks for it once per node, and every pointer move asks for it
    * once, and each fresh read could force a layout of the whole canvas in the middle of a frame.
    */
-  private viewportOrigin(): { left: number; top: number } {
+  viewportOrigin(): { left: number; top: number } {
     if (this.originCache) return this.originCache;
     const box = this.viewport?.getBoundingClientRect();
     if (!box) return { left: 0, top: 0 };

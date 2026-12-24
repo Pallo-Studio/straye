@@ -1,7 +1,7 @@
 import { getFunctionName } from "convex/server";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import type { SyncClient } from "~/lib/sync/convex-connect";
+import { applyState, type DocState, type SyncClient } from "~/lib/sync/convex-connect";
 import { fileOnServer } from "./paged-fakes";
 import { forgetPrimedPasses, primeRoomPass } from "./room-pass";
 import { takeWarmFile, warmFile } from "./warm-file";
@@ -50,7 +50,7 @@ describe("warming a file ahead of opening it", () => {
     const warm = takeWarmFile("f1");
     expect([...(warm?.pages.keys() ?? [])]).toEqual(["p1"]);
     const page = new Y.Doc();
-    Y.applyUpdate(page, warm?.pages.get("p1") as Uint8Array);
+    applyState(page, warm?.pages.get("p1") as DocState);
     expect(page.getMap("nodes").size).toBe(1);
     expect(takeWarmFile("f1")).toBeNull();
   });

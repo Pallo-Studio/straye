@@ -31,6 +31,28 @@ export type SyncClient = {
 
 export type SyncPass = (fresh?: boolean) => Promise<{ token: string }>;
 
+/** A doc's state as one update, or as the updates that make it up, in order. */
+export type DocState = Uint8Array | readonly Uint8Array[];
+
+/**
+ * Applies a doc's state in one transaction. Its updates go in one after another: merging them into one first decodes
+ * and encodes every layer once more, which on a page of tens of thousands of layers held the browser for a second.
+ */
+export function applyState(ydoc: Y.Doc, state: DocState, origin?: unknown) {
+  if (state instanceof Uint8Array) {
+    Y.applyUpdate(ydoc, state, origin);
+    return;
+  }
+  Y.transact(
+    ydoc,
+    () => {
+      for (const update of state) Y.applyUpdate(ydoc, update, origin);
+    },
+    origin,
+    false,
+  );
+}
+
 type UpdatesResult = { updates: WireUpdate[]; more: boolean; gen: number; upTo: number };
 
 /** Re-subscribe from a later cursor once this many updates have piled up in one subscription. */
@@ -70,6 +92,8 @@ export class ConvexDocConnection {
   private generation = 0;
   /** IndexedDB's copy is in the doc (or there is none). */
   private localLoaded: boolean;
+  /** IndexedDB was read and held nothing: there are no edits made offline to look for. */
+  private localEmpty = false;
   /** Convex's copy, from loading until reconcile has compared the local copy with it. */
   private convexCopy: Y.Doc | null = null;
   private reconciled = false;
@@ -94,6 +118,7 @@ export class ConvexDocConnection {
       ?.catch(() => {})
       .then(() => {
         this.localLoaded = true;
+        this.localEmpty = ydoc.store.clients.size === 0 && !ydoc.store.pendingStructs;
         this.reconcile();
       });
     if (typeof window !== "undefined") {
@@ -161,12 +186,21 @@ export class ConvexDocConnection {
   private async start(attempt = 0): Promise<void> {
     try {
       const token = await this.passToken(attempt > 0);
-      const server = await this.load(token);
+      const read = await this.read(token, true);
       if (this.destroyed) return;
-      Y.applyUpdate(this.ydoc, Y.encodeStateAsUpdate(server, Y.encodeStateVector(this.ydoc)), this);
-      // Convex's copy as this browser knows it, kept until the local copy is in, so reconcile can tell what Convex
-      // lacks: what arrives from Convex meanwhile, and this tab's own edits (saved as usual), go into it too.
-      this.convexCopy = server;
+      if (this.localEmpty) {
+        // Nothing from an earlier visit to compare with Convex's copy, so it goes straight in, without a second doc
+        // of the whole page beside this one. This tab's own edits are saved as usual.
+        this.reconciled = true;
+        this.applyRead(this.ydoc, read);
+      } else {
+        const server = new Y.Doc();
+        this.applyRead(server, read);
+        Y.applyUpdate(this.ydoc, Y.encodeStateAsUpdate(server, Y.encodeStateVector(this.ydoc)), this);
+        // Convex's copy as this browser knows it, kept until the local copy is in, so reconcile can tell what Convex
+        // lacks: what arrives from Convex meanwhile, and this tab's own edits (saved as usual), go into it too.
+        this.convexCopy = server;
+      }
       this.set({ synced: true, status: this.client.connectionState().isWebSocketConnected ? "connected" : "offline" });
       this.watch();
       this.reconcile();
@@ -209,15 +243,24 @@ export class ConvexDocConnection {
     if (this.convexCopy) Y.applyUpdate(this.convexCopy, update);
   }
 
-  /** The doc as Convex holds it now. Sets the cursor. */
-  private async load(token: string): Promise<Y.Doc> {
-    const read = await readServerDoc(this.client, token, this.options.doc);
+  /** Reads the doc as Convex holds it now, and sets the cursor. `shared`: a read of it under way will do. */
+  private async read(token: string, shared = false): Promise<ServerDoc> {
+    const read = await (shared ? sharedRead : readServerDoc)(this.client, token, this.options.doc);
     this.cursor = read.cursor;
     this.gen = read.gen;
-    const server = new Y.Doc();
-    if (read.snapshot) Y.applyUpdate(server, read.snapshot);
-    this.applyRows(server, read.rows);
-    return server;
+    return read;
+  }
+
+  private applyRead(target: Y.Doc, read: ServerDoc) {
+    Y.transact(
+      target,
+      () => {
+        if (read.snapshot) Y.applyUpdate(target, read.snapshot, this);
+        this.applyRows(target, read.rows);
+      },
+      this,
+      false,
+    );
   }
 
   /**
@@ -243,9 +286,8 @@ export class ConvexDocConnection {
       ready.push(joinBytes(Array.from({ length: row.part.count }, (_, index) => group.get(index) as Uint8Array)));
     }
     if (!ready.length) return;
-    const update = ready.length === 1 ? (ready[0] as Uint8Array) : Y.mergeUpdates(ready);
-    Y.applyUpdate(target, update, this);
-    if (target === this.ydoc) this.noteConvexHas(update);
+    applyState(target, ready, this);
+    if (target === this.ydoc && this.convexCopy) applyState(this.convexCopy, ready);
   }
 
   /** Subscribes to updates after the cursor (less the overlap: a late commit can land just behind it). */
@@ -343,8 +385,10 @@ export class ConvexDocConnection {
     this.reloading = true;
     try {
       const token = this.token ?? (await this.passToken());
-      const server = await this.load(token);
+      const read = await this.read(token);
       if (this.destroyed) return;
+      const server = new Y.Doc();
+      this.applyRead(server, read);
       Y.applyUpdate(this.ydoc, Y.encodeStateAsUpdate(server, Y.encodeStateVector(this.ydoc)), this);
       this.noteConvexHas(Y.encodeStateAsUpdate(server));
       server.destroy();
@@ -476,12 +520,28 @@ export class ConvexDocConnection {
   }
 }
 
+/** A doc's snapshot and the updates after it, and where a subscription goes on from. */
+type ServerDoc = { snapshot: Uint8Array | null; rows: WireUpdate[]; cursor: number; gen: number };
+
+const reads = new WeakMap<SyncClient, Map<string, Promise<ServerDoc>>>();
+
+/**
+ * readServerDoc, joining a read of the same doc already under way: opening a page asks for it twice at once, for the
+ * page to show (fetchDocState) and for its live connection, and a big page is megabytes.
+ */
+function sharedRead(client: SyncClient, token: string, doc: string): Promise<ServerDoc> {
+  const running = reads.get(client) ?? new Map<string, Promise<ServerDoc>>();
+  reads.set(client, running);
+  const key = `${token} ${doc}`;
+  const known = running.get(key);
+  if (known) return known;
+  const read = readServerDoc(client, token, doc).finally(() => running.delete(key));
+  running.set(key, read);
+  return read;
+}
+
 /** A doc's snapshot and the updates after it, read the way a browser reads it: one query per chunk. */
-export async function readServerDoc(
-  client: SyncClient,
-  token: string,
-  doc: string,
-): Promise<{ snapshot: Uint8Array | null; rows: WireUpdate[]; cursor: number; gen: number }> {
+export async function readServerDoc(client: SyncClient, token: string, doc: string): Promise<ServerDoc> {
   for (let tries = 0; tries < 3; tries += 1) {
     const head = await client.query<{ gen: number; chunks: number; upTo: number }>(api.sync.head, { pass: token, doc });
     const chunks = await Promise.all(
@@ -517,18 +577,16 @@ export async function readServerDoc(
 }
 
 /**
- * A page's whole state as one update, for paged-room.ts to apply before (or instead of waiting for) its live
+ * A page's whole state as Convex sent it, for paged-room.ts to apply before (or instead of waiting for) its live
  * connection: hovering a page in the list warms it. Null when it can't be read.
  */
-export async function fetchDocState(client: SyncClient, pass: SyncPass, doc: string): Promise<Uint8Array | null> {
+export async function fetchDocState(client: SyncClient, pass: SyncPass, doc: string): Promise<DocState | null> {
   try {
     const { token } = await pass();
-    const read = await readServerDoc(client, token, doc);
-    const ydoc = new Y.Doc();
-    if (read.snapshot) Y.applyUpdate(ydoc, read.snapshot);
+    const read = await sharedRead(client, token, doc);
+    // Not decoded here: pages are fetched ahead while someone works on another, and most are never opened.
     const { complete } = joinParts(read.rows);
-    if (complete.length) Y.applyUpdate(ydoc, Y.mergeUpdates(complete));
-    return Y.encodeStateAsUpdate(ydoc);
+    return read.snapshot ? [read.snapshot, ...complete] : complete;
   } catch {
     return null;
   }

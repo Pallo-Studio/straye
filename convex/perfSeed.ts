@@ -202,6 +202,194 @@ async function layersFile(
   return { fileId: big.fileId, pageId: big.pageId, nodeCount: big.doc.allNodes().length, artboardId, dragId };
 }
 
+/** A large production-like project: pages of dashboard screens with nested flex rows, text, icons and shadows. */
+const LARGE_FILE = "Perf large project";
+/** A local backend takes at most 4 MiB of writes a second. */
+const SEED_BYTES_PER_SECOND = 2_500_000;
+
+const largeSeed = v.object({
+  fileId: v.id("files"),
+  pages: v.array(v.object({ pageId: v.string(), nodeCount: v.number(), artboardIds: v.array(v.string()) })),
+});
+
+/**
+ * Seeds the large project (perf/large-nav.ts): a page of `boards[i]` artboards for each entry, about 190 layers in
+ * each. Found by name on a rerun, like the rest.
+ */
+export const seedLarge = internalAction({
+  args: { email: v.string(), boards: v.array(v.number()) },
+  returns: largeSeed,
+  handler: async (ctx, { email, boards }): Promise<typeof largeSeed.type> => {
+    assertPerfSeedAllowed();
+    const member: { teamId: Id<"teams">; userId: string } | null = await ctx.runQuery(internal.perfSeedData.memberOf, {
+      email,
+    });
+    if (!member) throw new Error(`${email} isn't on the team yet: sign it up through the setup invite first.`);
+    const [had]: { fileId: Id<"files"> }[] = await ctx.runQuery(internal.perfSeedData.filesNamed, {
+      teamId: member.teamId,
+      names: [LARGE_FILE],
+    });
+    if (had) {
+      const shell = new ShellDoc((await loadDoc(ctx, had.fileId, SHELL)).ydoc);
+      const pages: (typeof largeSeed.type)["pages"] = [];
+      for (const { id: pageId } of shell.pages()) {
+        const doc = new CanvasDoc((await loadDoc(ctx, had.fileId, pageId)).ydoc, { shell, pageId });
+        pages.push({ pageId, nodeCount: doc.allNodes().length, artboardIds: doc.childIds(null, pageId) });
+      }
+      // A file an interrupted run left short is put aside and written again.
+      if (boards.every((count, i) => pages[i]?.artboardIds.length === count)) return { fileId: had.fileId, pages };
+      await ctx.runMutation(internal.perfSeedData.archive, { fileId: had.fileId, userId: member.userId });
+    }
+    const fileId = await ctx.runMutation(internal.perfSeedData.createFile, {
+      ...member,
+      name: LARGE_FILE,
+      shell: false,
+    });
+    const shellY = new Y.Doc();
+    const shell = new ShellDoc(shellY);
+    const writer = new CanvasDoc(new Y.Doc(), { shell, origin: "init" });
+    const built = boards.map((count, i) => {
+      const pageId = writer.createPage(`Screens ${i + 1}`);
+      const ydoc = new Y.Doc();
+      const doc = new CanvasDoc(ydoc, { shell, pageId, origin: "init" });
+      const across = Math.ceil(Math.sqrt(count * 1.6));
+      // In slices, so writing them can be paced.
+      const updates: Uint8Array[] = [];
+      let sent = Y.encodeStateVector(ydoc);
+      const artboardIds = Array.from({ length: count }, (_, board) => {
+        const id = doc.createArtboard(pageId, {
+          name: `Screen ${board + 1}`,
+          styles: {
+            display: "flex",
+            flexDirection: "column",
+            gap: 24,
+            padding: 32,
+            left: (board % across) * 1600,
+            top: Math.floor(board / across) * 1060,
+            backgroundColor: "#F5F6F8",
+          },
+        });
+        doc.insertSpecs(screenContent(board), { parentId: id });
+        if ((board + 1) % 20 === 0 || board === count - 1) {
+          updates.push(Y.encodeStateAsUpdate(ydoc, sent));
+          sent = Y.encodeStateVector(ydoc);
+        }
+        return id;
+      });
+      return { pageId, updates, nodeCount: doc.allNodes().length, artboardIds };
+    });
+    writer.dispose();
+    await appendUpdates(ctx, fileId, [{ doc: SHELL, data: Y.encodeStateAsUpdate(shellY) }], {
+      by: "system",
+      quiet: true,
+    });
+    for (const { pageId, updates } of built)
+      for (const data of updates) {
+        await appendUpdates(ctx, fileId, [{ doc: pageId, data }], { by: "system", quiet: true });
+        await new Promise((done) => setTimeout(done, (data.byteLength / SEED_BYTES_PER_SECOND) * 1000));
+      }
+    for (const { pageId } of built) await ctx.runAction(internal.docWork.publish, { fileId, pageId });
+    await storeThumbnail(ctx, fileId, 7);
+    return {
+      fileId,
+      pages: built.map(({ pageId, nodeCount, artboardIds }) => ({ pageId, nodeCount, artboardIds })),
+    };
+  },
+});
+
+const ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="2"><path d="M3 12h4l3-9 4 18 3-9h4"/><circle cx="12" cy="12" r="10"/></svg>';
+
+const label = (text: string, fontSize: number, color: string, fontWeight = 400): NodeSpec => ({
+  type: "text",
+  name: text,
+  text,
+  styles: { fontSize, color, fontWeight, fontFamily: "Inter" },
+});
+
+/** One dashboard screen: a header, a row of stat cards and a table of rows. */
+function screenContent(board: number): NodeSpec[] {
+  const row = (name: string, gap: number, children: NodeSpec[], styles: NodeSpec["styles"] = {}): NodeSpec => ({
+    type: "frame",
+    name,
+    styles: { display: "flex", flexDirection: "row", alignItems: "center", gap, ...styles },
+    children,
+  });
+  const icon = (): NodeSpec => ({ type: "svg", name: "Icon", svg: ICON, styles: { width: 16, height: 16 } });
+  const stats = Array.from(
+    { length: 5 },
+    (_, i): NodeSpec => ({
+      type: "frame",
+      name: `Stat ${i + 1}`,
+      styles: {
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: 16,
+        width: 240,
+        borderRadius: 12,
+        backgroundColor: "#FFFFFF",
+        boxShadow: "0 1px 2px rgba(16,24,40,0.06), 0 8px 24px rgba(16,24,40,0.08)",
+      },
+      children: [
+        row("Stat head", 8, [icon(), label(`Metric ${i + 1}`, 13, "#667085")]),
+        label(`$${(board + 1) * (i + 3) * 137}`, 28, "#101828", 600),
+        label("Up 12% on last month", 12, "#12B76A"),
+      ],
+    }),
+  );
+  const rows = Array.from({ length: 16 }, (_, i) =>
+    row(
+      `Row ${i + 1}`,
+      16,
+      [
+        {
+          type: "rectangle",
+          name: "Avatar",
+          styles: {
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            background: `linear-gradient(135deg, hsl(${(board * 31 + i * 23) % 360} 70% 60%), #101828)`,
+          },
+        },
+        label(`Customer ${board + 1}.${i + 1}`, 13, "#101828", 500),
+        label("name@example.com", 13, "#667085"),
+        icon(),
+        label("Pro plan, billed yearly", 13, "#667085"),
+        row("Badge", 4, [label("Active", 12, "#027A48", 500)], {
+          padding: "2px 8px",
+          borderRadius: 10,
+          backgroundColor: "#ECFDF3",
+        }),
+        label(`$${(i + 1) * 49}.00`, 13, "#101828"),
+      ],
+      { padding: "8px 16px", borderBottom: "1px solid #EAECF0" },
+    ),
+  );
+  return [
+    row("Header", 24, [
+      label(`Screen ${board + 1}`, 24, "#101828", 700),
+      ...["Overview", "Customers", "Reports", "Settings"].map((name) => label(name, 14, "#667085")),
+      icon(),
+      icon(),
+    ]),
+    row("Stats", 24, stats),
+    {
+      type: "frame",
+      name: "Table",
+      styles: {
+        display: "flex",
+        flexDirection: "column",
+        borderRadius: 12,
+        backgroundColor: "#FFFFFF",
+        boxShadow: "0 1px 3px rgba(16,24,40,0.1)",
+      },
+      children: rows,
+    },
+  ];
+}
+
 /** A grid of rectangles and labels inside an artboard, `n` layers in all, 16 across, none overlapping. */
 function artboardContent(seed: number, n: number): NodeSpec[] {
   const specs: NodeSpec[] = [];

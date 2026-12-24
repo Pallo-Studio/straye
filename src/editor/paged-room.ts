@@ -1,7 +1,7 @@
 import { ShellDoc } from "@straye/doc";
 import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
-import type { SyncStatus } from "~/lib/sync/convex-connect";
+import { applyState, type DocState, type SyncStatus } from "~/lib/sync/convex-connect";
 
 // A file stored per page (packages/doc shell.ts), in the browser: the shell's doc over its own socket (pages,
 // tokens, libraries, the index of mains, each page's meta, and everyone's presence), and one doc per open page over
@@ -34,8 +34,8 @@ export const WARM_NEIGHBOURS = 2;
 /** The origin of a page state applied from HTTP (`state`), not from IndexedDB or the page's socket. */
 export const SEED_ORIGIN = Symbol("page-seed");
 
-/** A file's shell state and some of its pages' states, each as one update (warm-file.ts). */
-export type WarmState = { shell: Uint8Array; pages: Map<string, Uint8Array> };
+/** A file's shell state and some of its pages' states (warm-file.ts). */
+export type WarmState = { shell: DocState; pages: Map<string, DocState> };
 
 /** A socket to one room: RoomProvider's surface. */
 export type Connection = {
@@ -68,10 +68,10 @@ export type PagedConnect = {
   ): Connection;
   local(name: string, ydoc: Y.Doc): Local;
   /**
-   * A page's whole state as one update, over HTTP; null when it can't be had. Without it pages load by socket.
+   * A page's whole state, over HTTP; null when it can't be had. Without it pages load by socket.
    * `signal` aborts it when the file closes.
    */
-  state?(pageId: string, signal?: AbortSignal): Promise<Uint8Array | null>;
+  state?(pageId: string, signal?: AbortSignal): Promise<DocState | null>;
   /** Deletes an IndexedDB database. */
   forget(name: string): Promise<void>;
 };
@@ -125,7 +125,7 @@ export class PagedRoom implements PageSource {
   private clock = 0;
   private everReady = false;
   /** States fetched for pages not connected yet, applied when they open. */
-  private readonly seeds = new Map<string, Uint8Array>();
+  private readonly seeds = new Map<string, DocState>();
   /** Docs already built from a seed for hovered pages, so the click only swaps them in. */
   private readonly hydrated = new Map<string, Y.Doc>();
   private readonly fetching = new Map<string, Promise<void>>();
@@ -161,7 +161,7 @@ export class PagedRoom implements PageSource {
     this.shell = new ShellDoc(ydoc);
     if (options.warm) {
       try {
-        Y.applyUpdate(ydoc, options.warm.shell, SEED_ORIGIN);
+        applyState(ydoc, options.warm.shell, SEED_ORIGIN);
         this.shellSeeded = this.shell.pagesArray.length > 0;
         for (const [pageId, state] of options.warm.pages) this.seeds.set(pageId, state);
       } catch {
@@ -329,11 +329,11 @@ export class PagedRoom implements PageSource {
   }
 
   /** Builds a hovered page's doc from its seed now, the slow part of opening it. The seed stays until it opens. */
-  private hydrate(pageId: string, seed: Uint8Array) {
+  private hydrate(pageId: string, seed: DocState) {
     if (this.hydrated.has(pageId)) return;
     const ydoc = new Y.Doc();
     try {
-      Y.applyUpdate(ydoc, seed, SEED_ORIGIN);
+      applyState(ydoc, seed, SEED_ORIGIN);
     } catch {
       ydoc.destroy();
       return;
@@ -399,10 +399,10 @@ export class PagedRoom implements PageSource {
   }
 
   /** Applies a page's state fetched over HTTP to its doc, which shows it now. IndexedDB keeps it from here. */
-  private seed(entry: PageEntry, update: Uint8Array) {
+  private seed(entry: PageEntry, update: DocState) {
     if (entry.seeded || entry.connection.synced) return;
     try {
-      Y.applyUpdate(entry.ydoc, update, SEED_ORIGIN);
+      applyState(entry.ydoc, update, SEED_ORIGIN);
       entry.seeded = true;
     } catch {
       // A bad body: the socket brings the page anyway.
